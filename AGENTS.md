@@ -273,13 +273,15 @@ Sessions do not create feature branches, open pull requests, or merge through pu
 - Never `git checkout`, `git add`, or commit in the main checkout. Other sessions' uncommitted
 	work lives there.
 - A branch left from earlier work → merge it into `main`, then pull `main`.
-- Commits and pushes still require developer approval (see Safeguards).
+- The developer approves commits and pushes in advance (2026-12-05). A session commits and pushes
+	once the Full Check passes.
 
 ## Safeguards (Anti-Patterns)
 
 Required without exception:
 
-- **NEVER** run `git clone/mv/restore/rm/branch/commit/merge/rebase/reset/pull/push` without developer approval first.
+- **NEVER** run `git clone/mv/restore/rm/branch/merge/rebase/reset/pull` without developer approval first.
+	Commits and pushes are approved in advance (Git Workflow).
 - **NEVER** run `rm` on any path without developer approval first.
 - **NEVER** erase or overwrite files for the task of unit testing — the changes being tested must be preserved.
 - **NEVER** delete a file or folder until its associated task is completely finished.
