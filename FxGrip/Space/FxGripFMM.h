@@ -34,13 +34,16 @@ extern "C" {
 	@abstract   The knobs that trade accuracy against speed.
 	@discussion The fields, in declaration order:
 
-	- `expansionOrder` → the multipole order: 2, 4, or 6. Higher is more accurate and slower.
+	- `expansionOrder` → the multipole order, typically 2, 4, or 6. Higher is more accurate and slower.
+	  An order above 7 evaluates at order 7.
 	- `theta` → the multipole acceptance ratio. A cell pair interacts by multipole when
 	  (rA + rB) / distance is below this. Smaller is more accurate.
 	- `leafCapacity` → the particle count above which a cell subdivides (ncrit).
 	- `directThreshold` → at or below this particle count the evaluation is a direct sum.
 	- `softening` → the softening length ε, in world units, that bounds the near force.
-	- `maxThreads` → the parallel width; 0 selects the hardware concurrency.
+	- `maxThreads` → 1 runs the traversal on the calling thread. Any other value runs it on the shared
+	  concurrent queue; 0 does so when the machine has more than one processor. The traversal always
+	  splits into the same fixed set of tasks, so the result is identical for every value.
 */
 typedef struct FxGripFMMParameters {
 	uint32_t expansionOrder;
@@ -82,8 +85,9 @@ uint64_t FxGripFMMContextAllocationCount(const FxGripFMMContext *context);
 	@abstract   Evaluates the softened Laplace field at every source point from every other.
 	@discussion Introduced in FxGrip 0.1.0. Computes, for each i,
 	            E_i = Σ_{j≠i} strength_j · (r_j − r_i) / (|r_j − r_i|² + ε²)^{3/2}. The self term is
-	            excluded. Inputs are length n; outputs ex, ey, ez are filled by the call. Passing a
-	            NULL context, a NULL array, or n = 0 is a no-op.
+	            excluded. Inputs are length n; outputs ex, ey, ez are filled by the call. A NULL array
+	            or n = 0 is a no-op. A NULL context, or tables that cannot be allocated, take the
+	            direct sum.
 */
 void FxGripFMMEvaluateField(FxGripFMMContext *context, const FxGripFMMParameters *parameters,
 							uint32_t n,
@@ -96,7 +100,7 @@ void FxGripFMMEvaluateField(FxGripFMMContext *context, const FxGripFMMParameters
 	@discussion Introduced in FxGrip 0.1.0. Computes, for each i,
 	            B_i = Σ_{j≠i} strength_j · (v_j × (r_i − r_j)) / (|r_i − r_j|² + ε²)^{3/2}. The caller
 	            forms the magnetic force q_i (v_i × B_i). Inputs are length n; outputs bx, by, bz are
-	            filled by the call.
+	            filled by the call. A NULL array or n = 0 is a no-op.
 */
 void FxGripFMMEvaluateBiotSavart(FxGripFMMContext *context, const FxGripFMMParameters *parameters,
 								 uint32_t n,
@@ -129,7 +133,8 @@ FxGripFMMField *FxGripFMMFieldBuild(FxGripFMMContext *context, const FxGripFMMPa
 /*!
 	@function   FxGripFMMFieldBuildChannels
 	@abstract   Builds one source field carrying several independent strength channels.
-	@param      context       The context whose scratch memory and expansion tables the build uses.
+	@param      context       The context the build runs in. The field owns its tree and expansion
+	                          tables, so it stays valid after the context evaluates at another order.
 	@param      parameters    The accuracy and layout knobs; NULL takes the defaults.
 	@param      n             The number of sources.
 	@param      x             The source x coordinates, length n.

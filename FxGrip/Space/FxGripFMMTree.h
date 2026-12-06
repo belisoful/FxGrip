@@ -96,6 +96,11 @@ typedef struct FxGripFMMTree {
 	low bit of each triple). */
 FxGripFMMKey FxGripFMMMortonEncode(uint32_t x, uint32_t y, uint32_t z);
 
+/*! @abstract Converts a scaled coordinate to a Morton coordinate in [0, maxCoord].
+	@discussion Introduced in FxGrip 0.1.0. NaN and values at or below zero give 0. Values at or above
+	maxCoord, infinity included, give maxCoord. Others truncate toward zero. */
+uint32_t FxGripFMMQuantize(float value, uint32_t maxCoord);
+
 /*!
 	@function   FxGripFMMTreeBuild
 	@abstract   Builds the adaptive octree over the given positions.

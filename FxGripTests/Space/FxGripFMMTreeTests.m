@@ -203,4 +203,33 @@
 	XCTAssertTrue(FxGripFMMTreeBuild(0, x2, y2, z2, 64, FXGRIP_FMM_MAX_DEPTH) == NULL);
 }
 
+/*! @abstract Quantization clamps in float, so NaN, infinities, and out-of-range values stay defined. */
+- (void)testQuantizeClampsNonFiniteAndOutOfRangeValues
+{
+	const uint32_t maxCoord = (1u << FXGRIP_FMM_MORTON_BITS) - 1u;
+	XCTAssertEqual(FxGripFMMQuantize(NAN, maxCoord), 0u);
+	XCTAssertEqual(FxGripFMMQuantize(-INFINITY, maxCoord), 0u);
+	XCTAssertEqual(FxGripFMMQuantize(-3.5f, maxCoord), 0u);
+	XCTAssertEqual(FxGripFMMQuantize(3.7f, maxCoord), 3u);
+	XCTAssertEqual(FxGripFMMQuantize(1e30f, maxCoord), maxCoord);
+	XCTAssertEqual(FxGripFMMQuantize(INFINITY, maxCoord), maxCoord);
+	XCTAssertEqual(FxGripFMMQuantize((float)maxCoord + 1.0f, maxCoord), maxCoord);
+}
+
+/*! @abstract A cloud with NaN and infinite coordinates still builds a tree over every body. */
+- (void)testNonFiniteCoordinatesStillPartitionEveryBody
+{
+	float x[6] = {0.0f, 1.0f, NAN, 2.0f, INFINITY, -1.0f};
+	float y[6] = {0.0f, 1.0f, 0.5f, NAN, 0.0f, -INFINITY};
+	float z[6] = {0.0f, 1.0f, 0.5f, 2.0f, 1e30f, 0.0f};
+	FxGripFMMTree *tree = FxGripFMMTreeBuild(6, x, y, z, 1, FXGRIP_FMM_MAX_DEPTH);
+	[self assertTree:tree partitionsBodies:6];
+	FxGripFMMTreeFree(tree);
+
+	float nx[3] = {NAN, NAN, NAN}, ny[3] = {0.0f, 1.0f, 2.0f}, nz[3] = {0.0f, 0.0f, 0.0f};
+	FxGripFMMTree *leading = FxGripFMMTreeBuild(3, nx, ny, nz, 1, FXGRIP_FMM_MAX_DEPTH);
+	[self assertTree:leading partitionsBodies:3];
+	FxGripFMMTreeFree(leading);
+}
+
 @end

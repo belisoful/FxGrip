@@ -436,4 +436,160 @@
 	free(a); free(b); free(c); free(d); free(e); free(f);
 }
 
+#pragma mark Robustness
+
+/*! @abstract The task split is fixed, so any maxThreads value, an extreme one included, gives the same bytes. */
+- (void)testEveryMaxThreadsValueGivesTheSameResult
+{
+	const uint32_t n = 5000;
+	float *x = malloc(4*n), *y = malloc(4*n), *z = malloc(4*n), *s = malloc(4*n);
+	[self fillCloud:x count:n seed:51 span:18.0f];
+	[self fillCloud:y count:n seed:52 span:18.0f];
+	[self fillCloud:z count:n seed:53 span:18.0f];
+	for (uint32_t i = 0; i < n; i++) { s[i] = (i % 3 == 0) ? 2.0f : 1.0f; }
+	FxGripFMMContext *ctx = FxGripFMMContextCreate();
+	FxGripFMMParameters p = FxGripFMMDefaultParameters();
+	p.directThreshold = 256;
+	p.maxThreads = 1;
+	float *a = malloc(4*n), *b = malloc(4*n), *c = malloc(4*n);
+	float *d = malloc(4*n), *e = malloc(4*n), *f = malloc(4*n);
+	FxGripFMMEvaluateField(ctx, &p, n, x, y, z, s, a, b, c);
+	const uint32_t widths[4] = {2u, 3u, 1000u, UINT32_MAX};
+	for (uint32_t k = 0; k < 4; k++) {
+		p.maxThreads = widths[k];
+		FxGripFMMEvaluateField(ctx, &p, n, x, y, z, s, d, e, f);
+		XCTAssertEqual(0, memcmp(a, d, 4*n), @"maxThreads %u in x", widths[k]);
+		XCTAssertEqual(0, memcmp(b, e, 4*n), @"maxThreads %u in y", widths[k]);
+		XCTAssertEqual(0, memcmp(c, f, 4*n), @"maxThreads %u in z", widths[k]);
+	}
+
+	p.maxThreads = 1;
+	FxGripFMMField *single = FxGripFMMFieldBuild(ctx, &p, n, x, y, z, s);
+	p.maxThreads = UINT32_MAX;
+	FxGripFMMField *wide = FxGripFMMFieldBuild(ctx, &p, n, x, y, z, s);
+	XCTAssertTrue(single != NULL && wide != NULL);
+	for (uint32_t i = 0; i < n; i += 97) {
+		float sx, sy, sz, wx, wy, wz;
+		FxGripFMMFieldEvaluateAt(single, x[i], y[i], z[i], &sx, &sy, &sz);
+		FxGripFMMFieldEvaluateAt(wide, x[i], y[i], z[i], &wx, &wy, &wz);
+		XCTAssertEqual(sx, wx);
+		XCTAssertEqual(sy, wy);
+		XCTAssertEqual(sz, wz);
+	}
+	FxGripFMMFieldDestroy(single);
+	FxGripFMMFieldDestroy(wide);
+	FxGripFMMContextDestroy(ctx);
+	free(x); free(y); free(z); free(s);
+	free(a); free(b); free(c); free(d); free(e); free(f);
+}
+
+/*! @abstract A built field keeps its own tables, so the context evaluating at another order leaves it intact. */
+- (void)testFieldOutlivesTheContextChangingOrder
+{
+	const uint32_t n = 3000;
+	float *x = malloc(4*n), *y = malloc(4*n), *z = malloc(4*n), *s = malloc(4*n);
+	[self fillCloud:x count:n seed:61 span:20.0f];
+	[self fillCloud:y count:n seed:62 span:20.0f];
+	[self fillCloud:z count:n seed:63 span:20.0f];
+	for (uint32_t i = 0; i < n; i++) { s[i] = 1.0f; }
+	FxGripFMMContext *ctx = FxGripFMMContextCreate();
+	FxGripFMMParameters p = FxGripFMMDefaultParameters();
+	p.expansionOrder = 4;
+	p.directThreshold = 256;
+	FxGripFMMField *field = FxGripFMMFieldBuild(ctx, &p, n, x, y, z, s);
+	XCTAssertTrue(field != NULL);
+	float bx, by, bz;
+	FxGripFMMFieldEvaluateAt(field, 3.3f, -2.1f, 4.7f, &bx, &by, &bz);
+
+	float *ex = malloc(4*n), *ey = malloc(4*n), *ez = malloc(4*n);
+	FxGripFMMParameters other = p;
+	other.expansionOrder = 2;
+	FxGripFMMEvaluateField(ctx, &other, n, x, y, z, s, ex, ey, ez);
+	other.expansionOrder = 6;
+	FxGripFMMEvaluateField(ctx, &other, n, x, y, z, s, ex, ey, ez);
+
+	float ax, ay, az;
+	FxGripFMMFieldEvaluateAt(field, 3.3f, -2.1f, 4.7f, &ax, &ay, &az);
+	XCTAssertEqual(ax, bx);
+	XCTAssertEqual(ay, by);
+	XCTAssertEqual(az, bz);
+
+	FxGripFMMContextDestroy(ctx);
+	FxGripFMMFieldEvaluateAt(field, 3.3f, -2.1f, 4.7f, &ax, &ay, &az);
+	XCTAssertEqual(ax, bx, @"the field outlives its context");
+	FxGripFMMFieldDestroy(field);
+	free(x); free(y); free(z); free(s); free(ex); free(ey); free(ez);
+}
+
+/*! @abstract An expansion order above the maximum evaluates exactly as the maximum order does. */
+- (void)testOrderAboveMaximumEvaluatesAtTheMaximum
+{
+	const uint32_t n = 3000;
+	float *x = malloc(4*n), *y = malloc(4*n), *z = malloc(4*n), *s = malloc(4*n);
+	[self fillCloud:x count:n seed:71 span:20.0f];
+	[self fillCloud:y count:n seed:72 span:20.0f];
+	[self fillCloud:z count:n seed:73 span:20.0f];
+	for (uint32_t i = 0; i < n; i++) { s[i] = 1.0f; }
+	FxGripFMMContext *ctx = FxGripFMMContextCreate();
+	FxGripFMMParameters p = FxGripFMMDefaultParameters();
+	p.directThreshold = 256;
+	p.expansionOrder = 7;
+	float *a = malloc(4*n), *b = malloc(4*n), *c = malloc(4*n);
+	float *d = malloc(4*n), *e = malloc(4*n), *f = malloc(4*n);
+	FxGripFMMEvaluateField(ctx, &p, n, x, y, z, s, a, b, c);
+	p.expansionOrder = 40;
+	FxGripFMMEvaluateField(ctx, &p, n, x, y, z, s, d, e, f);
+	XCTAssertEqual(0, memcmp(a, d, 4*n));
+	XCTAssertEqual(0, memcmp(b, e, 4*n));
+	XCTAssertEqual(0, memcmp(c, f, 4*n));
+
+	FxGripFMMField *field = FxGripFMMFieldBuild(ctx, &p, n, x, y, z, s);
+	XCTAssertTrue(field != NULL);
+	float qx, qy, qz;
+	FxGripFMMFieldEvaluateAt(field, x[0], y[0], z[0], &qx, &qy, &qz);
+	XCTAssertTrue(isfinite(qx) && isfinite(qy) && isfinite(qz));
+	FxGripFMMFieldDestroy(field);
+	FxGripFMMContextDestroy(ctx);
+	free(x); free(y); free(z); free(s);
+	free(a); free(b); free(c); free(d); free(e); free(f);
+}
+
+/*! @abstract Every entry point treats any NULL array as a no-op and leaves the outputs alone. */
+- (void)testAnyNullArrayIsANoOp
+{
+	const float x[2] = {0.0f, 1.0f}, y[2] = {0.0f, 0.0f}, z[2] = {0.0f, 0.0f};
+	const float s[2] = {1.0f, 1.0f}, v[2] = {1.0f, 0.0f};
+	float o[2] = {7.0f, 7.0f}, p[2] = {7.0f, 7.0f}, q[2] = {7.0f, 7.0f};
+	FxGripFMMContext *ctx = FxGripFMMContextCreate();
+	const float *in[7] = {x, y, z, s, v, v, v};
+	for (uint32_t k = 0; k < 7; k++) {
+		const float *a[7];
+		for (uint32_t j = 0; j < 7; j++) { a[j] = j == k ? NULL : in[j]; }
+		FxGripFMMEvaluateBiotSavartDirect(2, 1e-3f, a[0], a[1], a[2], a[3], a[4], a[5], a[6], o, p, q);
+		FxGripFMMEvaluateBiotSavart(ctx, NULL, 2, a[0], a[1], a[2], a[3], a[4], a[5], a[6], o, p, q);
+	}
+	XCTAssertEqual(o[0], 7.0f);
+	XCTAssertEqual(p[0], 7.0f);
+	XCTAssertEqual(q[0], 7.0f);
+
+	FxGripFMMEvaluateBiotSavartDirect(2, 1e-3f, x, y, z, s, v, v, v, NULL, p, q);
+	FxGripFMMEvaluateBiotSavart(ctx, NULL, 2, x, y, z, s, v, v, v, o, NULL, q);
+	FxGripFMMEvaluateBiotSavart(ctx, NULL, 2, x, y, z, s, v, v, v, o, p, NULL);
+	FxGripFMMEvaluateFieldDirect(2, 1e-3f, x, y, z, s, NULL, p, q);
+	FxGripFMMEvaluateField(ctx, NULL, 2, x, y, z, s, o, NULL, q);
+	FxGripFMMEvaluateField(ctx, NULL, 2, x, y, z, s, o, p, NULL);
+	XCTAssertEqual(o[0], 7.0f);
+	XCTAssertEqual(p[0], 7.0f);
+	XCTAssertEqual(q[0], 7.0f);
+
+	FxGripFMMField *field = FxGripFMMFieldBuild(ctx, NULL, 2, x, y, z, s);
+	XCTAssertTrue(field != NULL);
+	FxGripFMMFieldEvaluateAt(field, 0.5f, 0.0f, 0.0f, NULL, p, q);
+	FxGripFMMFieldEvaluateChannelsAt(field, 0.5f, 0.0f, 0.0f, o, p, NULL);
+	XCTAssertEqual(o[0], 7.0f);
+	XCTAssertEqual(p[0], 7.0f);
+	FxGripFMMFieldDestroy(field);
+	FxGripFMMContextDestroy(ctx);
+}
+
 @end

@@ -138,6 +138,9 @@ FxGripFMMExpansionTables *FxGripFMMExpansionTablesCreate(uint32_t order)
 	if (tables == NULL) {
 		return NULL;
 	}
+	if (order > FXGRIP_FMM_MAX_EXPANSION_ORDER) {
+		order = FXGRIP_FMM_MAX_EXPANSION_ORDER;
+	}
 	tables->P = order;
 	tables->K = (2u * order > order + 1u) ? 2u * order : order + 1u; // 2P covers M2L (α+β up to 2P)
 	tables->momentCount = FxGripFMMTermCount(order);

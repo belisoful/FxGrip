@@ -38,6 +38,18 @@ FxGripFMMKey FxGripFMMMortonEncode(uint32_t x, uint32_t y, uint32_t z)
 	return FxGripFMMPart1By2(x) | (FxGripFMMPart1By2(y) << 1) | (FxGripFMMPart1By2(z) << 2);
 }
 
+uint32_t FxGripFMMQuantize(float value, uint32_t maxCoord)
+{
+	// Clamp in float first: converting NaN or a value outside the integer range is undefined.
+	if (!(value > 0.0f)) {
+		return 0u;
+	}
+	if (value >= (float)maxCoord) {
+		return maxCoord;
+	}
+	return (uint32_t)value;
+}
+
 // The octant of a key at a given level: three bits, x in the low bit, most significant level first.
 static inline uint32_t FxGripFMMOctant(FxGripFMMKey key, uint32_t level)
 {
@@ -111,13 +123,10 @@ int FxGripFMMTreeBuildInto(FxGripFMMTree *tree, uint32_t n, const float *x, cons
 	const float scale = (float)(1u << FXGRIP_FMM_MORTON_BITS) / size;
 	const uint32_t maxCoord = (1u << FXGRIP_FMM_MORTON_BITS) - 1u;
 	for (uint32_t i = 0; i < n; i++) {
-		int32_t qx = (int32_t)((x[i] - minX) * scale);
-		int32_t qy = (int32_t)((y[i] - minY) * scale);
-		int32_t qz = (int32_t)((z[i] - minZ) * scale);
-		if (qx < 0) { qx = 0; } else if ((uint32_t)qx > maxCoord) { qx = (int32_t)maxCoord; }
-		if (qy < 0) { qy = 0; } else if ((uint32_t)qy > maxCoord) { qy = (int32_t)maxCoord; }
-		if (qz < 0) { qz = 0; } else if ((uint32_t)qz > maxCoord) { qz = (int32_t)maxCoord; }
-		keys[i] = FxGripFMMMortonEncode((uint32_t)qx, (uint32_t)qy, (uint32_t)qz);
+		const uint32_t qx = FxGripFMMQuantize((x[i] - minX) * scale, maxCoord);
+		const uint32_t qy = FxGripFMMQuantize((y[i] - minY) * scale, maxCoord);
+		const uint32_t qz = FxGripFMMQuantize((z[i] - minZ) * scale, maxCoord);
+		keys[i] = FxGripFMMMortonEncode(qx, qy, qz);
 		order[i] = i;
 	}
 

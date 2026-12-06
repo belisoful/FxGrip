@@ -166,4 +166,18 @@
 	XCTAssertEqual(FxGripFMMTermCount(6), 84u);
 }
 
+/*! @abstract An order above the maximum builds the tables at the maximum, which the stack buffers fit. */
+- (void)testOrderAboveMaximumClampsToMaximum
+{
+	FxGripFMMExpansionTables *tables = FxGripFMMExpansionTablesCreate(12);
+	XCTAssertTrue(tables != NULL);
+	XCTAssertEqual(FxGripFMMExpansionOrder(tables), FXGRIP_FMM_MAX_EXPANSION_ORDER);
+	XCTAssertEqual(FxGripFMMExpansionMomentCount(tables), FxGripFMMTermCount(FXGRIP_FMM_MAX_EXPANSION_ORDER));
+	float derivatives[1024];
+	XCTAssertLessThanOrEqual(FxGripFMMExpansionDerivativeCount(tables), 1024u);
+	FxGripFMMEvalDerivatives(tables, 1.5f, -0.5f, 2.0f, derivatives);
+	XCTAssertTrue(isfinite(derivatives[0]));
+	FxGripFMMExpansionTablesDestroy(tables);
+}
+
 @end

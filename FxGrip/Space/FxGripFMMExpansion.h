@@ -43,7 +43,12 @@ uint32_t FxGripFMMTermCount(uint32_t order);
 */
 typedef struct FxGripFMMExpansionTables FxGripFMMExpansionTables;
 
-/*! @abstract Builds the tables for moment order P (the field uses derivatives to order P+1). */
+/*! The highest moment order the expansion supports. The evaluators keep the coordinate powers in
+	fixed stack arrays sized for this order. Introduced in FxGrip 0.1.0. */
+#define FXGRIP_FMM_MAX_EXPANSION_ORDER 7u
+
+/*! @abstract Builds the tables for moment order P (the field uses derivatives to order P+1).
+	@discussion An order above FXGRIP_FMM_MAX_EXPANSION_ORDER builds the tables for that maximum. */
 FxGripFMMExpansionTables *FxGripFMMExpansionTablesCreate(uint32_t order);
 
 /*! @abstract Frees the tables. NULL is ignored. */

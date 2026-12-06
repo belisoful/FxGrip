@@ -26,6 +26,11 @@
 #include <unistd.h>
 #include <dispatch/dispatch.h>
 
+// The traversal splits into this many target subtrees whatever the thread count, so the frontier, and
+// with it the summation order, never depends on the machine or on maxThreads.
+#define FXGRIP_FMM_TASK_COUNT 64u
+#define FXGRIP_FMM_FRONTIER_CAPACITY (FXGRIP_FMM_TASK_COUNT + 8u)
+
 FxGripFMMParameters FxGripFMMDefaultParameters(void)
 {
 	FxGripFMMParameters parameters;
@@ -151,8 +156,12 @@ void FxGripFMMContextDestroy(FxGripFMMContext *context)
 }
 
 // Returns the context's expansion tables for `order`, rebuilding them only when the order changes.
+// Returns NULL when the tables cannot be allocated.
 static const FxGripFMMExpansionTables *FxGripFMMContextTables(FxGripFMMContext *context, uint32_t order)
 {
+	if (order > FXGRIP_FMM_MAX_EXPANSION_ORDER) {
+		order = FXGRIP_FMM_MAX_EXPANSION_ORDER;
+	}
 	if (context->tables == NULL || context->tablesOrder != order) {
 		FxGripFMMExpansionTablesDestroy(context->tables);
 		context->tables = FxGripFMMExpansionTablesCreate(order);
@@ -177,7 +186,8 @@ void FxGripFMMEvaluateFieldDirect(uint32_t n, float softening,
 								  const float *x, const float *y, const float *z, const float *strength,
 								  float *ex, float *ey, float *ez)
 {
-	if (n == 0 || x == NULL || y == NULL || z == NULL || strength == NULL) {
+	if (n == 0 || x == NULL || y == NULL || z == NULL || strength == NULL ||
+		ex == NULL || ey == NULL || ez == NULL) {
 		return;
 	}
 	const float eps2 = softening * softening;
@@ -204,12 +214,22 @@ void FxGripFMMEvaluateFieldDirect(uint32_t n, float softening,
 	}
 }
 
+// Every Biot-Savart entry point reads all seven input arrays and writes all three outputs.
+static int FxGripFMMBiotSavartArgumentsValid(uint32_t n, const float *x, const float *y, const float *z,
+											 const float *strength,
+											 const float *vx, const float *vy, const float *vz,
+											 const float *bx, const float *by, const float *bz)
+{
+	return n > 0 && x != NULL && y != NULL && z != NULL && strength != NULL &&
+		   vx != NULL && vy != NULL && vz != NULL && bx != NULL && by != NULL && bz != NULL;
+}
+
 void FxGripFMMEvaluateBiotSavartDirect(uint32_t n, float softening,
 									   const float *x, const float *y, const float *z, const float *strength,
 									   const float *vx, const float *vy, const float *vz,
 									   float *bx, float *by, float *bz)
 {
-	if (n == 0 || x == NULL || vx == NULL || strength == NULL) {
+	if (!FxGripFMMBiotSavartArgumentsValid(n, x, y, z, strength, vx, vy, vz, bx, by, bz)) {
 		return;
 	}
 	const float eps2 = softening * softening;
@@ -294,6 +314,19 @@ static void FxGripFMMTraverse(FxGripFMMWork *w, uint32_t ai, uint32_t bi)
 	}
 }
 
+// One thread runs the tasks in order. Any other width hands them to the shared concurrent queue, which
+// sizes its own pool, so maxThreads only selects sequential or parallel.
+static int FxGripFMMRunsInParallel(const FxGripFMMParameters *P)
+{
+	if (P->maxThreads == 1u) {
+		return 0;
+	}
+	if (P->maxThreads == 0u) {
+		return sysconf(_SC_NPROCESSORS_ONLN) > 1;
+	}
+	return 1;
+}
+
 // Fills a caller-provided buffer with a frontier of target cells whose subtrees partition the bodies,
 // splitting the fullest cell until there are enough tasks for the worker pool. Each frontier cell owns
 // a disjoint set of target bodies, so workers rooted at them never write the same local or field slot.
@@ -330,7 +363,8 @@ void FxGripFMMEvaluateField(FxGripFMMContext *context, const FxGripFMMParameters
 							const float *x, const float *y, const float *z, const float *strength,
 							float *ex, float *ey, float *ez)
 {
-	if (n == 0 || x == NULL || y == NULL || z == NULL || strength == NULL) {
+	if (n == 0 || x == NULL || y == NULL || z == NULL || strength == NULL ||
+		ex == NULL || ey == NULL || ez == NULL) {
 		return;
 	}
 	const FxGripFMMParameters P = parameters != NULL ? *parameters : FxGripFMMDefaultParameters();
@@ -352,13 +386,14 @@ void FxGripFMMEvaluateField(FxGripFMMContext *context, const FxGripFMMParameters
 		return;
 	}
 	const FxGripFMMExpansionTables *tables = FxGripFMMContextTables(context, P.expansionOrder);
+	if (tables == NULL) {
+		FxGripFMMEvaluateFieldDirect(n, P.softening, x, y, z, strength, ex, ey, ez);
+		return;
+	}
 	const uint32_t mc = FxGripFMMExpansionMomentCount(tables);
 	const uint32_t cc = tree->cellCount;
-
-	uint32_t hw = (uint32_t)sysconf(_SC_NPROCESSORS_ONLN);
-	if (hw < 1u) { hw = 1u; }
-	const uint32_t threads = P.maxThreads > 0u ? P.maxThreads : hw;
-	const uint32_t frontierCapacity = threads * 4u + 8u;
+	const int parallel = FxGripFMMRunsInParallel(&P);
+	const uint32_t frontierCapacity = FXGRIP_FMM_FRONTIER_CAPACITY;
 
 	// Reserve the field working set in one grow so no bump handout can move an earlier pointer.
 	const uint64_t bodyBytes = FxGripFMMAlign16(sizeof(float) * n);
@@ -415,8 +450,8 @@ void FxGripFMMEvaluateField(FxGripFMMContext *context, const FxGripFMMParameters
 	work.sx = sx; work.sy = sy; work.sz = sz; work.ss = ss;
 	work.fex = fex; work.fey = fey; work.fez = fez;
 
-	const uint32_t taskCount = FxGripFMMBuildFrontier(tree, threads * 4u, frontier, frontierCapacity);
-	if (threads <= 1u || taskCount <= 1u) {
+	const uint32_t taskCount = FxGripFMMBuildFrontier(tree, FXGRIP_FMM_TASK_COUNT, frontier, frontierCapacity);
+	if (!parallel || taskCount <= 1u) {
 		for (uint32_t k = 0; k < taskCount; k++) {
 			FxGripFMMTraverse(&work, frontier[k], 0);
 		}
@@ -464,7 +499,9 @@ void FxGripFMMEvaluateField(FxGripFMMContext *context, const FxGripFMMParameters
 // sources for the near field. Owns its memory.
 struct FxGripFMMField {
 	FxGripFMMTree *tree;
-	const FxGripFMMExpansionTables *tables;
+	// The field's own tables: a context rebuilds its tables when a later call asks for another order,
+	// and a field outlives that call.
+	FxGripFMMExpansionTables *tables;
 	uint32_t momentCount;
 	uint32_t channelCount;
 	uint32_t bodyCount;
@@ -572,19 +609,14 @@ static int FxGripFMMFieldFillLocals(FxGripFMMField *field, const FxGripFMMParame
 		return 0;
 	}
 
-	uint32_t hw = (uint32_t)sysconf(_SC_NPROCESSORS_ONLN);
-	if (hw < 1u) { hw = 1u; }
-	const uint32_t threads = P->maxThreads > 0u ? P->maxThreads : hw;
-	const uint32_t frontierCapacity = threads * 4u + 8u;
-	uint32_t *frontier = (uint32_t *)malloc(sizeof(uint32_t) * frontierCapacity);
-	if (frontier == NULL) {
-		return 0;
-	}
-	const uint32_t taskCount = FxGripFMMBuildFrontier(field->tree, threads * 4u, frontier, frontierCapacity);
+	const int parallel = FxGripFMMRunsInParallel(P);
+	uint32_t frontier[FXGRIP_FMM_FRONTIER_CAPACITY];
+	const uint32_t taskCount = FxGripFMMBuildFrontier(field->tree, FXGRIP_FMM_TASK_COUNT, frontier,
+													  FXGRIP_FMM_FRONTIER_CAPACITY);
 	FxGripFMMPairList *lists = (FxGripFMMPairList *)calloc(taskCount, sizeof(FxGripFMMPairList));
 	FxGripFMMFieldBuildWork *works = (FxGripFMMFieldBuildWork *)calloc(taskCount, sizeof(FxGripFMMFieldBuildWork));
 	if (lists == NULL || works == NULL) {
-		free(frontier); free(lists); free(works);
+		free(lists); free(works);
 		return 0;
 	}
 	for (uint32_t k = 0; k < taskCount; k++) {
@@ -600,17 +632,17 @@ static int FxGripFMMFieldFillLocals(FxGripFMMField *field, const FxGripFMMParame
 	}
 	// Each task owns a disjoint target subtree, so the parallel writes never collide and the recorded
 	// pairs are the same for any thread count.
-	if (threads <= 1u || taskCount <= 1u) {
+	if (!parallel || taskCount <= 1u) {
 		for (uint32_t k = 0; k < taskCount; k++) {
 			FxGripFMMFieldTraverse(&works[k], frontier[k], 0);
 		}
 	} else {
 		FxGripFMMFieldBuildWork *wp = works;
+		const uint32_t *fp = frontier;
 		dispatch_apply(taskCount, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(size_t k) {
-			FxGripFMMFieldTraverse(&wp[k], frontier[k], 0);
+			FxGripFMMFieldTraverse(&wp[k], fp[k], 0);
 		});
 	}
-	free(frontier);
 
 	int failed = 0;
 	uint64_t total = 0;
@@ -699,7 +731,7 @@ FxGripFMMField *FxGripFMMFieldBuildChannels(FxGripFMMContext *context, const FxG
 		return NULL;
 	}
 	field->tree = FxGripFMMTreeBuild(n, x, y, z, P.leafCapacity, FXGRIP_FMM_MAX_DEPTH);
-	field->tables = FxGripFMMContextTables(context, P.expansionOrder);
+	field->tables = FxGripFMMExpansionTablesCreate(P.expansionOrder);
 	if (field->tree == NULL || field->tables == NULL) {
 		FxGripFMMFieldDestroy(field);
 		return NULL;
@@ -831,7 +863,7 @@ static uint32_t FxGripFMMFieldLeafContaining(const FxGripFMMField *f, float tx, 
 void FxGripFMMFieldEvaluateChannelsAt(const FxGripFMMField *field, float tx, float ty, float tz,
 									  float *ex, float *ey, float *ez)
 {
-	if (field == NULL) {
+	if (field == NULL || ex == NULL || ey == NULL || ez == NULL) {
 		return;
 	}
 	const uint32_t nc = field->channelCount;
@@ -864,6 +896,9 @@ void FxGripFMMFieldEvaluateChannelsAt(const FxGripFMMField *field, float tx, flo
 void FxGripFMMFieldEvaluateAt(const FxGripFMMField *field, float tx, float ty, float tz,
 							  float *ex, float *ey, float *ez)
 {
+	if (ex == NULL || ey == NULL || ez == NULL) {
+		return;
+	}
 	*ex = 0.0f; *ey = 0.0f; *ez = 0.0f;
 	if (field == NULL || field->channelCount != 1) {
 		return;
@@ -877,6 +912,7 @@ void FxGripFMMFieldDestroy(FxGripFMMField *field)
 		return;
 	}
 	FxGripFMMTreeFree(field->tree);
+	FxGripFMMExpansionTablesDestroy(field->tables);
 	free(field->sx); free(field->sy); free(field->sz); free(field->ss);
 	free(field->moments);
 	free(field->locals);
@@ -891,7 +927,7 @@ void FxGripFMMEvaluateBiotSavart(FxGripFMMContext *context, const FxGripFMMParam
 								 const float *vx, const float *vy, const float *vz,
 								 float *bx, float *by, float *bz)
 {
-	if (n == 0 || x == NULL || vx == NULL || strength == NULL) {
+	if (!FxGripFMMBiotSavartArgumentsValid(n, x, y, z, strength, vx, vy, vz, bx, by, bz)) {
 		return;
 	}
 	const FxGripFMMParameters P = parameters != NULL ? *parameters : FxGripFMMDefaultParameters();
