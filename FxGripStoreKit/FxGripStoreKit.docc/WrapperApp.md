@@ -94,8 +94,10 @@ kProPlugPlugInX_LicensingProperty: @{
 ## Testing
 
 - **StoreKit configuration file.** Add one to the app's scheme in Xcode and the app's purchases run
-  against local products, with no App Store Connect setup. The plugin reads whatever the app wrote,
-  so the whole path from Buy to a clean frame runs locally once the app is launched from Xcode.
+  against local products, with no App Store Connect setup. Xcode signs those transactions with a
+  local certificate, which fails the plugin's signature check, so a build tested this way sets
+  `FxGripStoreKitVerifySignature` to NO in the plugin's Info.plist. The whole path from Buy to a
+  clean frame then runs locally once the app is launched from Xcode.
 - **Sandbox Apple ID.** Products configured in App Store Connect test the real flow, including
   renewals and refunds, with a sandbox account signed in to the App Store.
 - **Debug override.** The plugin's `LicensingDebugSetStatus` property previews each status without

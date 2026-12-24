@@ -43,7 +43,7 @@ public struct FxGripStoreKitEntitlementRecord: Codable, Equatable, Sendable {
 	public var inGracePeriod: Bool
 	/// When the wrapper app last verified the entitlement with StoreKit.
 	public var verifiedAt: Date
-	/// The signed transaction, for audit; the plugin does not verify it.
+	/// The signed transaction, which the plugin's provider checks.
 	public var jws: String?
 
 	public init(productID: String,

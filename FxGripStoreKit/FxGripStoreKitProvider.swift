@@ -22,6 +22,11 @@ import FxGrip
 /// status comes from the ``FxGripStoreKitEntitlementStore`` in the first App Group the extension is
 /// entitled to; the wrapper app keeps that store current through `FxGripStoreKitStore`.
 ///
+/// A record counts only when its signed transaction checks out (``FxGripStoreKitTransactionVerifier``)
+/// and names the wrapper app's bundle identifier and the record's product. The purchase, expiry,
+/// revocation, and trial come from the signed transaction. The renewal state comes from the record,
+/// and a billing grace period lasts at most ``graceLimit`` past the signed expiry.
+///
 /// The provider implements no update checking, because the App Store updates the app, and no
 /// license entry, because App Store builds sell through in-app purchase only.
 @objc(FxGripStoreKitProvider)
@@ -33,26 +38,44 @@ public final class FxGripStoreKitProvider: NSObject, FxGripLicensingProvider {
 	/// A record older than this starts a background refresh of the wrapper app when observation begins.
 	public static let refreshInterval: TimeInterval = 24 * 60 * 60
 
+	/// The App Store's longest billing grace period. A lapsed subscription reads OfflineGrace for at
+	/// most this long past its signed expiry.
+	public static let graceLimit: TimeInterval = 28 * 24 * 60 * 60
+
 	/// The records the wrapper app writes, or nil when the extension has no App Group.
 	public let store: FxGripStoreKitEntitlementStore?
 	/// Opens the wrapper app for an action.
 	public let launcher: FxGripStoreKitLaunching
 	/// The clock the status reads; a test substitutes a fixed date.
 	public var now: @Sendable () -> Date = { Date() }
+	/// How the records are trusted: the wrapper app's bundle identifier and the anchors.
+	public var trust: FxGripStoreKitTrust
 
 	private let lock = NSLock()
 	private var observations: [String: FxGripStoreKitObservation] = [:]
 	private var refreshedProducts: Set<String> = []
+	private var checked: [String: Result<FxGripStoreKitSignedTransaction, FxGripStoreKitVerificationError>] = [:]
 
-	/// A provider over the shared App Group store and the containing application.
+	/// The plugin Info.plist key that, set to NO, accepts records without checking them. Xcode's
+	/// local StoreKit testing signs transactions with a local certificate, so a build tested that way
+	/// sets it; a shipping build leaves it out.
+	public static let verifySignatureInfoKey = "FxGripStoreKitVerifySignature"
+
+	/// A provider over the shared App Group store and the containing application, trusting
+	/// transactions that name the containing application's bundle identifier.
 	@objc public override convenience init() {
-		self.init(store: FxGripStoreKitEntitlementStore.sharedStore(), launcher: FxGripStoreKitLauncher())
+		let application = FxGripStoreKitLauncher.containingApplicationURL()
+		let requireSignature = (Bundle.main.object(forInfoDictionaryKey: Self.verifySignatureInfoKey) as? Bool) ?? true
+		self.init(store: FxGripStoreKitEntitlementStore.sharedStore(),
+				  launcher: FxGripStoreKitLauncher(applicationURL: application),
+				  trust: FxGripStoreKitTrust(bundleID: application.flatMap { Bundle(url: $0)?.bundleIdentifier }, requireSignature: requireSignature))
 	}
 
-	/// A provider over an explicit store and launcher.
-	public init(store: FxGripStoreKitEntitlementStore?, launcher: FxGripStoreKitLaunching) {
+	/// A provider over an explicit store, launcher, and trust.
+	public init(store: FxGripStoreKitEntitlementStore?, launcher: FxGripStoreKitLaunching, trust: FxGripStoreKitTrust = FxGripStoreKitTrust(bundleID: nil)) {
 		self.store = store
 		self.launcher = launcher
+		self.trust = trust
 		super.init()
 	}
 
@@ -77,10 +100,65 @@ public final class FxGripStoreKitProvider: NSObject, FxGripLicensingProvider {
 		guard let store else {
 			return .unknown
 		}
-		guard let record = store.record(for: productID) else {
+		guard let record = try? trustedRecord(for: productID) else {
 			return .unlicensed
 		}
 		return record.status(at: now())
+	}
+
+	/// The record that counts for a product: checked, with the signed fields in place.
+	///
+	/// Throws ``FxGripStoreKitVerificationError`` when the record fails the check, and
+	/// `CocoaError(.fileNoSuchFile)` when the product has no record.
+	public func trustedRecord(for productID: String) throws -> FxGripStoreKitEntitlementRecord {
+		guard var record = store?.record(for: productID) else {
+			throw CocoaError(.fileNoSuchFile)
+		}
+		if !trust.requireSignature {
+			return record
+		}
+		guard let jws = record.jws, !jws.isEmpty else {
+			throw FxGripStoreKitVerificationError.unsigned
+		}
+		lock.lock()
+		var result = checked[jws]
+		lock.unlock()
+		if result == nil {
+			let anchors = trust.anchors
+			let outcome: Result<FxGripStoreKitSignedTransaction, FxGripStoreKitVerificationError>
+			do {
+				outcome = .success(try FxGripStoreKitTransactionVerifier.verify(jws, anchors: anchors))
+			} catch let error as FxGripStoreKitVerificationError {
+				outcome = .failure(error)
+			} catch {
+				outcome = .failure(.format(error.localizedDescription))
+			}
+			lock.lock()
+			// The wrapper app writes one transaction per product, so a few entries cover every product.
+			if checked.count >= 64 {
+				checked.removeAll()
+			}
+			checked[jws] = outcome
+			lock.unlock()
+			result = outcome
+		}
+		let transaction = try result!.get()
+		guard let bundleID = trust.bundleID, transaction.bundleID == bundleID else {
+			throw FxGripStoreKitVerificationError.otherApp(transaction.bundleID)
+		}
+		guard transaction.productID == productID, record.productID == productID else {
+			throw FxGripStoreKitVerificationError.otherProduct(transaction.productID)
+		}
+		record.originalTransactionID = transaction.originalTransactionID
+		record.kind = transaction.isSubscription ? .subscription : .perpetual
+		record.isTrial = transaction.isIntroductoryOffer
+		record.purchaseDate = transaction.purchaseDate
+		record.expiresAt = transaction.expiresAt
+		record.revokedAt = transaction.revokedAt
+		if record.inGracePeriod, now() >= (record.expiresAt ?? .distantPast).addingTimeInterval(Self.graceLimit) {
+			record.inGracePeriod = false
+		}
+		return record
 	}
 
 	public func startObservingProduct(_ productID: String, handler: @escaping FxGripLicenseStatusHandler) {
@@ -108,7 +186,7 @@ public final class FxGripStoreKitProvider: NSObject, FxGripLicensingProvider {
 	}
 
 	public func entitlement(forProduct productID: String) -> FxGripLicenseEntitlement? {
-		guard let record = store?.record(for: productID) else {
+		guard let record = try? trustedRecord(for: productID) else {
 			return nil
 		}
 		let entitlement = record.entitlement(at: now())

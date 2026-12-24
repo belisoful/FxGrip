@@ -49,7 +49,8 @@ final class FxGripStoreKitProviderTests: XCTestCase {
 		addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
 		store = FxGripStoreKitEntitlementStore(fileURL: directory.appendingPathComponent("entitlements.plist"))
 		launcher = FxGripStoreKitRecordingLauncher()
-		provider = FxGripStoreKitProvider(store: store, launcher: launcher)
+		// These records carry no signed transaction; FxGripStoreKitTransactionVerifierTests covers the check.
+		provider = FxGripStoreKitProvider(store: store, launcher: launcher, trust: .unsignedRecords)
 		let fixed = now
 		provider.now = { fixed }
 	}

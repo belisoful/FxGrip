@@ -51,6 +51,23 @@ A record maps to the license status as follows:
 - no record → Unlicensed
 - no App Group → Unknown; the provider reports `isAvailable` NO
 
+### Signed transactions
+
+The records file sits in a folder the user can write, so a record counts only when the App Store's
+signature on its transaction checks out. ``FxGripStoreKitTransactionVerifier`` checks it offline:
+
+- the chain in the JWS header leads to Apple Root CA - G3, pinned in the module, at the
+  transaction's signing date;
+- the leaf carries Apple's receipt-signing marker and the intermediate Apple's intermediate marker;
+- the leaf's P-256 key signs the header and the payload;
+- the transaction names the containing app's bundle identifier and the record's product.
+
+The purchase, expiry, revocation, and trial then come from the signed transaction. The renewal
+state comes from the record, and a billing grace period lasts at most 28 days past the signed
+expiry. A record that fails the check reads as no record. The check proves that the App Store sold
+the product. It cannot see a refund made after the wrapper app last wrote the file, and it does not
+bind a transaction to one Mac.
+
 ### Host configuration
 
 The provider's host configuration check requires the app sandbox on, a non-empty
@@ -69,6 +86,11 @@ The module requires macOS 13.5, the same floor as FxGrip. StoreKit 2 arrived in 
 - ``FxGripStoreKitProvider``
 
 ### The shared records
+
+- ``FxGripStoreKitTransactionVerifier``
+- ``FxGripStoreKitSignedTransaction``
+- ``FxGripStoreKitTrust``
+- ``FxGripStoreKitVerificationError``
 
 - ``FxGripStoreKitEntitlementRecord``
 - ``FxGripStoreKitEntitlementStore``
