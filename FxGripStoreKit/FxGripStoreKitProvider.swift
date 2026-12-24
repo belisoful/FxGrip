@@ -97,7 +97,7 @@ public final class FxGripStoreKitProvider: NSObject, FxGripLicensingProvider {
 	public var isAvailable: Bool { store != nil }
 
 	public func licenseStatus(forProduct productID: String) -> FxGripLicenseStatus {
-		guard let store else {
+		guard store != nil else {
 			return .unknown
 		}
 		guard let record = try? trustedRecord(for: productID) else {
