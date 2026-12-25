@@ -202,6 +202,7 @@ FOUNDATION_EXPORT const unsigned char FxGripVersionString[];
 #import <FxGrip/FxGripShaderMetadata.h>
 #import <FxGrip/FxGripShaderPipeline.h>
 #import <FxGrip/FxGripShaderEffect.h>
+#import <FxGrip/FxGripShaderGenerator.h>
 #import <FxGrip/FxGripKernelLayout.h>
 #import <FxGrip/FxGripKernelPipeline.h>
 #import <FxGrip/FxGripKernelEffect.h>

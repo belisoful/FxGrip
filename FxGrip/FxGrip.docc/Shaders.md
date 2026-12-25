@@ -33,6 +33,9 @@ A subclass supplies the source:
 @end
 ```
 
+A generator subclasses ``FxGripShaderGenerator`` in place of ``FxGripShaderEffect``. The output then
+covers the destination image, and only the image parameters supply source pixels.
+
 ### The metadata block
 
 A metadata block is a block comment whose opener starts a line and is followed by the word
@@ -284,6 +287,7 @@ a broken shader reports the same error on every render without compiling again.
 ### The effect
 
 - ``FxGripShaderEffect``
+- ``FxGripShaderGenerator``
 
 ### The pipeline
 

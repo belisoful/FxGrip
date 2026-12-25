@@ -523,6 +523,7 @@
 				Shader/FxGripKernelLayout.h,
 				Shader/FxGripKernelPipeline.h,
 				Shader/FxGripShaderEffect.h,
+				Shader/FxGripShaderGenerator.h,
 				Shader/FxGripShaderMetadata.h,
 				Shader/FxGripShaderPipeline.h,
 				Space/FxGripFMM.h,

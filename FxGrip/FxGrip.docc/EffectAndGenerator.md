@@ -6,7 +6,7 @@ Subclass the FxGrip effect or generator base and inherit the parameter model, th
 
 ``FxGripTileableEffect-class`` is the base class an FxGrip plug-in subclasses. The class conforms to FxPlug's `FxTileableEffect` protocol and answers every host entry point the protocol declares: the property callback, parameter creation, parameter changes, the render-geometry callbacks, and the render callback. Around that contract it adds FxGrip's parameter model, the extension system, the priority notification center, and the host-API accessors.
 
-``FxGripTileableGenerator`` subclasses the effect for a plug-in that produces an image with no source. It overrides the destination-image-rect and source-tile-rect callbacks so the output covers the destination image's pixel bounds and no source tile is requested. A generator subclass implements the render callback to draw the generated image and inherits the rest of the effect stack unchanged.
+``FxGripTileableGenerator`` subclasses the effect for a plug-in that produces an image with no source. It overrides the destination-image-rect and source-tile-rect callbacks so the output covers the destination image's pixel bounds and no source tile is requested. A generator subclass implements the render callback to draw the generated image and inherits the rest of the effect stack unchanged. ``FxGripShaderGenerator`` does the same for a generator drawn by a shader (see <doc:Shaders>).
 
 A subclass reaches the framework through four override points:
 
