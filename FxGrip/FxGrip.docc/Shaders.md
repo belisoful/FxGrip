@@ -169,7 +169,7 @@ does not register.
 
 The pipeline compiles the source with a prelude in front of it. The prelude includes
 `metal_stdlib`, declares `FxGripShaderVertexOut` and `FxGripShaderTile`, and supplies the
-`fxGripShaderTexCoord` function and the vertex function. A `#line`
+`fxGripShaderTexCoord` and `fxGripShaderImageCoord` functions and the vertex function. A `#line`
 directive at its end restores the source's own line numbers, so a compiler error names the line
 in the shader file. The effect renders the fragment function named
 ``kFxGripShaderFragmentFunctionName``, and a subclass names another through
@@ -185,8 +185,8 @@ The fragment function receives these bindings:
 - A texture argument named by an image or gradient parameter's `key` → that parameter's image
   (see "Images and gradients").
 - `[[buffer(0)]]` → the uniform struct.
-- `[[buffer(1)]]` `FxGripShaderTile` → the destination bounds, the pixel scale, and the
-  coordinate maps (see "Coordinates and pixel transforms").
+- `[[buffer(1)]]` `FxGripShaderTile` → the destination bounds, the image bounds, the pixel scale,
+  and the coordinate maps (see "Coordinates and pixel transforms").
 - A function constant named by a constant parameter's `key` → that parameter's value.
 
 ### Coordinates and pixel transforms
@@ -199,6 +199,17 @@ destination pixel goes to image space through the destination's inverse pixel tr
 to the texture's pixel space through its tile's pixel transform. `texCoord` is the same map for
 texture 0. A texture with no tile, such as a gradient or an empty image, maps the destination
 tile onto 0 through 1.
+
+The host can render an image in tiles, so a shader that draws a pattern or a shape places it in the
+whole image. `tile.imageBounds` holds the left, bottom, right, and top of the full destination image,
+in the same pixel space as `in.imagePixel` and `tile.destinationBounds`.
+`fxGripShaderImageCoord(tile, in.imagePixel)` returns the pixel's position in that image, from 0
+through 1 along x and y with y increasing upward:
+
+```metal
+float2 position = fxGripShaderImageCoord(tile, in.imagePixel);
+float2 size = tile.imageBounds.zw - tile.imageBounds.xy;
+```
 
 At a proxy resolution the host renders fewer pixels per image-space unit. `tile.pixelScale`
 holds the destination's pixels per image-space unit along x and y. A record that sets

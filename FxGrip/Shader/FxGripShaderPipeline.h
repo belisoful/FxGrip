@@ -156,7 +156,7 @@ FOUNDATION_EXPORT NSUInteger FxGripShaderComponentCountForType(FxParameterType t
 	  parameterID matches. A texture argument named by a gradient parameter's key → the
 	  gradient's texture. A keyed argument replaces the positional source at its index.
 	- `[[buffer(0)]]` → the uniform struct, packed by reflection.
-	- `[[buffer(1)]]` FxGripShaderTile → the destination bounds, the pixel scale, and a
+	- `[[buffer(1)]]` FxGripShaderTile → the destination bounds, the image bounds, the pixel scale, and a
 	  coordinate map for each texture index below kFxGripShaderTextureMapLimit.
 	- A `[[function_constant]]` named by a constant parameter's key → that parameter's value.
 

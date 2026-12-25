@@ -63,8 +63,9 @@ the tile, and the kernel returns early outside it through `gripInsideTile`.
   coordinate in one texture.
 - `GripTile` → `destinationBounds` (left, bottom, right, top, y up), `pixelScale`,
   `textureCount`, `reserved`, and `textures[16]`. `reserved` holds flags. `kGripTileRowsAscend`
-  says that texel row 0 of the destination is its bottom row. The layout equals the fragment path's
-  `FxGripShaderTile`, 544 bytes, and the framework fills both the same way.
+  says that texel row 0 of the destination is its bottom row. The layout is 544 bytes. The fragment
+  path's `FxGripShaderTile` starts with the same members, filled the same way, and adds `imageBounds`,
+  which a kernel does not receive.
 - `gripTileSize(tile)` → the tile's size in texels.
 - `gripInsideTile(tile, texel)` → whether a texel lies inside the tile.
 - `gripImagePixel(tile, texel)` → the texel's center in destination pixel space, y up: the space

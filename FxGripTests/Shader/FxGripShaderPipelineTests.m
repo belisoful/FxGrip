@@ -1096,6 +1096,40 @@ static FxImageTile *FxGripShaderPipelineScaledTile(FxRect bounds, double scaleX,
 	[self assertPixel:FxGripShaderTestPixel(destination, 1, 2) equals:simd_make_float4(0.375f, 0.625f, 0.375f, 0.625f) accuracy:1e-5f];
 }
 
+/*! @abstract A tile of a larger image carries the bounds of the whole image. */
+- (void)testTheTileCarriesTheImageBounds
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	FxImageTile *destination = FxGripShaderTestFloatTile((FxRect){ 4, 2, 8, 6 }, simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f));
+	destination.imagePixelBounds = (FxRect){ -2, -4, 18, 16 };
+
+	[self renderSource:FxGripShaderPipelineTileSource(@"{}", @"", @"tile.imageBounds") destination:destination sources:@[]
+				values:[FxGripShaderValues new] hostPrimaries:kFxColorPrimaries_Rec709 colorInfo:kFxImageColorInfo_RGB_LINEAR];
+	[self assertPixel:FxGripShaderTestPixel(destination, 0, 0) equals:simd_make_float4(-2.0f, -4.0f, 18.0f, 16.0f) accuracy:1e-6f];
+
+	[self renderSource:FxGripShaderPipelineTileSource(@"{}", @"", @"tile.destinationBounds") destination:destination sources:@[]
+				values:[FxGripShaderValues new] hostPrimaries:kFxColorPrimaries_Rec709 colorInfo:kFxImageColorInfo_RGB_LINEAR];
+	[self assertPixel:FxGripShaderTestPixel(destination, 0, 0) equals:simd_make_float4(4.0f, 2.0f, 8.0f, 6.0f) accuracy:1e-6f];
+}
+
+/*! @abstract The image coordinate of a pixel is its place in the whole image, not in the tile. */
+- (void)testTheImageCoordinateSpansTheWholeImage
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	FxImageTile *destination = FxGripShaderTestFloatTile((FxRect){ 4, 2, 8, 6 }, simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f));
+	destination.imagePixelBounds = (FxRect){ -2, -4, 18, 16 };
+
+	[self renderSource:FxGripShaderPipelineTileSource(@"{}", @"", @"float4(fxGripShaderImageCoord(tile, in.imagePixel), in.imagePixel)")
+		   destination:destination sources:@[]
+				values:[FxGripShaderValues new] hostPrimaries:kFxColorPrimaries_Rec709 colorInfo:kFxImageColorInfo_RGB_LINEAR];
+
+	// Column 1 is x = 5.5, which is 7.5 of the image's 20 pixels from its left edge.
+	simd_float4 pixel = FxGripShaderTestPixel(destination, 1, 0);
+	XCTAssertEqualWithAccuracy(pixel.x, 0.375f, 1e-6f);
+	XCTAssertEqualWithAccuracy(pixel.y, (pixel.w + 4.0f) / 20.0f, 1e-6f);
+	XCTAssertEqualWithAccuracy(pixel.z, 5.5f, 1e-6f);
+}
+
 /*! @abstract The tile carries the destination's pixels per image-space unit along each axis. */
 - (void)testTheTileCarriesThePixelScale
 {

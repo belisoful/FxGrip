@@ -28,7 +28,8 @@
 /*! The key under which FxGripShaderValues archives its components. */
 #define kFxGripShaderValuesComponentsKey	@"components"
 
-_Static_assert(sizeof(FxGripShaderTile) == 544, "FxGripShaderTile matches GripTile in GripKernel.slang");
+_Static_assert(offsetof(FxGripShaderTile, imageBounds) == 544, "FxGripShaderTile starts with GripTile in GripKernel.slang");
+_Static_assert(sizeof(FxGripShaderTile) == 560, "FxGripShaderTile matches the prelude");
 
 /*! The conversion pass uniform; matches FxGripShaderConversion in the prelude. */
 typedef struct {
@@ -60,6 +61,7 @@ static NSString * const FxGripShaderPrelude =
 	@"    uint textureCount;\n"
 	@"    uint reserved;\n"
 	@"    FxGripShaderTextureMap textures[FXGRIP_SHADER_TEXTURE_MAP_LIMIT];\n"
+	@"    float4 imageBounds;\n"
 	@"};\n"
 	@"\n"
 	@"struct FxGripShaderConversion {\n"
@@ -74,6 +76,12 @@ static NSString * const FxGripShaderPrelude =
 	@"    }\n"
 	@"    FxGripShaderTextureMap map = tile.textures[index];\n"
 	@"    return float2(dot(map.u.xy, imagePixel) + map.u.z, dot(map.v.xy, imagePixel) + map.v.z);\n"
+	@"}\n"
+	@"\n"
+	@"static inline float2 fxGripShaderImageCoord(constant FxGripShaderTile &tile, float2 imagePixel)\n"
+	@"{\n"
+	@"    float4 b = tile.imageBounds;\n"
+	@"    return (imagePixel - b.xy) / max(b.zw - b.xy, float2(1.0));\n"
 	@"}\n"
 	@"\n"
 	@"vertex FxGripShaderVertexOut fxGripShaderVertex(uint vertexID [[vertex_id]],\n"
@@ -311,6 +319,7 @@ static FxGripShaderTile FxGripShaderTextureTile(id<MTLTexture> texture)
 	FxRect bounds = { 0, 0, (SInt32)texture.width, (SInt32)texture.height };
 	FxGripShaderTile tile = { 0 };
 	tile.destinationBounds = simd_make_float4(bounds.left, bounds.bottom, bounds.right, bounds.top);
+	tile.imageBounds = tile.destinationBounds;
 	tile.pixelScale = simd_make_float2(1.0f, 1.0f);
 	tile.textureCount = 1;
 	tile.textures[0] = FxGripShaderMakeTextureMap(nil, nil, bounds, NO);
@@ -325,6 +334,8 @@ FxGripShaderTile FxGripShaderMakeTile(FxImageTile *destinationImage,
 	FxRect destinationBounds = destinationImage.tilePixelBounds;
 	FxGripShaderTile tile = { 0 };
 	tile.destinationBounds = simd_make_float4(destinationBounds.left, destinationBounds.bottom, destinationBounds.right, destinationBounds.top);
+	FxRect imageBounds = destinationImage.imagePixelBounds;
+	tile.imageBounds = simd_make_float4(imageBounds.left, imageBounds.bottom, imageBounds.right, imageBounds.top);
 	tile.pixelScale = pixelScale;
 	tile.textureCount = (uint32_t)textureCount;
 	BOOL rowsAscend = FxGripShaderRowsAscend(destinationImage);
