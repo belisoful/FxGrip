@@ -432,7 +432,8 @@
 	@abstract	The parameter flag mask.
 	@discussion	Introduced in FxGrip 0.1.0. A string splits on human dividers, a dictionary
 				contributes its values, and a number returns directly. The default flag applies
-				when no flags key is present. */
+				when no flags key is present. A name that is not a flag sets nothing and is logged
+				once. */
 - (FxParameterFlags)parameterFlags
 {
 	isParameterDictionary(kFxParameterFlag_INVALID);
@@ -447,6 +448,7 @@
 	} else if ([flags isKindOfClass:[NSNumber class]]) {
 		return [flags intValue];
 	}
+	[FxGripParameterUtility logUnknownFlagsOfParameter:self];
 	
 	return [((NSArray*)flags) fxParameterFlags];
 }

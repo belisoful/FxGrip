@@ -11,6 +11,7 @@
 #import <XCTest/XCTest.h>
 #import "FxGrip/FxGripTypes.h"
 #import "FxGrip/FxGripParameterUtility.h"
+#import "FxGrip/NSDictionary+FxGripTileableEffect.h"
 
 
 static NSMutableDictionary *FxGripTPConfig(int parameterID, id type)
@@ -734,6 +735,46 @@ static NSDictionary *FxGripTPRenamePreset(NSString *name)
 	XCTAssertEqual([FxGripParameterUtility convertFlags:nil], (FxParameterFlags)kFxParameterFlag_DEFAULT);
 	XCTAssertEqual([FxGripParameterUtility convertFlags:@42], (FxParameterFlags)kFxParameterFlag_DEFAULT);
 	XCTAssertEqual([FxGripParameterUtility convertFlags:@"nothing known"], (FxParameterFlags)kFxParameterFlag_DEFAULT);
+}
+
+/*! @abstract The unknown names come back in order, without a sign, for each form of a flags value. */
+- (void)testUnknownFlagsAreFoundInEachForm
+{
+	XCTAssertEqualObjects([FxGripParameterUtility unknownFlagsInFlags:@"hidden, hiden  -disable"], (@[@"hiden", @"disable"]));
+	XCTAssertEqualObjects(([FxGripParameterUtility unknownFlagsInFlags:@[@"+hidden", @"+Hidden", @4, @"", @"-"]]), (@[@"Hidden"]));
+	XCTAssertEqualObjects([FxGripParameterUtility unknownFlagsInFlags:@{ @"a": @"hiden" }], (@[@"hiden"]));
+}
+
+/*! @abstract Every known name, a number, and nil hold no unknown flag. */
+- (void)testKnownFlagsAreNotReported
+{
+	XCTAssertEqualObjects([FxGripParameterUtility unknownFlagsInFlags:FxGripParameterUtility.flagValues.allKeys], @[]);
+	XCTAssertEqualObjects([FxGripParameterUtility unknownFlagsInFlags:@42], @[]);
+	XCTAssertEqualObjects([FxGripParameterUtility unknownFlagsInFlags:nil], @[]);
+}
+
+/*! @abstract Each unknown flag of a parameter is logged once, and another parameter's is logged again. */
+- (void)testAnUnknownFlagIsLoggedOncePerParameter
+{
+	NSMutableDictionary *parameter = FxGripTPConfig(7301, kFxParameterType_Float);
+	parameter[kFxParameterProperty_Flags] = @[@"hidden", @"hiden", @"Disabled"];
+	NSMutableDictionary *other = FxGripTPConfig(7302, kFxParameterType_Float);
+	other[kFxParameterProperty_Flags] = @"hiden";
+
+	XCTAssertEqual([FxGripParameterUtility logUnknownFlagsOfParameter:parameter], (NSUInteger)2);
+	XCTAssertEqual([FxGripParameterUtility logUnknownFlagsOfParameter:parameter], (NSUInteger)0);
+	XCTAssertEqual([FxGripParameterUtility logUnknownFlagsOfParameter:other], (NSUInteger)1);
+}
+
+/*! @abstract Reading a configuration's flags logs its unknown names and keeps the known flags. */
+- (void)testReadingTheFlagsLogsTheUnknownNames
+{
+	NSMutableDictionary *parameter = FxGripTPConfig(7303, kFxParameterType_Float);
+	parameter[kFxParameterProperty_Flags] = @[@"hidden", @"hiden"];
+
+	XCTAssertEqual(parameter.parameterFlags, (FxParameterFlags)kFxParameterFlag_HIDDEN);
+
+	XCTAssertEqual([FxGripParameterUtility logUnknownFlagsOfParameter:parameter], (NSUInteger)0, @"the read already logged it");
 }
 
 #pragma mark - Flattening

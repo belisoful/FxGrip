@@ -224,6 +224,64 @@
 }
 
 
++ (NSArray<NSString*>*_Nonnull)unknownFlagsInFlags:(nullable id)flags
+{
+	if ([flags isKindOfClass:NSString.class]) {
+		flags = [(NSString *)flags splitByHumanDividers];
+	} else if ([flags isKindOfClass:NSDictionary.class]) {
+		flags = ((NSDictionary *)flags).allValues;
+	}
+	NSMutableArray<NSString*> *unknown = [NSMutableArray array];
+	if (![flags isKindOfClass:NSArray.class]) {
+		return unknown;
+	}
+	NSDictionary<NSString*, NSNumber*> *flagValues = self.flagValues;
+	for (id entry in (NSArray *)flags) {
+		if (![entry isKindOfClass:NSString.class]) {
+			continue;
+		}
+		NSString *name = entry;
+		if ([name hasPrefix:@"-"] || [name hasPrefix:@"+"]) {
+			name = [name substringFromIndex:1];
+		}
+		if (name.length > 0 && flagValues[name] == nil) {
+			[unknown addObject:name];
+		}
+	}
+	return unknown;
+}
+
++ (NSUInteger)logUnknownFlagsOfParameter:(nonnull NSDictionary *)parameter
+{
+	NSArray<NSString*> *unknown = [self unknownFlagsInFlags:parameter[kFxParameterProperty_Flags]];
+	if (unknown.count == 0) {
+		return 0;
+	}
+	static NSMutableSet<NSString*> *logged = nil;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		logged = [NSMutableSet.alloc init];
+	});
+	NSUInteger warnings = 0;
+	for (NSString *name in unknown) {
+		NSString *warning = [NSString stringWithFormat:@"parameter %@ \"%@\" has the unknown flag \"%@\", which sets nothing.",
+							 parameter[kFxParameterProperty_Id], parameter[kFxParameterProperty_Name], name];
+		if (self.flagValues[name.lowercaseString] != nil) {
+			warning = [warning stringByAppendingFormat:@" The flag is \"%@\".", name.lowercaseString];
+		}
+		@synchronized (logged) {
+			if ([logged containsObject:warning]) {
+				continue;
+			}
+			[logged addObject:warning];
+		}
+		NSLog(@"FxGrip Warning: %@", warning);
+		warnings += 1;
+	}
+	return warnings;
+}
+
+
 /*!
 	@method		flattenDictionaryParameters:
 	@abstract	Unfolds group parameters into the flat list, stamping each child's parent ID.

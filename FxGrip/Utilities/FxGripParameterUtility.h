@@ -74,6 +74,23 @@
 + (FxParameterFlags)convertFlag:(nullable NSString*)flag;
 /*! The combined flag mask for a flag string or an array of flag strings. */
 + (FxParameterFlags)convertFlags:(nullable id)flags;
+/*!
+	@method		unknownFlagsInFlags:
+	@abstract	The entries of a flags value that name no flag, in order and without their "+" or "-" prefix.
+	@param		flags	A flags value from a parameter configuration: a string, an array, a dictionary, or a number.
+	@discussion	Introduced in FxGrip 0.1.0. Flag names are case-sensitive. An empty entry and an entry
+				that is not a string are skipped, as they are when the flags are read. A number and nil
+				hold no names and give an empty array. */
++ (NSArray<NSString*>*_Nonnull)unknownFlagsInFlags:(nullable id)flags;
+/*!
+	@method		logUnknownFlagsOfParameter:
+	@abstract	Logs a warning for each flag name in a parameter configuration that names no flag.
+	@param		parameter	The parameter configuration dictionary.
+	@return		The number of warnings logged.
+	@discussion	Introduced in FxGrip 0.1.0. An unknown name sets no flag, so a misspelled flag leaves the
+				parameter without it. Reading a configuration's parameterFlags calls this method. Each
+				warning names the parameter's ID and name and is logged once per process. */
++ (NSUInteger)logUnknownFlagsOfParameter:(nonnull NSDictionary *)parameter;
 
 
 /*!

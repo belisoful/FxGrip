@@ -107,6 +107,16 @@ A string value is split on human dividers, so a space- or comma-separated list o
 flag names sets the same bits. A number value is taken as the raw flags. A dictionary
 value contributes its values as the flag list.
 
+Flag names are case-sensitive. A name that is not a flag sets nothing, and FxGrip logs a warning
+with the parameter's ID and name the first time it reads the configuration:
+
+```
+FxGrip Warning: parameter 3 "Radius" has the unknown flag "hiden", which sets nothing.
+```
+
+``FxGripParameterUtility/unknownFlagsInFlags:`` returns the unknown names, for a test that checks a
+plug-in's configuration.
+
 ## Topics
 
 ### Types
