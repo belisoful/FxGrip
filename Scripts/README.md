@@ -117,6 +117,9 @@ inspecting a single plug-in, forcing a build to register or unregister, and
 toggling the per-user *election* state that decides whether a host will load
 the plug-in.
 
+[KitGrip](https://github.com/belisoful/KitGrip) is a Mac app and a command for the same job, with
+validation, drag and drop, and clean-up of stale copies.
+
 `pluginkit` only ever manages plug-ins for the **current user**, and makes no
 permanent change to the automatic registry — the OS re-discovers plug-ins on
 its own.
@@ -203,18 +206,15 @@ Scripts/pluginkit-manager.sh disable com.example.MyPlugin
   re-add a bundle that is still on disk, and registry clean-ups may drop one
   that was added explicitly. The durable per-user control is **election**
   (`enable` / `disable`), which survives re-discovery.
+- **Every command checks its result.** `pluginkit` exits with status 0 when it matches nothing or
+  macOS rejects a bundle. The script reads the registry back, exits with status 1, and prints the
+  reason macOS logged for a rejected bundle.
+- `register` registers the containing app with Launch Services first, because macOS rejects a
+  plug-in whose app it has not seen.
 - The extension point (protocol) is not present in the plain match output, so
   `protocols` reads it from `pluginkit --raw` XML.
 
 ### Exit status
 
 - `0` — success.
-- `1` — usage error, or the requested plug-in / path was not found.
-
-### Roadmap
-
-The script header carries an `@todo` describing a native macOS app that would
-drive these same `pluginkit` operations from a GUI: a window listing plug-ins
-with checkboxes (checked = currently used), drag-and-drop or an Open… dialog to
-add an available plug-in, and a Remove action gated to inactive plug-ins only,
-with the list live-refreshing to stay in sync with system state.
+- `1` — usage error, the requested plug-in / path was not found, or the change did not take effect.
