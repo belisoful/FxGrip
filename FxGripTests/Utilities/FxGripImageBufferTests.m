@@ -1449,7 +1449,7 @@ static const NSUInteger kImageBufferTestGrayAlphaFormatCount = 5;
 }
 
 /*! Fails when an opaque white image comes back from the codec with any alpha below 1. */
-- (void)assertOpaqueAlphaSurvivesCompression:(FxGripCompression)compression
+- (void)assertOpaqueAlphaSurvivesCompression:(FxGripCompression)compression quality:(float)quality
 {
 	const NSUInteger width = 64, height = 64;
 	NSMutableData *integers = [NSMutableData dataWithLength:width * height * 4 * sizeof(uint16_t)];
@@ -1465,12 +1465,12 @@ static const NSUInteger kImageBufferTestGrayAlphaFormatCount = 5;
 																	 rowBytes:width * 4 * sizeof(uint16_t) width:width height:height
 																	   format:FxGripPixelFormatRGBA16U
 																  compression:compression
-																	  quality:0.95f];
+																	  quality:quality];
 	FxGripImageBuffer *floatBuffer = [FxGripImageBuffer.alloc initWithBytes:floats.bytes
 																   rowBytes:width * 4 * sizeof(float) width:width height:height
 																	 format:FxGripPixelFormatRGBA32F
 																compression:compression
-																	quality:0.95f];
+																	quality:quality];
 
 	XCTAssertEqual(integerBuffer.compression, compression);
 	XCTAssertEqual(floatBuffer.compression, compression);
@@ -1490,14 +1490,16 @@ static const NSUInteger kImageBufferTestGrayAlphaFormatCount = 5;
 - (void)testAVIFKeepsDeepOpaqueAlphaExact
 {
 	XCTSkipIf(!FxGripCompressionIsAvailable(FxGripCompressionAVIF), @"No AVIF encoder on this OS.");
-	[self assertOpaqueAlphaSurvivesCompression:FxGripCompressionAVIF];
+	[self assertOpaqueAlphaSurvivesCompression:FxGripCompressionAVIF quality:0.5f];
+	[self assertOpaqueAlphaSurvivesCompression:FxGripCompressionAVIF quality:0.95f];
 }
 
 /*! @abstract A 16-bit or float image keeps its opaque alpha exactly through HEIC. */
 - (void)testHEICKeepsDeepOpaqueAlphaExact
 {
 	XCTSkipIf(!FxGripCompressionIsAvailable(FxGripCompressionHEIC), @"No HEIC encoder on this OS.");
-	[self assertOpaqueAlphaSurvivesCompression:FxGripCompressionHEIC];
+	[self assertOpaqueAlphaSurvivesCompression:FxGripCompressionHEIC quality:0.5f];
+	[self assertOpaqueAlphaSurvivesCompression:FxGripCompressionHEIC quality:0.95f];
 }
 
 @end

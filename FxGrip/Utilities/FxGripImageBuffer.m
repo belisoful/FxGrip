@@ -323,8 +323,21 @@ static void FxGripLossySplitPlanes(NSData *pixels, NSUInteger width, NSUInteger 
 	*alphaPlane = alpha;
 }
 
+/*! Reports whether every component of an alpha plane holds its full value. */
+static BOOL FxGripLossyPlaneIsOpaque(NSData *plane)
+{
+	const uint8_t *bytes = plane.bytes;
+	for (NSUInteger index = 0; index < plane.length; index++) {
+		if (bytes[index] != UINT8_MAX) {
+			return NO;
+		}
+	}
+	return YES;
+}
+
 /*! Encodes any format: color and alpha planes in separate containers, wrapped in the
-	envelope. Nil on any encoder failure, and the caller stores raw. */
+	envelope. An opaque alpha plane is left out, and the decode reads its absence as 1.
+	Nil on any encoder failure, and the caller stores raw. */
 static NSData *FxGripLossyEncodedData(NSData *pixels, NSUInteger width, NSUInteger height,
 									  FxGripPixelFormat format, FxGripCompression compression,
 									  float quality)
@@ -343,7 +356,7 @@ static NSData *FxGripLossyEncodedData(NSData *pixels, NSUInteger width, NSUInteg
 	if (envelope[kFxGripLossyEnvelopeKey_Color] == nil) {
 		return nil;
 	}
-	if (alphaPlane != nil) {
+	if (alphaPlane != nil && !FxGripLossyPlaneIsOpaque(alphaPlane)) {
 		envelope[kFxGripLossyEnvelopeKey_Alpha] =
 			FxGripLossyEncodedPlaneAdaptive(alphaPlane, width, height, 1, depth, compression, quality);
 		if (envelope[kFxGripLossyEnvelopeKey_Alpha] == nil) {
