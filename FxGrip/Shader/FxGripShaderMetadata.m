@@ -100,6 +100,36 @@ static FxParameterType FxGripShaderResolvedType(id value)
 	return FxParameterType_None;
 }
 
+/*! The records with each name the resolver answers replaced by its type number, at every depth. An entry the
+	validator refuses stays as it is. */
+static id FxGripShaderRecordsWithResolvedTypes(id records, FxGripShaderTypeResolver resolver)
+{
+	if (resolver == nil || ![records isKindOfClass:NSArray.class]) {
+		return records;
+	}
+	NSMutableArray *resolved = [NSMutableArray arrayWithCapacity:[(NSArray *)records count]];
+	for (id entry in (NSArray *)records) {
+		if (![entry isKindOfClass:NSDictionary.class]) {
+			[resolved addObject:entry];
+			continue;
+		}
+		NSMutableDictionary *record = NARC_AUTORELEASE([(NSDictionary *)entry mutableCopy]);
+		NSString *name = record[kFxParameterProperty_Type];
+		if ([name isKindOfClass:NSString.class] && FxGripParameterUtility.parameterTypes[name.lowercaseString] == nil) {
+			FxParameterType type = resolver(name);
+			if (type != FxParameterType_None) {
+				record[kFxParameterProperty_Type] = @(type);
+			}
+		}
+		id children = record[kFxParameterProperty_GroupParameters];
+		if (children != nil) {
+			record[kFxParameterProperty_GroupParameters] = FxGripShaderRecordsWithResolvedTypes(children, resolver);
+		}
+		[resolved addObject:NARC_AUTORELEASE([record copy])];
+	}
+	return resolved;
+}
+
 static BOOL FxGripShaderTypeIsDiscrete(FxParameterType type)
 {
 	switch (type) {
@@ -171,12 +201,16 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 	SUPER_DEALLOC();
 }
 
-- (nullable NSError *)addBlock:(NSDictionary<NSString *, id> *)block line:(NSUInteger)line
+- (nullable NSError *)addBlock:(NSDictionary<NSString *, id> *)block
+				  typeResolver:(nullable FxGripShaderTypeResolver)typeResolver
+						  line:(NSUInteger)line
 {
 	for (NSString *name in block) {
 		id value = block[name];
 		if ([name isEqualToString:kFxGripShaderProperty_Parameters]) {
-			NSError *failure = [self addParameterList:value toList:self.parameters line:line];
+			NSError *failure = [self addParameterList:FxGripShaderRecordsWithResolvedTypes(value, typeResolver)
+											   toList:self.parameters
+												 line:line];
 			if (failure != nil) {
 				return failure;
 			}
@@ -442,6 +476,13 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 
 + (nullable instancetype)metadataWithSource:(NSString *)source error:(NSError * _Nullable *)error
 {
+	return [self metadataWithSource:source typeResolver:nil error:error];
+}
+
++ (nullable instancetype)metadataWithSource:(NSString *)source
+							   typeResolver:(nullable FxGripShaderTypeResolver NS_NOESCAPE)typeResolver
+									  error:(NSError * _Nullable *)error
+{
 	FxGripShaderMetadataValidator *validator = NARC_AUTORELEASE([FxGripShaderMetadataValidator new]);
 	NSUInteger blockCount = 0;
 	NSError *failure = nil;
@@ -463,7 +504,7 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 		NSString *body = [source substringWithRange:NSMakeRange(bodyStart, close.location - bodyStart)];
 		NSDictionary *block = [self blockFromBody:body line:line error:&failure];
 		if (block != nil) {
-			failure = [validator addBlock:block line:line];
+			failure = [validator addBlock:block typeResolver:typeResolver line:line];
 			blockCount += 1;
 		}
 		searchStart = NSMaxRange(close);

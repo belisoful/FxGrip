@@ -78,6 +78,9 @@ typedef NS_ENUM(NSInteger, FxGripShaderPrimaries) {
 	FxGripShaderPrimariesRec2020,
 };
 
+/*! Resolves a parameter type name FxGrip does not define to a parameter type; FxParameterType_None refuses it. */
+typedef FxParameterType (^FxGripShaderTypeResolver)(NSString *typeName);
+
 /*!
 	@class		FxGripShaderMetadata
 	@abstract	The parsed and validated metadata blocks of one shader source.
@@ -91,7 +94,8 @@ typedef NS_ENUM(NSInteger, FxGripShaderPrimaries) {
 				not recognize pass through in properties. Validation applies these rules:
 
 	- `id` → required; an integer from 1 through kFxGripShaderParameterIdMaximum; unique.
-	- `type` → required; a type name or number that resolves to a parameter type.
+	- `type` → required; a type name or number that resolves to a parameter type. The name of a custom
+	  type resolves through the scan's type resolver.
 	- `name` → required; a string.
 	- `key` → optional; a C identifier naming the shader symbol; unique.
 	- `constant` → optional boolean; requires `key`.
@@ -115,6 +119,21 @@ typedef NS_ENUM(NSInteger, FxGripShaderPrimaries) {
 				failing block's line under FxGripShaderMetadataErrorLineKey.
 */
 + (nullable instancetype)metadataWithSource:(NSString *)source error:(NSError * _Nullable *)error;
+
+/*!
+	@method		metadataWithSource:typeResolver:error:
+	@abstract	Scans a shader source as metadataWithSource:error: does, with names for custom parameter types.
+	@param		source			The shader source.
+	@param		typeResolver	Resolves a `type` name FxGrip does not define; nil refuses every such name.
+	@param		error			Receives the failure.
+	@discussion	Introduced in FxGrip 0.1.0. A record whose name the resolver answers holds the type number
+				in place of the name, so the parameter configuration that reads the record needs no
+				resolver. A name FxGrip defines keeps its own type and does not reach the resolver.
+				FxGripShaderEffect resolves the names of its registered parameter classes.
+*/
++ (nullable instancetype)metadataWithSource:(NSString *)source
+							   typeResolver:(nullable FxGripShaderTypeResolver NS_NOESCAPE)typeResolver
+									  error:(NSError * _Nullable *)error;
 
 /*! Reads a UTF-8 shader source file and scans it as metadataWithSource:error: does. */
 + (nullable instancetype)metadataWithContentsOfURL:(NSURL *)url error:(NSError * _Nullable *)error;

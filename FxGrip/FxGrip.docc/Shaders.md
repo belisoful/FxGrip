@@ -98,6 +98,31 @@ The `id` is the parameter's identity in saved projects, and `key` is its binding
 Renaming a shader symbol changes `key` and leaves saved values intact. IDs run from 1 through
 ``kFxGripShaderParameterIdMaximum``. FxGrip and the host reserve the IDs above it.
 
+### Custom parameter types
+
+`type` names any type FxGrip defines, or a parameter class of your own. Register the class before
+the effect's metadata is first read, in the initializer, and use its `+parameterTypeString`:
+
+```objc
+- (instancetype)initWithAPIManager:(id<PROAPIAccessing>)apiManager
+{
+    self = [super initWithAPIManager:apiManager];
+    if (self != nil) {
+        [self registerParameterType:MyHueSaturationParameter.class];
+    }
+    return self;
+}
+```
+
+```metal
+{ id: 1, type: "huesaturation", name: "Color", flags: ["customui"] },
+```
+
+The scan replaces the name with the class's type number. A name that no registered class answers
+fails the scan with the block's line, so a misspelled type does not create a parameter.
+``FxGripShaderMetadata/metadataWithSource:typeResolver:error:`` scans a source with names an effect
+does not register.
+
 ### The fragment function
 
 The pipeline compiles the source with a prelude in front of it. The prelude includes
@@ -249,6 +274,7 @@ a broken shader reports the same error on every render without compiling again.
 ### Scanning
 
 - ``FxGripShaderMetadata``
+- ``FxGripShaderTypeResolver``
 - ``FxGripShaderPrimaries``
 - ``FxGripShaderMetadataErrorLineKey``
 - ``kFxGripShaderBlockSentinel``

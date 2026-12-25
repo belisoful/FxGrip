@@ -101,7 +101,9 @@
 		NSString *source = [self shaderSource];
 		if (source != nil) {
 			NSError *error = nil;
-			_shaderMetadata = NARC_RETAIN([FxGripShaderMetadata metadataWithSource:source error:&error]);
+			_shaderMetadata = NARC_RETAIN([FxGripShaderMetadata metadataWithSource:source typeResolver:^FxParameterType(NSString *typeName) {
+				return [self parameterTypeWithString:typeName];
+			} error:&error]);
 			_shaderMetadataError = NARC_RETAIN(error);
 		}
 		if (_shaderMetadata != nil) {

@@ -267,6 +267,59 @@ static NSString *FxGripShaderParameterBlock(NSString *parameter)
 	XCTAssertNotNil([[self scan:FxGripShaderParameterBlock(numbered)] parameterWithID:1]);
 }
 
+/*! @abstract The resolver names a custom type at any depth, and the record holds its number. */
+- (void)testTheResolverNamesACustomType
+{
+	NSString *source = FxGripShaderParameterBlock(@"{ id: 1, type: \"group\", name: \"G\", parameters: ["
+												  @" { id: 2, type: \"huesaturation\", name: \"H\", flags: [\"customui\"] } ] },"
+												  @"{ id: 3, type: \"huesaturation\", name: \"I\" }");
+	NSError *error = nil;
+
+	FxGripShaderMetadata *metadata = [FxGripShaderMetadata metadataWithSource:source typeResolver:^FxParameterType(NSString *typeName) {
+		return [typeName isEqualToString:@"huesaturation"] ? (FxParameterType)1000 : FxParameterType_None;
+	} error:&error];
+
+	XCTAssertNotNil(metadata, @"%@", error);
+	XCTAssertEqualObjects([metadata parameterWithID:2][kFxParameterProperty_Type], @1000);
+	XCTAssertEqualObjects([metadata parameterWithID:2][kFxParameterProperty_Flags], (@[@"customui"]));
+	XCTAssertEqualObjects([metadata parameterWithID:3][kFxParameterProperty_Type], @1000);
+	NSDictionary *child = [metadata.parameters.firstObject[kFxParameterProperty_GroupParameters] firstObject];
+	XCTAssertEqualObjects(child, [metadata parameterWithID:2], @"the nested record is the indexed one");
+}
+
+/*! @abstract A name FxGrip defines does not reach the resolver, and a name the resolver refuses is invalid. */
+- (void)testTheResolverAnswersOnlyUnknownNames
+{
+	NSMutableArray<NSString *> *asked = [NSMutableArray array];
+	FxGripShaderTypeResolver resolver = ^FxParameterType(NSString *typeName) {
+		[asked addObject:typeName];
+		return FxParameterType_None;
+	};
+	NSError *error = nil;
+
+	XCTAssertNotNil([FxGripShaderMetadata metadataWithSource:FxGripShaderParameterBlock(@"{ id: 1, type: \"Float\", name: \"A\" }")
+												typeResolver:resolver error:&error], @"%@", error);
+	XCTAssertEqualObjects(asked, @[]);
+	XCTAssertNil([FxGripShaderMetadata metadataWithSource:FxGripShaderParameterBlock(@"{ id: 1, type: \"slider\", name: \"A\" }")
+											 typeResolver:resolver error:&error]);
+
+	XCTAssertEqualObjects(asked, (@[@"slider"]));
+	XCTAssertEqual(error.code, (NSInteger)kFxGripError_ShaderMetadataInvalid);
+	XCTAssertEqualObjects(error.userInfo[FxGripShaderMetadataErrorLineKey], @1);
+}
+
+/*! @abstract A resolver leaves a malformed parameter list for the validator to refuse. */
+- (void)testAResolverKeepsAMalformedListInvalid
+{
+	FxGripShaderTypeResolver resolver = ^FxParameterType(NSString *typeName) { return (FxParameterType)1000; };
+	for (NSString *body in @[@"{ parameters: 4 }", @"{ parameters: [ 4 ] }",
+							 @"{ parameters: [ { id: 1, type: \"group\", name: \"G\", parameters: {} } ] }"]) {
+		NSError *error = nil;
+		XCTAssertNil([FxGripShaderMetadata metadataWithSource:FxGripShaderBlock(body) typeResolver:resolver error:&error], @"%@", body);
+		XCTAssertEqual(error.code, (NSInteger)kFxGripError_ShaderMetadataInvalid, @"%@", body);
+	}
+}
+
 /*! @abstract The name is required, because the parameter factory ignores a record without one. */
 - (void)testTheNameIsRequired
 {

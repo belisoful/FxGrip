@@ -21,6 +21,8 @@
 #import <FxGrip/FxGripTileableEffect+Parameters.h>
 #import <FxGrip/FxGripAPINotifications.h>
 #import <FxGrip/FxGripDictionary.h>
+#import <FxGrip/FxGripCustomParameter.h>
+#import <FxGrip/NSDictionary+FxGripTileableEffect.h>
 #import <FxGrip/NSCoder+FxPlug.h>
 #import <BEFoundation/NSCoder+AtIndex.h>
 #import "FxGripParameterClassTestSupport.h"
@@ -30,6 +32,24 @@ static NSString *FxGripShaderEffectTestSource(NSString *body)
 {
 	return [NSString stringWithFormat:@"/* FxGripShader\n%@\n*/\nfragment float4 shade() { return 0; }\n", body];
 }
+
+/*! A custom parameter class with a type of its own, as a plug-in registers one. */
+@interface FxGripShaderTestCustomParameter : FxGripCustomParameter
+@end
+
+@implementation FxGripShaderTestCustomParameter
+
++ (nullable NSString *)parameterTypeString
+{
+	return @"shadertestcustom";
+}
+
++ (FxParameterType)parameterType
+{
+	return (FxParameterType)7001;
+}
+
+@end
 
 /*! Stages the shader source and the registration record, and counts source reads. */
 @interface FxGripShaderTestEffect : FxGripShaderEffect
@@ -283,6 +303,32 @@ static NSString *FxGripShaderEffectTestSource(NSString *body)
 	XCTAssertFalse([effect addParametersWithError:&error]);
 
 	XCTAssertEqual(error.code, (NSInteger)kFxGripError_ShaderMetadataInvalid);
+}
+
+/*! @abstract A shader names a registered parameter class by its type string. */
+- (void)testARegisteredClassIsNamedByItsTypeString
+{
+	FxGripShaderTestEffect *effect = [self effectWithSource:FxGripShaderEffectTestSource(
+		@"{ parameters: [ { id: 30, type: \"shadertestcustom\", name: \"Custom\" } ] }")];
+	[effect registerParameterType:FxGripShaderTestCustomParameter.class];
+	NSError *error = nil;
+
+	[effect addParametersWithError:&error];
+
+	XCTAssertNil(error);
+	XCTAssertEqual([effect configurationForParameter:30].parameterType, (FxParameterType)7001);
+	[self createShaderParametersOfEffect:effect];
+	XCTAssertTrue([(id)effect[30] isKindOfClass:FxGripShaderTestCustomParameter.class]);
+}
+
+/*! @abstract A type string no class registers fails the scan. */
+- (void)testAnUnregisteredTypeStringFailsTheScan
+{
+	FxGripShaderTestEffect *effect = [self effectWithSource:FxGripShaderEffectTestSource(
+		@"{ parameters: [ { id: 30, type: \"shadertestcustom\", name: \"Custom\" } ] }")];
+
+	XCTAssertNil(effect.shaderMetadata);
+	XCTAssertEqual(effect.shaderMetadataError.code, (NSInteger)kFxGripError_ShaderMetadataInvalid);
 }
 
 #pragma mark Color space
