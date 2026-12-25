@@ -16,6 +16,7 @@ Preset application funnels through the tags API core, so the tag boundary and th
 - `createdByParameterId` → the ID of the parameter that created the preset, or 0.
 - `framework`, `uuid`, `name`, `tag`, `createdTime` → the preset's own identity.
 - `pluginUuid`, `pluginVersion`, `pluginAuthor`, `pluginLocalizedName`, `productId` → the producing plugin's identity, which drives compatibility.
+- `category`, `thumbnailPath`, `previewPath` → what the preset browser shows; see <doc:Presets#Thumbnails-and-previews>.
 
 `presetDictionary` and `initWithPresetDictionary:` are the canonical round-trip to and from the file-form dictionary. `presetSections` returns the values, tags, and meta sections in the shape the apply path consumes.
 
@@ -79,7 +80,7 @@ The managed user folder is `~/Library/Application Support/<company>/<plugin name
 }
 ```
 
-The menu is built as `Default, -, <user presets>, -, <plugin presets>, -, Reveal User Presets in Finder..., Save Preset`; an empty preset section drops together with its separator. The tag is the configuration's first entry under `tags`.
+The menu is built as `Default, -, <user presets>, -, <plugin presets>, -, Reveal User Presets in Finder..., Save Preset`; an empty preset section drops together with its separator. The tag is the configuration's first entry under `tags`. A configuration that asks for the preset browser adds `Browse Presets...` ahead of the Reveal entry; see <doc:Presets#The-preset-browser>.
 
 Selecting a preset name applies it through the presets API and records the name under `kFxMetaProperty_SelectedPreset` in the instance record. The host persists a menu as an integer, and the name keeps the selection stable when entries are appended, removed, or reordered across plugin versions. A user preset shadows a plugin preset of the same name, matching the menu order. Selecting Default records the default state and applies nothing. Reveal opens the managed folder in Finder, and Save Preset captures the current state and runs the save panel; both restore the previous selection afterward.
 
@@ -108,6 +109,68 @@ values evenly. The parameter is a float, percent, angle, or integer parameter.
 `removeKeyframesOfParameter:error:` clears a parameter of any type. The keyframes hold times, so they
 do not follow the effect when its duration changes.
 
+## Thumbnails and previews
+
+A preset may carry a thumbnail image and a looping preview movie. Both live in the preset's media folder, which is the folder of the `.fxpreset` file. `thumbnailURL` and `previewURL` find them:
+
+- a `thumbnailPath` or `previewPath` that names an existing file → that file
+- otherwise a file beside the preset with the preset file's base name and a media extension → that file
+- otherwise → nil
+
+The sidecar rule needs no key in the preset file. A bundle that ships `Warm Glow.fxpreset` adds `Warm Glow.png` and `Warm Glow.mov` beside it:
+
+```
+Presets/
+    look/
+        Warm Glow.fxpreset
+        Warm Glow.png
+        Warm Glow.mov
+```
+
+`thumbnailFileExtensions` lists `png`, `jpg`, `jpeg`, `heic`, `tiff`, and `tif`. `previewFileExtensions` lists `mov`, `mp4`, and `m4v`. A path is relative to the media folder, and a path that leaves the folder is ignored, because a preset file is untrusted input.
+
+`category` names the section the browser lists a plugin preset under. The three fields write to the file form as `FxGripPresetCategory`, `FxGripPresetThumbnail`, and `FxGripPresetPreview`, which FxFactory ignores. A plist `presets` table definition names them as `category`, `thumbnail`, and `preview`, and its media folder is the bundled per-tag folder:
+
+```xml
+<key>presets</key>
+<dict>
+    <key>look</key>
+    <dict>
+        <key>Ember</key>
+        <dict>
+            <key>values</key>
+            <dict><key>10</key><real>0.8</real></dict>
+            <key>category</key>
+            <string>Warm</string>
+            <key>thumbnail</key>
+            <string>Ember.png</string>
+        </dict>
+    </dict>
+</dict>
+```
+
+## The preset browser
+
+``FxGripPresetBrowserView`` shows the presets of one tag as a grid of tiles under a search field. A tile shows the preset's thumbnail. A preset with a preview movie and no thumbnail shows the movie's first frame, and a preset with neither shows a placeholder. The preview plays muted and loops while the pointer rests on the tile.
+
+``FxGripPresetBrowserSection`` groups the tiles. The user presets come first under My Presets. Each plugin preset category follows in the order the categories first appear, and a plugin preset with no category joins Built-in Presets. The search field keeps the presets whose name or category contains the text.
+
+The presets control presents the browser when its configuration sets `kFxParameterProperty_PresetBrowser` and the effect has loaded the ``FxGripWindow`` extension:
+
+```objc
+@{
+    kFxParameterProperty_Id:            @(kMyPresetsID),
+    kFxParameterProperty_Name:          @"Preset",
+    kFxParameterProperty_Type:          kFxParameterType_Presets,
+    kFxParameterProperty_Tags:          @[@"look"],
+    kFxParameterProperty_PresetBrowser: @YES,
+}
+```
+
+Selecting `Browse Presets...` opens the browser in the plug-in's host window and returns the menu to its selection. Selecting a tile applies the preset at the host's current time, records its name, and moves the menu to it. The browser stays open, so the user tries one preset after another. A change in the managed user folder reloads the tiles.
+
+The host grants one window per plug-in instance. The browser becomes the content of that window and replaces any other content a plug-in put there. A plug-in that needs the window for its own interface hosts an ``FxGripPresetBrowserView`` inside that interface and sets its `presetHandler`.
+
 ## Topics
 
 ### Model and API
@@ -118,6 +181,14 @@ do not follow the effect when its duration changes.
 ### Control
 
 - ``FxGripPresetsParameter``
+- ``kFxParameterProperty_PresetBrowser``
+
+### The preset browser
+
+- ``FxGripPresetBrowserView``
+- ``FxGripPresetBrowserSection``
+- ``kFxPresetBrowserSection_User``
+- ``kFxPresetBrowserSection_BuiltIn``
 
 ### Related articles
 
@@ -126,6 +197,7 @@ do not follow the effect when its duration changes.
 
 ### The preset file keys
 
+- ``kFxPresetProperty_Category``
 - ``kFxPresetProperty_ColorSpace``
 - ``kFxPresetProperty_CreatedByParameterId``
 - ``kFxPresetProperty_CreatedTime``
@@ -140,9 +212,11 @@ do not follow the effect when its duration changes.
 - ``kFxPresetProperty_PluginUuid``
 - ``kFxPresetProperty_PluginVersion``
 - ``kFxPresetProperty_PresetUuid``
+- ``kFxPresetProperty_Preview``
 - ``kFxPresetProperty_ProductId``
 - ``kFxPresetProperty_RemapValues``
 - ``kFxPresetProperty_Tag``
+- ``kFxPresetProperty_Thumbnail``
 
 ### FxFactory's own keys
 
@@ -161,6 +235,7 @@ do not follow the effect when its duration changes.
 
 ### The presets menu
 
+- ``kFxPresetsMenuEntry_Browse``
 - ``kFxPresetsMenuEntry_Default``
 - ``kFxPresetsMenuEntry_Reveal``
 - ``kFxPresetsMenuEntry_Save``
@@ -182,4 +257,7 @@ do not follow the effect when its duration changes.
 - ``kFxGripPresetKey_CreatedTime``
 - ``kFxGripPresetKey_ParameterTags``
 - ``kFxGripPresetKey_ParameterMeta``
+- ``kFxGripPresetKey_Category``
+- ``kFxGripPresetKey_Thumbnail``
+- ``kFxGripPresetKey_Preview``
 - ``kFxFactorPresetColorSpace_sRGB_Color``

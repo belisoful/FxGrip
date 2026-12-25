@@ -171,7 +171,7 @@ final class FxGripStoreKitProviderTests: XCTestCase {
 	// MARK: Host configuration
 
 	func problems(_ info: [String: Any]) -> [String] {
-		FxGripStoreKitProvider.hostConfigurationProblems(info: info)
+		FxGripStoreKitProvider.hostConfigurationProblems(entitlements: info)
 	}
 
 	/// A sandboxed plugin in an App Group with library validation on is configured for the App Store.
@@ -204,8 +204,9 @@ final class FxGripStoreKitProviderTests: XCTestCase {
 
 		XCTAssertEqual(problems([:]).count, 2, "each problem is reported")
 
-		let real = provider.hostConfigurationProblems(for: Bundle(for: Self.self))
-		XCTAssertEqual(real, problems(Bundle(for: Self.self).infoDictionary ?? [:]), "the bundle form reads the bundle's Info.plist")
+		let bundle = Bundle(for: Self.self)
+		let expected = FxGripCodeSignature.entitlements(of: bundle).map(problems) ?? [FxGripStoreKitProvider.unsignedBundleProblem]
+		XCTAssertEqual(provider.hostConfigurationProblems(for: bundle), expected, "the bundle form reads the bundle's code signature")
 	}
 
 	// MARK: Through the extension

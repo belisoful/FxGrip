@@ -19,7 +19,7 @@
 static NSURL *FxGripPresetFileTestSampleURL(void)
 {
 	NSString *source = [NSString stringWithUTF8String:__FILE__];
-	NSString *root = source.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent;
+	NSString *root = source.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent;
 	NSArray<NSString *> *candidates = @[
 		@"FxFactory Circle Preset.fxpreset",
 		@"Local/FxFactory/FxFactory Circle Preset xml.fxpreset",

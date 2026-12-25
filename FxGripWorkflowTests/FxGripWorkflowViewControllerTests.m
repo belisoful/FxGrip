@@ -129,6 +129,57 @@
 				  @"the test host is not a workflow extension");
 }
 
+/*! Writes an app bundle around a copy of a system executable and signs it ad hoc with the given entitlements; nil leaves the bundle unsigned and without an executable. */
+- (NSBundle *)bundleNamed:(NSString *)name signedWithEntitlements:(nullable NSDictionary *)entitlements
+{
+	NSURL *directory = [NSFileManager.defaultManager.temporaryDirectory URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
+	[self addTeardownBlock:^{
+		[NSFileManager.defaultManager removeItemAtURL:directory error:NULL];
+	}];
+	NSURL *bundle = [directory URLByAppendingPathComponent:[name stringByAppendingPathExtension:@"app"] isDirectory:YES];
+	NSURL *executables = [bundle URLByAppendingPathComponent:@"Contents/MacOS" isDirectory:YES];
+	XCTAssertTrue([NSFileManager.defaultManager createDirectoryAtURL:executables withIntermediateDirectories:YES attributes:nil error:NULL]);
+	NSDictionary *info = @{@"CFBundleIdentifier": [@"com.example." stringByAppendingString:name], @"CFBundleExecutable": name, @"CFBundlePackageType": @"APPL"};
+	XCTAssertTrue([info writeToURL:[bundle URLByAppendingPathComponent:@"Contents/Info.plist"] error:NULL]);
+	if (entitlements == nil) {
+		return [NSBundle bundleWithURL:bundle];
+	}
+	XCTAssertTrue([NSFileManager.defaultManager copyItemAtURL:[NSURL fileURLWithPath:@"/usr/bin/true"] toURL:[executables URLByAppendingPathComponent:name] error:NULL]);
+	NSURL *entitlementsFile = [directory URLByAppendingPathComponent:@"entitlements.plist"];
+	XCTAssertTrue([entitlements writeToURL:entitlementsFile error:NULL]);
+
+	NSTask *task = NSTask.new;
+	task.executableURL = [NSURL fileURLWithPath:@"/usr/bin/codesign"];
+	task.arguments = @[@"--force", @"--sign", @"-", @"--entitlements", entitlementsFile.path, bundle.path];
+	task.standardOutput = NSFileHandle.fileHandleWithNullDevice;
+	task.standardError = NSFileHandle.fileHandleWithNullDevice;
+	if (![task launchAndReturnError:NULL]) {
+		XCTSkip(@"codesign is unavailable, so no signed fixture can be built");
+	}
+	[task waitUntilExit];
+	if (task.terminationStatus != 0) {
+		XCTSkip(@"codesign failed, so no signed fixture can be built");
+	}
+	return [NSBundle bundleWithURL:bundle];
+}
+
+/*! @abstract A bundle other than the main bundle is checked against the entitlements in its code signature, and an unsigned one skips the entitlement checks. */
+- (void)testAnotherBundleIsCheckedAgainstItsCodeSignature
+{
+	NSBundle *unsignedBundle = [self bundleNamed:@"Unsigned" signedWithEntitlements:nil];
+	NSArray<NSString *> *problems = [FxGripWorkflowViewController configurationProblemsForBundle:unsignedBundle];
+	XCTAssertEqual(problems.count, (NSUInteger)4, @"%@", problems);
+	XCTAssertFalse([[problems componentsJoinedByString:@" "] containsString:@"com.apple.security"], @"no entitlement is checked");
+
+	NSDictionary *entitlements = @{@"com.apple.security.app-sandbox": @YES,
+								   @"com.apple.security.application-groups": @[@"group.example"]};
+	NSBundle *signedBundle = [self bundleNamed:@"Signed" signedWithEntitlements:entitlements];
+	problems = [FxGripWorkflowViewController configurationProblemsForBundle:signedBundle];
+	XCTAssertEqual(problems.count, (NSUInteger)6, @"%@", problems);
+	XCTAssertTrue([problems[4] containsString:@"apple-events is off"]);
+	XCTAssertTrue([problems[5] containsString:@"scripting-targets lacks"]);
+}
+
 - (void)testDropViewAcceptsFCPXMLAndForwardsToTheController
 {
 	FxGripWorkflowTestController *controller = [[FxGripWorkflowTestController alloc] init];

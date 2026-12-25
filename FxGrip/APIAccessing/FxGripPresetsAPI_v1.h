@@ -179,7 +179,12 @@ typedef enum FxGripParameterPresetFlagOptions {
 
 	Plist-table presets carry their values, tags, and meta sections in the
 	listing; their flags and names sections apply through automatic rigging
-	only.
+	only. A plist-table definition may also name a `category`, a `thumbnail`,
+	and a `preview` for the preset browser; its media folder is the bundled
+	per-tag preset folder.
+
+	A preset read from a file records the file as its `fileURL`, so its
+	thumbnail and preview resolve beside it.
  */
 @interface FxGripPresetsAPI_v1 : FxGripCommonAPI <FxGripPresetsAPI_v1>
 

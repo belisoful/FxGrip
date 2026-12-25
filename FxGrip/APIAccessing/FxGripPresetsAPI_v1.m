@@ -369,6 +369,12 @@ static NSString *FxGripFolderNameString(NSString *name)
 	return presets;
 }
 
+- (nullable NSString*)stringForKey:(NSString*)key inDefinition:(NSDictionary*)definition
+{
+	id value = definition[key];
+	return [value isKindOfClass:NSString.class] ? value : nil;
+}
+
 /*! Converts one plist preset definition to the model. Flags and names sections apply
 	through automatic rigging only and are not carried. */
 - (nullable FxGripPreset*)presetFromDefinition:(NSDictionary*)definition name:(NSString*)name tag:(NSString*)tag
@@ -385,6 +391,10 @@ static NSString *FxGripFolderNameString(NSString *name)
 	preset.parameterValues = definition[kFxParameterProperty_TargetPresetValues];
 	preset.parameterTags = definition[kFxParameterProperty_TargetPresetTags];
 	preset.parameterMeta = definition[kFxParameterProperty_TargetPresetMeta];
+	preset.category = [self stringForKey:kFxPresetProperty_Category inDefinition:definition];
+	preset.thumbnailPath = [self stringForKey:kFxPresetProperty_Thumbnail inDefinition:definition];
+	preset.previewPath = [self stringForKey:kFxPresetProperty_Preview inDefinition:definition];
+	preset.mediaDirectoryURL = [self pluginPresetURL:tag];
 	return preset;
 }
 

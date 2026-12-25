@@ -11,6 +11,7 @@
 #import <FxGripWorkflow/FxGripWorkflowViewController.h>
 #import <FxGrip/FxGripFCPXMLPasteboard.h>
 #import <FxGrip/FxGripFinalCutPro.h>
+#import <FxGrip/FxGripCodeSignature.h>
 #import <Security/Security.h>
 
 NSString *const FxGripWorkflowPrincipalViewControllerClassKey = @"ProExtensionPrincipalViewControllerClass";
@@ -95,7 +96,7 @@ NSString *const FxGripWorkflowContentViewMinimumHeightKey = @"ContentViewMinimum
 + (nullable NSDictionary *)entitlementsOfBundle:(NSBundle *)bundle
 {
 	if (bundle != NSBundle.mainBundle) {
-		return nil;
+		return [FxGripCodeSignature entitlementsOfBundle:bundle];
 	}
 	SecTaskRef task = SecTaskCreateFromSelf(kCFAllocatorDefault);
 	if (task == NULL) {

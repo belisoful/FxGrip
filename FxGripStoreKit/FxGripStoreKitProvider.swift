@@ -201,39 +201,47 @@ public final class FxGripStoreKitProvider: NSObject, FxGripLicensingProvider {
 		launcher.open(.show, productID: productID)
 	}
 
-	/// The Info.plist problems that keep an App Store plugin from reading its entitlements.
+	/// The entitlement problems that keep an App Store plugin from reading its license records.
 	///
-	/// The sandbox must be on, the plugin must belong to an App Group, and library validation
-	/// must stay enabled. The plugin mirrors its entitlements into its Info.plist, as the FxFactory
-	/// check expects.
+	/// The check reads the bundle's code signature. The sandbox must be on, the plugin must belong
+	/// to an App Group, and library validation must stay enabled.
 	public func hostConfigurationProblems(for bundle: Bundle) -> [String] {
-		Self.hostConfigurationProblems(info: bundle.infoDictionary ?? [:])
+		guard let entitlements = FxGripCodeSignature.entitlements(of: bundle) else {
+			return [Self.unsignedBundleProblem]
+		}
+		return Self.hostConfigurationProblems(entitlements: entitlements)
 	}
 
-	/// The problems in an Info.plist dictionary; see ``hostConfigurationProblems(for:)``.
-	public static func hostConfigurationProblems(info: [String: Any]) -> [String] {
+	/// The problem reported for a bundle with no code signature.
+	static let unsignedBundleProblem = "The bundle has no code signature, so its entitlements cannot be read"
+
+	/// The problems in a set of entitlements; see ``hostConfigurationProblems(for:)``.
+	public static func hostConfigurationProblems(entitlements: [String: Any]) -> [String] {
 		var problems: [String] = []
 
-		let sandbox = info["com.apple.security.app-sandbox"]
-		if sandbox == nil {
-			problems.append("Info.plist must have property 'com.apple.security.app-sandbox'")
-		} else if let flag = sandbox as? NSNumber, !flag.boolValue {
-			problems.append("Info.plist property 'com.apple.security.app-sandbox' must be set to YES/true for the App Store")
-		} else if !(sandbox is NSNumber) {
-			problems.append("Info.plist property 'com.apple.security.app-sandbox' must be a Boolean")
+		let sandbox = entitlements[FxGripEntitlementAppSandbox]
+		if let flag = sandbox as? NSNumber {
+			if !flag.boolValue {
+				problems.append("Entitlement '\(FxGripEntitlementAppSandbox)' must be true for the App Store")
+			}
+		} else if sandbox == nil {
+			problems.append("Entitlement '\(FxGripEntitlementAppSandbox)' must be present and true for the App Store")
+		} else {
+			problems.append("Entitlement '\(FxGripEntitlementAppSandbox)' must be a Boolean")
 		}
 
-		let groups = info[FxGripStoreKitEntitlementStore.applicationGroupsEntitlement]
+		let groupsName = FxGripStoreKitEntitlementStore.applicationGroupsEntitlement
+		let groups = entitlements[groupsName]
 		if groups == nil {
-			problems.append("Info.plist must have property '\(FxGripStoreKitEntitlementStore.applicationGroupsEntitlement)' naming the App Group the wrapper app shares")
+			problems.append("Entitlement '\(groupsName)' must name the App Group the wrapper app shares")
 		} else if let list = groups as? [Any], list.isEmpty || !list.allSatisfy({ $0 is String }) {
-			problems.append("Info.plist property '\(FxGripStoreKitEntitlementStore.applicationGroupsEntitlement)' must be a non-empty array of strings")
+			problems.append("Entitlement '\(groupsName)' must be a non-empty array of strings")
 		} else if !(groups is [Any]) {
-			problems.append("Info.plist property '\(FxGripStoreKitEntitlementStore.applicationGroupsEntitlement)' must be an array")
+			problems.append("Entitlement '\(groupsName)' must be an array")
 		}
 
-		if let validation = info["com.apple.security.cs.disable-library-validation"] as? NSNumber, validation.boolValue {
-			problems.append("Info.plist property 'com.apple.security.cs.disable-library-validation' must not be YES/true for the App Store")
+		if let validation = entitlements[FxGripEntitlementDisableLibraryValidation] as? NSNumber, validation.boolValue {
+			problems.append("Entitlement '\(FxGripEntitlementDisableLibraryValidation)' must not be true for the App Store")
 		}
 		return problems
 	}

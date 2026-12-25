@@ -14,6 +14,7 @@
 #import "FxGripFxFactoryProvider.h"
 #import "FxGripLicensing.h"
 #import "FxGripLicenseEntitlement.h"
+#import "FxGripCodeSignature.h"
 
 /*!
 	@abstract	The FxFactory licensing provider.
@@ -252,74 +253,119 @@ static FxGripLicenseStatus FxGripStatusFromFxFactory(NSUInteger status)
 
 /*!
 	@method		hostConfigurationProblemsForBundle:
-	@abstract	Lists the Info.plist problems that keep FxFactory from licensing or updating the plugin.
+	@abstract	Lists the entitlement and Info.plist problems that keep FxFactory from licensing or updating the plugin.
 	@discussion	Introduced in FxGrip 0.1.0. From https://fxfactory.com/developer/fxfactory-framework/:
-				library validation must be disabled, `NSUpdateSecurityPolicy` must allow the
-				FxFactory package and its two processes, and the app sandbox must be off unless the
-				read-only shared-preference exception names `com.fxfactory.FxFactory`. */
+				the code signature must disable library validation, and a sandboxed bundle must
+				hold the read-only shared-preference exception naming `com.fxfactory.FxFactory`.
+				The Info.plist must carry an `NSUpdateSecurityPolicy` that allows the FxFactory
+				package and its two processes. */
 - (NSArray<NSString *> *)hostConfigurationProblemsForBundle:(NSBundle *)bundle
 {
 	NSMutableArray<NSString *> *problems = NSMutableArray.new;
-
-	id prop = [bundle objectForInfoDictionaryKey:@"com.apple.security.app-sandbox"];
-	if (!prop) {
-		[problems addObject:@"Info.plist must have property 'com.apple.security.app-sandbox'"];
-	} else if (![prop isKindOfClass:NSNumber.class]) {
-		[problems addObject:@"Info.plist property 'com.apple.security.app-sandbox' must be a Boolean"];
-	} else if (((NSNumber *)prop).boolValue) {
-		id exception = [bundle objectForInfoDictionaryKey:kFxFactorySharedPreferenceEntitlement];
-		BOOL allowed = ([exception isKindOfClass:NSString.class] && [exception isEqualToString:kFxFactoryBundleProcess])
-			|| ([exception isKindOfClass:NSArray.class] && [(NSArray *)exception containsObject:kFxFactoryBundleProcess]);
-		if (!allowed) {
-			[problems addObject:[NSString stringWithFormat:@"Info.plist property 'com.apple.security.app-sandbox' is YES/true, so property '%@' must contain '%@'", kFxFactorySharedPreferenceEntitlement, kFxFactoryBundleProcess]];
-		}
-	}
-
-	prop = [bundle objectForInfoDictionaryKey:@"com.apple.security.cs.disable-library-validation"];
-	if (!prop) {
-		[problems addObject:@"Info.plist must have property 'com.apple.security.cs.disable-library-validation'"];
-	} else if (![prop isKindOfClass:NSNumber.class]) {
-		[problems addObject:@"Info.plist property 'com.apple.security.cs.disable-library-validation' must be a Boolean"];
-	} else if (!((NSNumber *)prop).boolValue) {
-		[problems addObject:@"Info.plist property 'com.apple.security.cs.disable-library-validation' must be set to YES/true"];
-	}
-
-	prop = [bundle objectForInfoDictionaryKey:@"NSUpdateSecurityPolicy"];
-	if (!prop) {
-		[problems addObject:@"Info.plist must have property 'NSUpdateSecurityPolicy'"];
-	} else if (![prop isKindOfClass:NSDictionary.class]) {
-		[problems addObject:@"Info.plist property 'NSUpdateSecurityPolicy' must be a Dictionary"];
+	NSDictionary<NSString *, id> *entitlements = [self entitlementsOfBundle:bundle];
+	if (entitlements == nil) {
+		[problems addObject:@"The bundle has no code signature, so its entitlements cannot be read"];
 	} else {
-		NSDictionary *policy = (NSDictionary *)prop;
-		id packages = policy[@"AllowPackages"];
-		if (!packages) {
-			[problems addObject:@"Info.plist property 'NSUpdateSecurityPolicy' does not have dictionary key 'AllowPackages' for software updating"];
-		} else if (![packages isKindOfClass:NSArray.class]) {
-			[problems addObject:@"Info.plist property 'NSUpdateSecurityPolicy' key 'AllowPackages' must be an array"];
-		} else if (![(NSArray *)packages containsObject:kFxFactoryPackageID]) {
-			[problems addObject:[NSString stringWithFormat:@"Info.plist property 'NSUpdateSecurityPolicy' key 'AllowPackages' array does not contain value '%@'", kFxFactoryPackageID]];
-		}
+		[problems addObjectsFromArray:[self sandboxProblemsForEntitlements:entitlements]];
+		[problems addObjectsFromArray:[self libraryValidationProblemsForEntitlements:entitlements]];
+	}
+	[problems addObjectsFromArray:[self updatePolicyProblemsForBundle:bundle]];
+	return problems;
+}
 
-		id processes = policy[@"AllowProcesses"];
-		if (!processes) {
-			[problems addObject:@"Info.plist property 'NSUpdateSecurityPolicy' does not have dictionary key 'AllowProcesses' for software updating"];
-		} else if (![processes isKindOfClass:NSDictionary.class]) {
-			[problems addObject:@"Info.plist property 'NSUpdateSecurityPolicy' key 'AllowProcesses' must be a dictionary for software updating"];
-		} else {
-			id packageProcesses = ((NSDictionary *)processes)[kFxFactoryPackageID];
-			if (!packageProcesses) {
-				[problems addObject:[NSString stringWithFormat:@"Info.plist property 'NSUpdateSecurityPolicy' key 'AllowProcesses' must have key '%@' for software updating", kFxFactoryPackageID]];
-			} else if (![packageProcesses isKindOfClass:NSArray.class]) {
-				[problems addObject:[NSString stringWithFormat:@"Info.plist property 'NSUpdateSecurityPolicy' key 'AllowProcesses' key '%@' is not an Array for software updating", kFxFactoryPackageID]];
-			} else {
-				NSArray *names = (NSArray *)packageProcesses;
-				if (![names containsObject:kFxFactoryBundleProcess]) {
-					[problems addObject:[NSString stringWithFormat:@"Info.plist property 'NSUpdateSecurityPolicy' key 'AllowProcesses' key '%@' array does not contain value '%@'", kFxFactoryPackageID, kFxFactoryBundleProcess]];
-				}
-				if (![names containsObject:kFxFactoryBundleProcessHelper]) {
-					[problems addObject:[NSString stringWithFormat:@"Info.plist property 'NSUpdateSecurityPolicy' key 'AllowProcesses' key '%@' array does not contain value '%@'", kFxFactoryPackageID, kFxFactoryBundleProcessHelper]];
-				}
-			}
+- (NSDictionary<NSString *, id> *)entitlementsOfBundle:(NSBundle *)bundle
+{
+	return [FxGripCodeSignature entitlementsOfBundle:bundle];
+}
+
+/*! An absent sandbox entitlement means the sandbox is off, which FxFactory accepts. */
+- (NSArray<NSString *> *)sandboxProblemsForEntitlements:(NSDictionary<NSString *, id> *)entitlements
+{
+	id sandbox = entitlements[FxGripEntitlementAppSandbox];
+	if (sandbox == nil) {
+		return @[];
+	}
+	if (![sandbox isKindOfClass:NSNumber.class]) {
+		return @[[NSString stringWithFormat:@"Entitlement '%@' must be a Boolean", FxGripEntitlementAppSandbox]];
+	}
+	if (![sandbox boolValue] || [self entitlementsAllowReadingFxFactoryPreferences:entitlements]) {
+		return @[];
+	}
+	return @[[NSString stringWithFormat:@"Entitlement '%@' is true, so entitlement '%@' must contain '%@'",
+			  FxGripEntitlementAppSandbox, kFxFactorySharedPreferenceEntitlement, kFxFactoryBundleProcess]];
+}
+
+- (BOOL)entitlementsAllowReadingFxFactoryPreferences:(NSDictionary<NSString *, id> *)entitlements
+{
+	id exception = entitlements[kFxFactorySharedPreferenceEntitlement];
+	if ([exception isKindOfClass:NSString.class]) {
+		return [exception isEqualToString:kFxFactoryBundleProcess];
+	}
+	return [exception isKindOfClass:NSArray.class] && [(NSArray *)exception containsObject:kFxFactoryBundleProcess];
+}
+
+- (NSArray<NSString *> *)libraryValidationProblemsForEntitlements:(NSDictionary<NSString *, id> *)entitlements
+{
+	id disabled = entitlements[FxGripEntitlementDisableLibraryValidation];
+	if (disabled != nil && ![disabled isKindOfClass:NSNumber.class]) {
+		return @[[NSString stringWithFormat:@"Entitlement '%@' must be a Boolean", FxGripEntitlementDisableLibraryValidation]];
+	}
+	if ([disabled boolValue]) {
+		return @[];
+	}
+	return @[[NSString stringWithFormat:@"Entitlement '%@' must be true", FxGripEntitlementDisableLibraryValidation]];
+}
+
+- (NSArray<NSString *> *)updatePolicyProblemsForBundle:(NSBundle *)bundle
+{
+	id policy = [bundle objectForInfoDictionaryKey:@"NSUpdateSecurityPolicy"];
+	if (!policy) {
+		return @[@"Info.plist must have property 'NSUpdateSecurityPolicy'"];
+	}
+	if (![policy isKindOfClass:NSDictionary.class]) {
+		return @[@"Info.plist property 'NSUpdateSecurityPolicy' must be a Dictionary"];
+	}
+	NSMutableArray<NSString *> *problems = NSMutableArray.new;
+	[problems addObjectsFromArray:[self allowedPackageProblemsForUpdatePolicy:policy]];
+	[problems addObjectsFromArray:[self allowedProcessProblemsForUpdatePolicy:policy]];
+	return problems;
+}
+
+- (NSArray<NSString *> *)allowedPackageProblemsForUpdatePolicy:(NSDictionary *)policy
+{
+	id packages = policy[@"AllowPackages"];
+	if (!packages) {
+		return @[@"Info.plist property 'NSUpdateSecurityPolicy' does not have dictionary key 'AllowPackages' for software updating"];
+	}
+	if (![packages isKindOfClass:NSArray.class]) {
+		return @[@"Info.plist property 'NSUpdateSecurityPolicy' key 'AllowPackages' must be an array"];
+	}
+	if (![(NSArray *)packages containsObject:kFxFactoryPackageID]) {
+		return @[[NSString stringWithFormat:@"Info.plist property 'NSUpdateSecurityPolicy' key 'AllowPackages' array does not contain value '%@'", kFxFactoryPackageID]];
+	}
+	return @[];
+}
+
+- (NSArray<NSString *> *)allowedProcessProblemsForUpdatePolicy:(NSDictionary *)policy
+{
+	id processes = policy[@"AllowProcesses"];
+	if (!processes) {
+		return @[@"Info.plist property 'NSUpdateSecurityPolicy' does not have dictionary key 'AllowProcesses' for software updating"];
+	}
+	if (![processes isKindOfClass:NSDictionary.class]) {
+		return @[@"Info.plist property 'NSUpdateSecurityPolicy' key 'AllowProcesses' must be a dictionary for software updating"];
+	}
+	id names = ((NSDictionary *)processes)[kFxFactoryPackageID];
+	if (!names) {
+		return @[[NSString stringWithFormat:@"Info.plist property 'NSUpdateSecurityPolicy' key 'AllowProcesses' must have key '%@' for software updating", kFxFactoryPackageID]];
+	}
+	if (![names isKindOfClass:NSArray.class]) {
+		return @[[NSString stringWithFormat:@"Info.plist property 'NSUpdateSecurityPolicy' key 'AllowProcesses' key '%@' is not an Array for software updating", kFxFactoryPackageID]];
+	}
+	NSMutableArray<NSString *> *problems = NSMutableArray.new;
+	for (NSString *process in @[kFxFactoryBundleProcess, kFxFactoryBundleProcessHelper]) {
+		if (![(NSArray *)names containsObject:process]) {
+			[problems addObject:[NSString stringWithFormat:@"Info.plist property 'NSUpdateSecurityPolicy' key 'AllowProcesses' key '%@' array does not contain value '%@'", kFxFactoryPackageID, process]];
 		}
 	}
 	return problems;

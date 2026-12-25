@@ -505,6 +505,7 @@
 				Parameters/ObjectTracker/FxGripObjectTrackerData.h,
 				Parameters/ObjectTracker/FxGripObjectTrackerParameter.h,
 				Parameters/Point/FxGripPointOptions.h,
+				Parameters/Presets/FxGripPresetBrowserView.h,
 				Parameters/Presets/FxGripPresetsParameter.h,
 				Parameters/Progress/FxGripProgressParameter.h,
 				Parameters/Random/FxGripRandom.h,
@@ -544,6 +545,7 @@
 				"Space/SceneKit/SCNPhysicsField+FxGripInteraction.h",
 				"Space/SceneKit/SCNScene+FxGripInteraction.h",
 				Tracking/FxGripObjectTracker.h,
+				Utilities/FxGripCodeSignature.h,
 				Utilities/FxGripColorGamut.h,
 				Utilities/FxGripEffectHost.h,
 				Utilities/FxGripEventModifiers.h,
@@ -3049,6 +3051,8 @@
 					FxPlug,
 					"-framework",
 					AVFoundation,
+					"-framework",
+					CoreVideo,
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.belisoful.FxGripTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -3082,6 +3086,8 @@
 					FxPlug,
 					"-framework",
 					AVFoundation,
+					"-framework",
+					CoreVideo,
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.belisoful.FxGripTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";

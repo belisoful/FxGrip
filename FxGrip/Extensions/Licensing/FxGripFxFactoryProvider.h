@@ -54,10 +54,13 @@
 				`FxGripLicensingUpdateInfo*` and `FxGripLicensingProductInfo*` keys, with the SDK's
 				own dictionary under the `ProviderResponse` key. Version-gated status and the
 				upgrade check need FxFactory 9.0.6; an older FxFactory reports the product's
-				status and no upgrade. The host configuration check verifies the Info.plist keys
-				FxFactory requires: library validation disabled, `NSUpdateSecurityPolicy` allowing
-				the FxFactory package and processes, and either the app sandbox off or the
-				read-only shared-preference exception for `com.fxfactory.FxFactory`.
+				status and no upgrade. The host configuration check reads the bundle's code
+				signature and Info.plist for what FxFactory requires:
+
+	- library validation disabled
+	- the app sandbox off, or on with the read-only shared-preference exception for
+	  `com.fxfactory.FxFactory`
+	- an `NSUpdateSecurityPolicy` that allows the FxFactory package and its two processes
 */
 @interface FxGripFxFactoryProvider : NSObject <FxGripLicensingProvider>
 
@@ -116,6 +119,18 @@
 - (BOOL)factoryContactFormAvailable;
 /*! `FxFactoryShowContactForm()`. */
 - (BOOL)factoryShowContactFormToRecipient:(nullable NSString *)recipient subject:(nullable NSString *)subject message:(nullable NSString *)message;
+
+#pragma mark Host configuration seam
+
+/*!
+	@method		entitlementsOfBundle:
+	@abstract	Returns the entitlements the host configuration check tests.
+	@discussion	Introduced in FxGrip 0.1.0. The default reads the bundle's code signature through
+				``FxGripCodeSignature``. A subclass overrides it to supply entitlements without
+				signed code.
+	@param		bundle	The bundle under test.
+	@return		The entitlements, or nil when the bundle has no code signature. */
+- (nullable NSDictionary<NSString *, id> *)entitlementsOfBundle:(nonnull NSBundle *)bundle;
 
 @end
 

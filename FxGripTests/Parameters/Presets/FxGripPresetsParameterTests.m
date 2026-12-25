@@ -21,6 +21,7 @@
 #import <FxGrip/FxGripTileableEffect.h>
 #import <FxGrip/FxGripTileableEffect+Notifications.h>
 #import <FxGrip/FxGripTileableEffect+Parameters.h>
+#import <FxGrip/FxGripPresetBrowserView.h>
 
 // Implemented on FxGripPresetsParameter and its base but absent from the public headers.
 @interface FxGripPresetsParameter (FxGripPresetsParameterTests)
@@ -33,6 +34,8 @@
 // The argument is the watcher, which the handler ignores; BEFoundation is not linked.
 - (void)userPresetFolderChanged:(nullable id)watcher;
 - (void)refreshMenuEntriesAtTime:(CMTime)time;
+- (void)browsePresetsAtTime:(CMTime)time;
+- (void)removeObservers;
 @end
 
 static const FxParameterId kPresetsParamTestParameter = 71;
@@ -319,6 +322,43 @@ static NSDictionary *FxGripPresetsParamTestTimeDictionary(CMTime time)
 	return nil;
 }
 
+@end
+
+/*! Stands in for the FxGripWindow extension: records the content view and each present request. */
+@interface FxGripPresetsParamTestWindow : NSObject
+@property (nonatomic, strong, nullable) NSView *contentView;
+@property (nonatomic, assign) NSUInteger presentCount;
+@property (nonatomic, assign) CGSize minimumSize;
+@property (nonatomic, assign) CGSize maximumSize;
+@property (nonatomic, strong, nullable) NSError *presentError;
+@property (nonatomic, assign) NSUInteger closedCount;
+@end
+
+@implementation FxGripPresetsParamTestWindow
+
+- (void)presentWindowWithMinimumSize:(CGSize)minContentSize
+						 maximumSize:(CGSize)maxContentSize
+						  completion:(void (^)(NSView *parentView, NSError *error))completion
+{
+	self.presentCount += 1;
+	self.minimumSize = minContentSize;
+	self.maximumSize = maxContentSize;
+	completion(self.presentError == nil ? [[NSView alloc] initWithFrame:NSZeroRect] : nil, self.presentError);
+}
+
+- (void)noteWindowClosed
+{
+	self.closedCount += 1;
+}
+
+@end
+
+/*! An effect that answers the window extension the preset browser is presented in. */
+@interface FxGripPresetsParamTestWindowEffect : FxGripPresetsParamTestEffect
+@property (nonatomic, strong, nullable) FxGripPresetsParamTestWindow *windowExtension;
+@end
+
+@implementation FxGripPresetsParamTestWindowEffect
 @end
 
 /*! A real effect, for the parameter type map its initializer loads. */
@@ -1589,6 +1629,334 @@ static NSDictionary *FxGripPresetsParamTestTimeDictionary(CMTime time)
 
 	XCTAssertEqual(self.presetsAPI.applyCount, (NSUInteger)1);
 	XCTAssertEqualObjects([self recordedSelection], @"Ambient");
+}
+
+#pragma mark Preset browser
+
+/*! Replaces the fixture effect with one that carries a window extension, rewired as setUp wires the first. */
+- (FxGripPresetsParamTestWindow *)installWindowEffect
+{
+	FxGripPresetsParamTestWindowEffect *effect = [FxGripPresetsParamTestWindowEffect.alloc init];
+	effect.windowExtension = [FxGripPresetsParamTestWindow.alloc init];
+	effect.meta = self.effect.meta;
+	effect.hasMeta = YES;
+	NSURL *userFolder = self.presetsAPI.userFolderURL;
+	NSURL *pluginFolder = self.presetsAPI.pluginFolderURL;
+	self.effect = effect;
+	self.presetsAPI = [FxGripPresetsParamTestPresetsAPI.alloc initWithAPI:nil effect:(id)effect];
+	self.presetsAPI.userFolderURL = userFolder;
+	self.presetsAPI.pluginFolderURL = pluginFolder;
+	effect.apiManager.presetsAPIv1 = self.presetsAPI;
+	return effect.windowExtension;
+}
+
+- (NSMutableDictionary *)browserConfig
+{
+	return [self configWithExtra:@{kFxParameterProperty_Tags: @[kPresetsParamTestTag],
+								   kFxParameterProperty_PresetBrowser: @YES}];
+}
+
+- (FxGripPresetsParameter *)makeBrowserParameter
+{
+	FxGripPresetsParameter *parameter =
+		[FxGripPresetsParameter.alloc initWithDictionary:[self browserConfig] effect:(id)self.effect];
+	XCTAssertNotNil(parameter);
+	[self.retainedParameters addObject:parameter];
+	return parameter;
+}
+
+- (FxGripPresetBrowserView *)browserOfParameter:(FxGripPresetsParameter *)parameter
+{
+	Ivar ivar = class_getInstanceVariable(FxGripPresetsParameter.class, "_browser");
+	XCTAssertTrue(ivar != NULL, @"the parameter no longer carries a _browser");
+	return ivar != NULL ? object_getIvar(parameter, ivar) : nil;
+}
+
+- (void)selectBrowseEntry
+{
+	NSUInteger index = [[self entriesForConfig:[self browserConfig]] indexOfObject:kFxPresetsMenuEntry_Browse];
+	XCTAssertNotEqual(index, (NSUInteger)NSNotFound);
+	[self selectIndex:(int)index];
+}
+
+- (NSWindow *)windowHosting:(NSView *)view
+{
+	NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 480, 360)
+												   styleMask:NSWindowStyleMaskBorderless
+													 backing:NSBackingStoreBuffered
+													   defer:YES];
+	window.releasedWhenClosed = NO;
+	window.contentView = view;
+	[self addTeardownBlock:^{
+		window.contentView = nil;
+		[window close];
+	}];
+	return window;
+}
+
+/*! @abstract The Browse entry is listed only when the configuration asks for it and the effect has a window extension. */
+- (void)testTheBrowseEntryNeedsTheConfigurationKeyAndTheWindowExtension
+{
+	NSMutableDictionary *config = [self browserConfig];
+	XCTAssertFalse([FxGripPresetsParameter showsBrowserForParameter:config effect:(id)self.effect], @"the effect has no window extension");
+	XCTAssertEqualObjects([self entriesForConfig:config], [@[kFxPresetsMenuEntry_Default] arrayByAddingObjectsFromArray:[self tailEntries]]);
+
+	FxGripPresetsParamTestWindow *window = [self installWindowEffect];
+	XCTAssertTrue([FxGripPresetsParameter showsBrowserForParameter:config effect:(id)self.effect]);
+	XCTAssertEqualObjects([self entriesForConfig:config],
+						  (@[kFxPresetsMenuEntry_Default, kFxPresetsMenuEntry_Separator, kFxPresetsMenuEntry_Browse,
+							 kFxPresetsMenuEntry_Reveal, kFxPresetsMenuEntry_Save]));
+
+	config[kFxParameterProperty_PresetBrowser] = @NO;
+	XCTAssertFalse([FxGripPresetsParameter showsBrowserForParameter:config effect:(id)self.effect]);
+	config[kFxParameterProperty_PresetBrowser] = @[@YES];
+	XCTAssertFalse([FxGripPresetsParameter showsBrowserForParameter:config effect:(id)self.effect], @"the value must read as a Boolean");
+	[config removeObjectForKey:kFxParameterProperty_PresetBrowser];
+	XCTAssertFalse([FxGripPresetsParameter showsBrowserForParameter:config effect:(id)self.effect]);
+	XCTAssertEqualObjects([self taggedEntries], [@[kFxPresetsMenuEntry_Default] arrayByAddingObjectsFromArray:[self tailEntries]]);
+
+	config[kFxParameterProperty_PresetBrowser] = @"YES";
+	XCTAssertTrue([FxGripPresetsParameter showsBrowserForParameter:config effect:(id)self.effect]);
+	((FxGripPresetsParamTestWindowEffect *)self.effect).windowExtension = nil;
+	XCTAssertFalse([FxGripPresetsParameter showsBrowserForParameter:config effect:(id)self.effect]);
+	XCTAssertNotNil(window);
+}
+
+/*! @abstract Selecting Browse presents the browser in the host window with the tag's presets, highlights the recorded selection, and restores the menu. */
+- (void)testSelectingBrowsePresentsTheBrowserAndRestoresTheSelection
+{
+	FxGripPresetsParamTestWindow *window = [self installWindowEffect];
+	[self writeUserPresetNamed:@"Ambient"];
+	[self writePluginPresetNamed:@"Bundled"];
+	[self recordSelection:@"Bundled"];
+	FxGripPresetsParameter *parameter = [self makeBrowserParameter];
+
+	[self selectBrowseEntry];
+
+	FxGripPresetBrowserView *browser = [self browserOfParameter:parameter];
+	XCTAssertTrue([browser isKindOfClass:FxGripPresetBrowserView.class]);
+	XCTAssertEqual(window.contentView, browser);
+	XCTAssertEqual(window.presentCount, (NSUInteger)1);
+	XCTAssertGreaterThan(window.minimumSize.width, 0);
+	XCTAssertGreaterThan(window.maximumSize.width, window.minimumSize.width);
+	XCTAssertEqualObjects([browser.sections valueForKey:@"title"], (@[kFxPresetBrowserSection_User, kFxPresetBrowserSection_BuiltIn]));
+	XCTAssertEqualObjects(browser.selectedPresetName, @"Bundled");
+	XCTAssertEqualObjects(self.effect.apiManager.paramSetAPIv5.lastWrite[@"value"], @4, @"the menu returns to the recorded preset");
+	XCTAssertEqual(self.presetsAPI.applyCount, (NSUInteger)0);
+
+	[self selectBrowseEntry];
+	XCTAssertEqual([self browserOfParameter:parameter], browser, @"the presented browser is reused");
+	XCTAssertEqual(window.presentCount, (NSUInteger)2);
+}
+
+/*! @abstract A host that cannot present the window leaves the menu restored. */
+- (void)testAFailedPresentationRestoresTheSelection
+{
+	FxGripPresetsParamTestWindow *window = [self installWindowEffect];
+	window.presentError = [NSError errorWithDomain:@"test" code:1 userInfo:nil];
+	[self makeBrowserParameter];
+
+	XCTAssertNoThrow([self selectBrowseEntry]);
+
+	XCTAssertEqual(window.presentCount, (NSUInteger)1);
+	XCTAssertEqualObjects(self.effect.apiManager.paramSetAPIv5.lastWrite[@"value"], @0);
+}
+
+/*! @abstract Browsing with no window extension only restores the selection. */
+- (void)testBrowsingWithoutAWindowExtensionOnlyRestoresTheSelection
+{
+	FxGripPresetsParameter *parameter = [self makeBrowserParameter];
+
+	[parameter browsePresetsAtTime:FxGripParamClassTestTime(0, 1)];
+
+	XCTAssertNil([self browserOfParameter:parameter]);
+	XCTAssertEqual(self.effect.apiManager.paramSetAPIv5.writes.count, (NSUInteger)1);
+}
+
+/*! @abstract A change delivered off the main thread restores the menu there and presents the browser on the main queue. */
+- (void)testBrowsingOffTheMainThreadPresentsOnTheMainQueue
+{
+	FxGripPresetsParamTestWindow *window = [self installWindowEffect];
+	FxGripPresetsParameter *parameter = [self makeBrowserParameter];
+	XCTestExpectation *returned = [self expectationWithDescription:@"browse returned"];
+
+	dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+		[parameter browsePresetsAtTime:FxGripParamClassTestTime(0, 1)];
+		[returned fulfill];
+	});
+	[self waitForExpectations:@[returned] timeout:10];
+
+	XCTAssertEqual(self.effect.apiManager.paramSetAPIv5.writes.count, (NSUInteger)1);
+	XCTAssertTrue([self waitFor:^BOOL {
+		return window.presentCount == 1;
+	} within:5]);
+	XCTAssertEqual(window.contentView, [self browserOfParameter:parameter]);
+}
+
+/*! @abstract A parameter with no tag presents an empty browser. */
+- (void)testBrowsingWithoutATagListsNothing
+{
+	FxGripPresetsParamTestWindow *window = [self installWindowEffect];
+	[self writeUserPresetNamed:@"Ambient"];
+	NSDictionary *config = [self configWithExtra:@{kFxParameterProperty_PresetBrowser: @YES}];
+	FxGripPresetsParameter *parameter = [FxGripPresetsParameter.alloc initWithDictionary:config effect:(id)self.effect];
+	[self.retainedParameters addObject:parameter];
+
+	[parameter browsePresetsAtTime:FxGripParamClassTestTime(0, 1)];
+
+	XCTAssertEqual(window.presentCount, (NSUInteger)1);
+	XCTAssertEqualObjects([self browserOfParameter:parameter].sections, @[]);
+}
+
+/*! @abstract A tile selected in the browser applies its preset out of band at the host's current time, records the name, and moves the menu to it. */
+- (void)testSelectingABrowserTileAppliesThePreset
+{
+	[self installWindowEffect];
+	[self writeUserPresetNamed:@"Ambient"];
+	[self writePluginPresetNamed:@"Bundled"];
+	FxGripPresetsParameter *parameter = [self makeBrowserParameter];
+	[self selectBrowseEntry];
+	FxGripPresetBrowserView *browser = [self browserOfParameter:parameter];
+	FxGripPreset *bundled = browser.sections.lastObject.presets.firstObject;
+	NSUInteger contexts = self.effect.startContextCount;
+
+	browser.presetHandler(bundled);
+
+	XCTAssertEqual(self.presetsAPI.applyCount, (NSUInteger)1);
+	XCTAssertEqual(self.presetsAPI.appliedPreset, bundled);
+	XCTAssertEqual(self.presetsAPI.appliedOptions, (FxGripParameterPresetFlags)kFxParameterPreset_Default);
+	XCTAssertEqual(self.presetsAPI.appliedTime.timescale, 600, @"the host's current time, from the action API");
+	XCTAssertEqual(self.effect.startContextCount, contexts + 1, @"the apply runs inside an out-of-band context");
+	XCTAssertEqualObjects([self recordedSelection], @"Bundled");
+	XCTAssertEqualObjects(self.effect.apiManager.paramSetAPIv5.lastWrite[@"value"], @4);
+}
+
+/*! @abstract A preset the API refuses to apply records nothing and leaves the menu alone. */
+- (void)testABrowserPresetThatFailsToApplyRecordsNothing
+{
+	[self installWindowEffect];
+	[self writeUserPresetNamed:@"Ambient"];
+	FxGripPresetsParameter *parameter = [self makeBrowserParameter];
+	[self selectBrowseEntry];
+	FxGripPresetBrowserView *browser = [self browserOfParameter:parameter];
+	NSUInteger writes = self.effect.apiManager.paramSetAPIv5.writes.count;
+	self.presetsAPI.applyError = [NSError errorWithDomain:@"test" code:2 userInfo:nil];
+
+	browser.presetHandler(browser.sections.firstObject.presets.firstObject);
+
+	XCTAssertEqual(self.presetsAPI.applyCount, (NSUInteger)1);
+	XCTAssertNil([self recordedSelection]);
+	XCTAssertEqual(self.effect.apiManager.paramSetAPIv5.writes.count, writes);
+}
+
+/*! @abstract A change in the user preset folder brings the presented browser up to date. */
+- (void)testAUserFolderChangeReloadsTheBrowser
+{
+	[self installWindowEffect];
+	[self writeUserPresetNamed:@"Ambient"];
+	FxGripPresetsParameter *parameter = [self makeBrowserParameter];
+	[self selectBrowseEntry];
+	FxGripPresetBrowserView *browser = [self browserOfParameter:parameter];
+	XCTAssertEqual(browser.sections.firstObject.presets.count, (NSUInteger)1);
+
+	[self writeUserPresetNamed:@"Cool"];
+	[parameter userPresetFolderChanged:nil];
+
+	XCTAssertTrue([self waitFor:^BOOL {
+		return browser.sections.firstObject.presets.count == 2;
+	} within:5]);
+}
+
+/*! @abstract A saved preset appears in the presented browser. */
+- (void)testASavedPresetAppearsInTheBrowser
+{
+	[self installWindowEffect];
+	FxGripPresetsParameter *parameter = [self makeBrowserParameter];
+	[parameter browsePresetsAtTime:FxGripParamClassTestTime(0, 1)];
+	FxGripPresetBrowserView *browser = [self browserOfParameter:parameter];
+	XCTAssertEqualObjects(browser.sections, @[]);
+	self.presetsAPI.generatedPreset = [self presetNamed:@"Fresh"];
+	self.presetsAPI.saveSucceeds = YES;
+	__weak typeof(self) weakSelf = self;
+	self.presetsAPI.saveHandler = ^(FxGripPreset *preset) {
+		[weakSelf writeUserPresetNamed:preset.name];
+	};
+
+	[parameter saveCurrentStateAsPresetAtTime:FxGripParamClassTestTime(0, 1)];
+
+	XCTAssertEqualObjects([browser.sections.firstObject.presets valueForKey:@"name"], (@[@"Fresh"]));
+}
+
+/*! @abstract The browser leaving its window reports the host window closed and releases the browser. */
+- (void)testClosingTheHostWindowForgetsTheBrowser
+{
+	FxGripPresetsParamTestWindow *window = [self installWindowEffect];
+	FxGripPresetsParameter *parameter = [self makeBrowserParameter];
+	[parameter browsePresetsAtTime:FxGripParamClassTestTime(0, 1)];
+	FxGripPresetBrowserView *browser = [self browserOfParameter:parameter];
+	NSWindow *host = [self windowHosting:browser];
+
+	host.contentView = nil;
+
+	XCTAssertTrue([self waitFor:^BOOL {
+		return [self browserOfParameter:parameter] == nil;
+	} within:5]);
+	XCTAssertEqual(window.closedCount, (NSUInteger)1);
+	XCTAssertNil(window.contentView);
+	XCTAssertNil(browser.presetHandler);
+}
+
+/*! @abstract A browser that other content replaced is released without reporting the window closed. */
+- (void)testAReplacedBrowserDoesNotReportTheWindowClosed
+{
+	FxGripPresetsParamTestWindow *window = [self installWindowEffect];
+	FxGripPresetsParameter *parameter = [self makeBrowserParameter];
+	[parameter browsePresetsAtTime:FxGripParamClassTestTime(0, 1)];
+	FxGripPresetBrowserView *browser = [self browserOfParameter:parameter];
+	NSWindow *host = [self windowHosting:browser];
+	NSView *other = [[NSView alloc] initWithFrame:NSZeroRect];
+
+	window.contentView = other;
+	host.contentView = nil;
+
+	XCTAssertTrue([self waitFor:^BOOL {
+		return [self browserOfParameter:parameter] == nil;
+	} within:5]);
+	XCTAssertEqual(window.closedCount, (NSUInteger)0);
+	XCTAssertEqual(window.contentView, other);
+}
+
+/*! @abstract A browser that is back in a window when the check runs stays presented. */
+- (void)testABrowserMovedBetweenWindowsStaysPresented
+{
+	FxGripPresetsParamTestWindow *window = [self installWindowEffect];
+	FxGripPresetsParameter *parameter = [self makeBrowserParameter];
+	[parameter browsePresetsAtTime:FxGripParamClassTestTime(0, 1)];
+	FxGripPresetBrowserView *browser = [self browserOfParameter:parameter];
+	NSWindow *host = [self windowHosting:browser];
+
+	host.contentView = nil;
+	[self windowHosting:browser];
+	[NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.2]];
+
+	XCTAssertEqual([self browserOfParameter:parameter], browser);
+	XCTAssertEqual(window.closedCount, (NSUInteger)0);
+}
+
+/*! @abstract Removing the parameter's observers releases the browser and its handlers. */
+- (void)testRemovingObserversForgetsTheBrowser
+{
+	[self installWindowEffect];
+	FxGripPresetsParameter *parameter = [self makeBrowserParameter];
+	[parameter browsePresetsAtTime:FxGripParamClassTestTime(0, 1)];
+	FxGripPresetBrowserView *browser = [self browserOfParameter:parameter];
+	XCTAssertNotNil(browser.presetHandler);
+
+	[parameter removeObservers];
+
+	XCTAssertNil([self browserOfParameter:parameter]);
+	XCTAssertNil(browser.presetHandler);
+	XCTAssertNil(browser.closeHandler);
 }
 
 @end

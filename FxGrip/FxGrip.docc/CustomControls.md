@@ -221,7 +221,10 @@ step keys from `FxGripRandom.h`.
 ### Presets
 
 The presets control is a host popup menu (``FxGripPresetsParameter`` extends
-``FxGripMenuParameter``), so the host draws it and no view is generated.
+``FxGripMenuParameter``), so the host draws it and no view is generated. With
+`kFxParameterProperty_PresetBrowser` set, the menu gains an entry that opens
+``FxGripPresetBrowserView``, a grid of preset thumbnails with video previews, in the plug-in's
+host window; see <doc:Presets>.
 
 ```objc
 @{

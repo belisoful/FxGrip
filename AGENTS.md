@@ -118,7 +118,7 @@ xcodebuild -project FxGrip.xcodeproj -scheme FxGrip -configuration Debug -destin
   - `Space/` — engine-neutral base of the 3D Space subsystem (`FxGripSpaceEffect`, `FxGripSpaceMotion`, `FxGripPhysicsBake`, `FxGripPhysicsSimulationStore`, `FxGripParticleInteraction`, `FxGripParticleRand`, the `FxGripFMM*` Fast Multipole Method classes)
     - `SceneKit/` — SceneKit engine (`FxGripSceneKitEffect`, `FxGripSceneKitBackend`, the Metal and physics backends, `FxGripParticleSystem`, `SCN*` categories)
   - `Tracking/` — `FxGripObjectTracker`, the Vision-backed object tracking engine
-  - `Utilities/` — base classes `FxGripTileableEffect` (+ `Analyze`, `ColorGamut`, `CustomUI`, `Extensions`, `Notifications`, `OOBParameterAccess`, `Parameters`, `PluginProperties`, `ProjectProperties`, `Timing`, `Versioning` categories) and `FxGripTileableGenerator`, host contracts (`FxGripEffectHost`, `FxGripPluginHost`, `FxGripPrincipalDelegate`), helpers (`FxGripMTLDeviceCache`, `FxGripParameterUtility`, `FxGripPluginInfo`, `FxGripRect`, `FxGripColorGamut`, `FxGripTimecode`, `FxGripEventModifiers`, `FxGripImageBuffer`, `FxGripTextImage`, `FxGripWatermark`, `FxGripURLWhitelist`), categories on FxPlug and Foundation classes
+  - `Utilities/` — base classes `FxGripTileableEffect` (+ `Analyze`, `ColorGamut`, `CustomUI`, `Extensions`, `Notifications`, `OOBParameterAccess`, `Parameters`, `PluginProperties`, `ProjectProperties`, `Timing`, `Versioning` categories) and `FxGripTileableGenerator`, host contracts (`FxGripEffectHost`, `FxGripPluginHost`, `FxGripPrincipalDelegate`), helpers (`FxGripMTLDeviceCache`, `FxGripParameterUtility`, `FxGripPluginInfo`, `FxGripRect`, `FxGripColorGamut`, `FxGripTimecode`, `FxGripEventModifiers`, `FxGripImageBuffer`, `FxGripTextImage`, `FxGripWatermark`, `FxGripURLWhitelist`, `FxGripCodeSignature`), categories on FxPlug and Foundation classes
     - `Registrars/` — plugin registrars (`FxGripStaticRegistrar`, `FxGripClassRegistrar`, `FxGripConfigRegistrar`, `FxGripDynamicRegistrar`) and registration data (`FxGripPluginData`, `FxGripPluginGroupData`, `FxGripRegisteredPlugin`)
     - `Object Extensions/` — `FxGripPrimeNumbers`, the table of 16-bit primes
   - `Resources/` — FxPlug timing reference images and a link to Apple's timing documentation
@@ -251,9 +251,10 @@ Objective-C sources for the workflow companion go in `FxGripWorkflow/`, tests in
 - BEFoundation.framework (vendored, `Frameworks/`)
 - Foundation.framework / AppKit.framework / Cocoa.framework
 - CoreMedia.framework, CoreImage.framework, Metal.framework, Accelerate.framework, WebKit.framework
+- AVFoundation.framework, AVKit.framework, ImageIO.framework (the video control and the preset browser)
 - RealityKit.framework / RealityFoundation (Swift-only, `FxGripRealityKit` target, macOS 15.0+)
 - StoreKit.framework (Swift-only, `FxGripStoreKit` target)
-- Security.framework (the workflow mailbox and the host client read the process entitlements)
+- Security.framework (the workflow mailbox and the host client read the process entitlements; `FxGripCodeSignature` reads the entitlements in a code signature)
 - XCTest.framework (for tests)
 
 ## Git Workflow

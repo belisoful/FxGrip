@@ -18,8 +18,8 @@ Both the app and the plugin extension carry:
   `group.com.example.myplugin`. The store finds it in each process's own entitlements; nothing
   names it in code.
 
-The plugin's `Info.plist` mirrors those two keys, so the provider's host configuration check reads
-them when the regression extension is loaded.
+The provider's host configuration check reads both from the plugin's code signature when the
+regression extension is loaded.
 
 The app's `Info.plist` adds:
 

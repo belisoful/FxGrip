@@ -12,6 +12,7 @@
 #import <dlfcn.h>
 #import <FxGrip/FxGripLicensing.h>
 #import <FxGrip/FxGripFxFactoryProvider.h>
+#import <FxGrip/FxGripCodeSignature.h>
 
 /*! Resolves one of the FxFactory SDK's weak-linked response keys; nil when FxFactory is absent. */
 static NSString *FxGripFxFactoryTestResponseKey(const char *symbol)
@@ -119,13 +120,24 @@ static NSString *FxGripFxFactoryTestResponseKey(const char *symbol)
 - (BOOL)factoryInstalled { return NO; }
 @end
 
-/*! Stands in for the bundle whose Info.plist the host configuration check reads. */
+/*! Stands in for the bundle whose code signature and Info.plist the host configuration check reads. */
 @interface FxGripFxFactoryProviderInfoBundleStub : NSObject
 @property (nonatomic, copy) NSDictionary *info;
+@property (nonatomic, copy) NSDictionary *entitlements;
 @end
 
 @implementation FxGripFxFactoryProviderInfoBundleStub
 - (id)objectForInfoDictionaryKey:(NSString *)key { return self.info[key]; }
+@end
+
+/*! Reads the entitlements the bundle stub carries in place of a code signature. */
+@interface FxGripFxFactoryStubSignatureProviderMock : FxGripFxFactoryProviderMock
+@end
+@implementation FxGripFxFactoryStubSignatureProviderMock
+- (NSDictionary<NSString *, id> *)entitlementsOfBundle:(NSBundle *)bundle
+{
+	return ((FxGripFxFactoryProviderInfoBundleStub *)bundle).entitlements;
+}
 @end
 
 
@@ -384,11 +396,14 @@ static NSString *FxGripFxFactoryTestResponseKey(const char *symbol)
 
 #pragma mark The host configuration check
 
+- (NSMutableDictionary *)validEntitlements
+{
+	return @{FxGripEntitlementDisableLibraryValidation: @YES}.mutableCopy;
+}
+
 - (NSMutableDictionary *)validInfo
 {
 	return @{
-		@"com.apple.security.app-sandbox": @NO,
-		@"com.apple.security.cs.disable-library-validation": @YES,
 		@"NSUpdateSecurityPolicy": @{
 			@"AllowPackages": @[kFxFactoryPackageID],
 			@"AllowProcesses": @{kFxFactoryPackageID: @[kFxFactoryBundleProcess, kFxFactoryBundleProcessHelper]}
@@ -396,49 +411,79 @@ static NSString *FxGripFxFactoryTestResponseKey(const char *symbol)
 	}.mutableCopy;
 }
 
-- (NSArray<NSString *> *)problemsForInfo:(NSDictionary *)info
+- (NSArray<NSString *> *)problemsForInfo:(NSDictionary *)info entitlements:(NSDictionary *)entitlements
 {
 	FxGripFxFactoryProviderInfoBundleStub *bundle = [FxGripFxFactoryProviderInfoBundleStub.alloc init];
 	bundle.info = info;
-	return [self.provider hostConfigurationProblemsForBundle:(NSBundle *)bundle];
+	bundle.entitlements = entitlements;
+	return [FxGripFxFactoryStubSignatureProviderMock.new hostConfigurationProblemsForBundle:(NSBundle *)bundle];
 }
 
-/*! @abstract A complete entitlement set reports no problem. */
-- (void)testACompleteEntitlementSetPassesTheCheck
+- (NSArray<NSString *> *)problemsForInfo:(NSDictionary *)info
+{
+	return [self problemsForInfo:info entitlements:[self validEntitlements]];
+}
+
+- (NSArray<NSString *> *)problemsForEntitlements:(NSDictionary *)entitlements
+{
+	return [self problemsForInfo:[self validInfo] entitlements:entitlements];
+}
+
+/*! @abstract An unsandboxed bundle with library validation disabled and a complete update policy reports no problem. */
+- (void)testACompleteConfigurationPassesTheCheck
 {
 	XCTAssertEqualObjects([self problemsForInfo:[self validInfo]], @[]);
 }
 
-/*! @abstract A missing or mistyped app sandbox is reported, and an enabled one is reported unless the shared-preference exception names FxFactory. */
+/*! @abstract A bundle with no code signature reports that its entitlements are unreadable, and the Info.plist check still runs. */
+- (void)testTheCheckReportsAnUnsignedBundle
+{
+	NSDictionary *noSignature = nil;
+	XCTAssertEqual([self problemsForEntitlements:noSignature].count, (NSUInteger)1);
+	XCTAssertTrue([[self problemsForEntitlements:noSignature].firstObject containsString:@"code signature"]);
+	XCTAssertEqual([self problemsForInfo:@{} entitlements:noSignature].count, (NSUInteger)2, @"the update policy is still checked");
+}
+
+/*! @abstract The sandbox may be absent or off; a mistyped one is reported, and an enabled one is reported unless the shared-preference exception names FxFactory. */
 - (void)testTheCheckReportsABadAppSandboxEntitlement
 {
-	NSMutableDictionary *info = [self validInfo];
-	[info removeObjectForKey:@"com.apple.security.app-sandbox"];
-	XCTAssertEqual([self problemsForInfo:info].count, (NSUInteger)1);
-	info[@"com.apple.security.app-sandbox"] = @"NO";
-	XCTAssertEqual([self problemsForInfo:info].count, (NSUInteger)1);
-	info[@"com.apple.security.app-sandbox"] = @YES;
-	XCTAssertEqual([self problemsForInfo:info].count, (NSUInteger)1);
-	XCTAssertTrue([[self problemsForInfo:info].firstObject containsString:kFxFactorySharedPreferenceEntitlement]);
+	NSMutableDictionary *entitlements = [self validEntitlements];
+	XCTAssertEqualObjects([self problemsForEntitlements:entitlements], @[], @"an absent sandbox entitlement means the sandbox is off");
+	entitlements[FxGripEntitlementAppSandbox] = @NO;
+	XCTAssertEqualObjects([self problemsForEntitlements:entitlements], @[]);
+	entitlements[FxGripEntitlementAppSandbox] = @"NO";
+	XCTAssertEqual([self problemsForEntitlements:entitlements].count, (NSUInteger)1);
+	entitlements[FxGripEntitlementAppSandbox] = @YES;
+	XCTAssertEqual([self problemsForEntitlements:entitlements].count, (NSUInteger)1);
+	XCTAssertTrue([[self problemsForEntitlements:entitlements].firstObject containsString:kFxFactorySharedPreferenceEntitlement]);
 
-	info[kFxFactorySharedPreferenceEntitlement] = @[@"com.other.app"];
-	XCTAssertEqual([self problemsForInfo:info].count, (NSUInteger)1, @"the exception must name FxFactory");
-	info[kFxFactorySharedPreferenceEntitlement] = @[@"com.other.app", kFxFactoryBundleProcess];
-	XCTAssertEqualObjects([self problemsForInfo:info], @[], @"a sandboxed plugin with the exception is configured");
-	info[kFxFactorySharedPreferenceEntitlement] = kFxFactoryBundleProcess;
-	XCTAssertEqualObjects([self problemsForInfo:info], @[], @"the exception may be a single string");
+	entitlements[kFxFactorySharedPreferenceEntitlement] = @[@"com.other.app"];
+	XCTAssertEqual([self problemsForEntitlements:entitlements].count, (NSUInteger)1, @"the exception must name FxFactory");
+	entitlements[kFxFactorySharedPreferenceEntitlement] = @[@"com.other.app", kFxFactoryBundleProcess];
+	XCTAssertEqualObjects([self problemsForEntitlements:entitlements], @[], @"a sandboxed plugin with the exception is configured");
+	entitlements[kFxFactorySharedPreferenceEntitlement] = kFxFactoryBundleProcess;
+	XCTAssertEqualObjects([self problemsForEntitlements:entitlements], @[], @"the exception may be a single string");
+	entitlements[kFxFactorySharedPreferenceEntitlement] = @"com.other.app";
+	XCTAssertEqual([self problemsForEntitlements:entitlements].count, (NSUInteger)1);
 }
 
 /*! @abstract A missing, mistyped, or enabled library validation is reported. */
 - (void)testTheCheckReportsABadLibraryValidationEntitlement
 {
-	NSMutableDictionary *info = [self validInfo];
-	[info removeObjectForKey:@"com.apple.security.cs.disable-library-validation"];
-	XCTAssertEqual([self problemsForInfo:info].count, (NSUInteger)1);
-	info[@"com.apple.security.cs.disable-library-validation"] = @"YES";
-	XCTAssertEqual([self problemsForInfo:info].count, (NSUInteger)1);
-	info[@"com.apple.security.cs.disable-library-validation"] = @NO;
-	XCTAssertEqual([self problemsForInfo:info].count, (NSUInteger)1);
+	NSMutableDictionary *entitlements = [self validEntitlements];
+	[entitlements removeObjectForKey:FxGripEntitlementDisableLibraryValidation];
+	XCTAssertEqual([self problemsForEntitlements:entitlements].count, (NSUInteger)1);
+	entitlements[FxGripEntitlementDisableLibraryValidation] = @"YES";
+	XCTAssertEqual([self problemsForEntitlements:entitlements].count, (NSUInteger)1);
+	entitlements[FxGripEntitlementDisableLibraryValidation] = @NO;
+	XCTAssertEqual([self problemsForEntitlements:entitlements].count, (NSUInteger)1);
+}
+
+/*! @abstract The provider reads a real bundle's entitlements from its code signature. */
+- (void)testTheProviderReadsEntitlementsFromTheCodeSignature
+{
+	NSBundle *bundle = [NSBundle bundleForClass:self.class];
+	XCTAssertEqualObjects([self.provider entitlementsOfBundle:bundle], [FxGripCodeSignature entitlementsOfBundle:bundle]);
 }
 
 /*! @abstract Every shape of a bad update security policy is reported. */

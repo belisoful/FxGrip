@@ -85,7 +85,8 @@ The wrapper application's Info.plist carries `NSAppleEventsUsageDescription`, wh
 the first time the extension reaches Final Cut Pro. The App Group is the one the plug-in's
 extension carries too; the mailbox lives in its container.
 ``FxGripWorkflowViewController/configurationProblemsForBundle:`` lists what is missing, so a
-DEBUG build can log it at launch.
+DEBUG build can log it at launch. Given the extension's bundle from the wrapper application, it
+reads the entitlements from the extension's code signature.
 
 ## The principal view controller
 
@@ -173,6 +174,86 @@ function itself hands the object over, which also keeps a dead-stripping linker 
 sequence time range as the timeline reports them. Without an attached host the client still
 forwards Final Cut Pro's distributed timeline notification, unparsed, through
 `finalCutHost:didReceiveTimelineNotification:`.
+
+## Licensing through FxFactory
+
+A workflow extension sold through FxFactory licenses with the same provider the plug-in uses.
+`FxGripFxFactoryProvider` in FxGrip is a plain object that needs no effect, so the extension
+creates one and asks it about the product UUID that FxFactory assigned:
+
+```objc
+#import <FxGrip/FxGripFxFactoryProvider.h>
+
+static NSString *const MyProductUUID = @"12345678-90AB-CDEF-1234-567890ABCDEF";
+
+- (void)viewDidLoad
+{
+    [super viewDidLoad];
+    self.licensing = [[FxGripFxFactoryProvider alloc] init];
+    [self applyLicenseStatus:[self.licensing licenseStatusForProduct:MyProductUUID]];
+
+    __weak typeof(self) weakSelf = self;
+    [self.licensing startObservingProduct:MyProductUUID handler:^(FxGripLicenseStatus status) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [weakSelf applyLicenseStatus:status];
+        });
+    }];
+}
+
+- (void)applyLicenseStatus:(FxGripLicenseStatus)status
+{
+    self.buyButton.hidden = FxGripLicenseStatusIsLicensed(status);
+}
+
+- (IBAction)buy:(id)sender
+{
+    [self.licensing buyProduct:MyProductUUID];
+}
+```
+
+The provider stops observing when it is released. It reports `FxGripLicenseStatusUnknown` when
+FxFactory is not installed, and its `isAvailable` property is NO in that case. A status query also
+starts FxFactory's own update check for the product.
+
+The extension target, and no other target, links `FxFactory.framework` from
+`/Library/Frameworks` with the Optional status, so the extension launches on a Mac without
+FxFactory. Three additions let the framework load and read the license:
+
+- Entitlement `com.apple.security.cs.disable-library-validation` → `true`. FxFactory signs its
+  framework with its own team, and the Hardened Runtime of a notarized extension rejects it
+  otherwise.
+- Entitlement `com.apple.security.temporary-exception.shared-preference.read-only` → an array
+  that contains `com.fxfactory.FxFactory`. A sandboxed process cannot read FxFactory's license
+  records without it, and a workflow extension is always sandboxed.
+- Info.plist key `NSUpdateSecurityPolicy`, which lets FxFactory update the installed product:
+
+```xml
+<key>NSUpdateSecurityPolicy</key>
+<dict>
+    <key>AllowPackages</key>
+    <array><string>AZLNLGPTT3</string></array>
+    <key>AllowProcesses</key>
+    <dict>
+        <key>AZLNLGPTT3</key>
+        <array>
+            <string>com.fxfactory.FxFactory</string>
+            <string>com.fxfactory.FxFactory.helper</string>
+        </array>
+    </dict>
+</dict>
+```
+
+`hostConfigurationProblemsForBundle:` on the provider lists which of the three is missing. It
+reads the entitlements from the bundle's code signature:
+
+```objc
+#if DEBUG
+    NSLog(@"%@", [self.licensing hostConfigurationProblemsForBundle:NSBundle.mainBundle]);
+#endif
+```
+
+FxFactory registers the installed extension with PlugInKit, so the product's installer carries
+no post-install script.
 
 ## The plug-in side
 

@@ -31,6 +31,9 @@
 #define kFxPresetProperty_PluginUuid	@"pluginUuid"
 #define kFxPresetProperty_PluginVersion	@"pluginVersion"
 #define kFxPresetProperty_ProductId		@"productId"
+#define kFxPresetProperty_Category		@"category"
+#define kFxPresetProperty_Thumbnail		@"thumbnail"
+#define kFxPresetProperty_Preview		@"preview"
 #define kFxPreset_Extension				@"fxpreset"
 
 #define kFxPresetProperty_ParameterMeta @"parameterMeta"
@@ -47,7 +50,7 @@
 #define kFxFactoryPresetKey_PluginVersion			@"FxFactoryPresetPlugInVersion"
 #define kFxFactoryPresetKey_ProductId				@"FxFactoryPresetProductID"
 
-// FxGrip file keys. The seven additions have no FxFactory equivalent and ride alongside
+// FxGrip file keys. The additions have no FxFactory equivalent and ride alongside
 // the FxFactory keys as flat siblings; a reader ignores keys it does not know, so both
 // directions degrade to the shared subset.
 #define kFxGripPresetKey_Framework		@"FxGripPresetFramework"
@@ -57,6 +60,9 @@
 #define kFxGripPresetKey_CreatedTime	@"FxGripPresetCreatedTime"
 #define kFxGripPresetKey_ParameterMeta	@"FxGripPresetParameterMeta"
 #define kFxGripPresetKey_ParameterTags	@"FxGripPresetParameterTags"
+#define kFxGripPresetKey_Category		@"FxGripPresetCategory"
+#define kFxGripPresetKey_Thumbnail		@"FxGripPresetThumbnail"
+#define kFxGripPresetKey_Preview		@"FxGripPresetPreview"
 
 /*!
 	@class      FxGripPreset
@@ -68,6 +74,17 @@
 				round-trip; `savePresetToURL:` and `loadPresetFromURL:` add the file I/O.
 				Parameter-keyed dictionaries use string parameter-ID keys on disk,
 				matching FxFactory.
+
+	A preset may carry media for the preset browser: a thumbnail image and a looping
+	preview movie. `thumbnailURL` and `previewURL` find each one in the preset's media
+	folder, which is the folder of the preset file.
+
+	- a `thumbnailPath` or `previewPath` that names an existing file → that file
+	- otherwise a file beside the preset with the preset file's base name and a media
+	  extension, such as `Warm Glow.png` and `Warm Glow.mov` beside `Warm Glow.fxpreset`
+	- otherwise nil
+
+	A path that leaves the media folder is ignored.
  */
 @interface FxGripPreset : NSObject
 
@@ -103,6 +120,41 @@
 	@property (copy, nullable) NSString *pluginVersion;
 	/*! The plugin's product ID. */
 	@property (copy, nullable) NSString *productId;
+
+	/*! The category the preset browser lists the preset under. */
+	@property (copy, nullable) NSString *category;
+	/*! The thumbnail image, as a path relative to the media folder. */
+	@property (copy, nullable) NSString *thumbnailPath;
+	/*! The preview movie, as a path relative to the media folder. */
+	@property (copy, nullable) NSString *previewPath;
+
+	/*! The file the preset was read from, or nil for a preset built in memory. The file
+		form does not carry it. */
+	@property (copy, nullable) NSURL *fileURL;
+	/*! The folder that holds the preset's media. Defaults to the folder of `fileURL`. The
+		file form does not carry it. */
+	@property (copy, nullable, nonatomic) NSURL *mediaDirectoryURL;
+
+/*! The file extensions a thumbnail image may carry, in lookup order. */
++ (nonnull NSArray<NSString*>*)thumbnailFileExtensions;
+/*! The file extensions a preview movie may carry, in lookup order. */
++ (nonnull NSArray<NSString*>*)previewFileExtensions;
+
+/*!
+	@method     thumbnailURL
+	@abstract   The preset's thumbnail image file.
+	@discussion Introduced in FxGrip 0.1.0. See the class discussion for the lookup order.
+	@result     The file URL, or nil when the media folder holds no thumbnail.
+*/
+- (nullable NSURL*)thumbnailURL;
+
+/*!
+	@method     previewURL
+	@abstract   The preset's preview movie file.
+	@discussion Introduced in FxGrip 0.1.0. See the class discussion for the lookup order.
+	@result     The file URL, or nil when the media folder holds no preview movie.
+*/
+- (nullable NSURL*)previewURL;
 
 /*!
 	@method     initWithPresetDictionary:
@@ -140,7 +192,7 @@
 	@method     loadPresetFromURL:
 	@abstract   Reads a preset written by savePresetToURL: or by FxFactory.
 	@discussion Introduced in FxGrip 0.1.0. Returns nil when the file is missing or is not
-				a property-list dictionary.
+				a property-list dictionary. The preset records the URL as its `fileURL`.
 */
 + (nullable FxGripPreset*)loadPresetFromURL:(nonnull NSURL*)url;
 

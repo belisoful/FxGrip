@@ -50,6 +50,8 @@ static NSDictionary *FxGripStringKeyedDictionary(NSDictionary *dictionary)
 */
 @implementation FxGripPreset
 
+@synthesize mediaDirectoryURL = _mediaDirectoryURL;
+
 - (void)dealloc
 {
 	NARC_RELEASE(_parameterValues);
@@ -65,6 +67,11 @@ static NSDictionary *FxGripStringKeyedDictionary(NSDictionary *dictionary)
 	NARC_RELEASE(_pluginUuid);
 	NARC_RELEASE(_pluginVersion);
 	NARC_RELEASE(_productId);
+	NARC_RELEASE(_category);
+	NARC_RELEASE(_thumbnailPath);
+	NARC_RELEASE(_previewPath);
+	NARC_RELEASE(_fileURL);
+	NARC_RELEASE(_mediaDirectoryURL);
 	SUPER_DEALLOC();
 }
 
@@ -97,6 +104,9 @@ static NSDictionary *FxGripStringKeyedDictionary(NSDictionary *dictionary)
 		self.createdTime = FxGripPresetValueOfClass(dictionary, kFxGripPresetKey_CreatedTime, NSString.class);
 		self.parameterMeta = FxGripPresetValueOfClass(dictionary, kFxGripPresetKey_ParameterMeta, NSDictionary.class);
 		self.parameterTags = FxGripPresetValueOfClass(dictionary, kFxGripPresetKey_ParameterTags, NSDictionary.class);
+		self.category = FxGripPresetValueOfClass(dictionary, kFxGripPresetKey_Category, NSString.class);
+		self.thumbnailPath = FxGripPresetValueOfClass(dictionary, kFxGripPresetKey_Thumbnail, NSString.class);
+		self.previewPath = FxGripPresetValueOfClass(dictionary, kFxGripPresetKey_Preview, NSString.class);
 	}
 	return self;
 }
@@ -104,7 +114,7 @@ static NSDictionary *FxGripStringKeyedDictionary(NSDictionary *dictionary)
 /*! @abstract The file-form dictionary: the FxFactory keys plus the FxGripPreset* keys, with nil fields omitted and parameter-keyed dictionaries written under string keys. */
 - (nonnull NSDictionary*)presetDictionary
 {
-	NSMutableDictionary *dictionary = [NSMutableDictionary dictionaryWithCapacity:14];
+	NSMutableDictionary *dictionary = [NSMutableDictionary dictionaryWithCapacity:17];
 
 	if (self.createdByParameterId != 0) {
 		dictionary[kFxFactoryPresetKey_CreatedByParameterId] = @(self.createdByParameterId);
@@ -129,6 +139,9 @@ static NSDictionary *FxGripStringKeyedDictionary(NSDictionary *dictionary)
 	if (self.parameterTags != nil) {
 		dictionary[kFxGripPresetKey_ParameterTags] = FxGripStringKeyedDictionary(self.parameterTags);
 	}
+	dictionary[kFxGripPresetKey_Category] = self.category;
+	dictionary[kFxGripPresetKey_Thumbnail] = self.thumbnailPath;
+	dictionary[kFxGripPresetKey_Preview] = self.previewPath;
 
 	return dictionary;
 }
@@ -175,7 +188,87 @@ static NSDictionary *FxGripStringKeyedDictionary(NSDictionary *dictionary)
 	if (![plist isKindOfClass:NSDictionary.class]) {
 		return nil;
 	}
-	return NARC_AUTORELEASE([[self alloc] initWithPresetDictionary:plist]);
+	FxGripPreset *preset = NARC_AUTORELEASE([[self alloc] initWithPresetDictionary:plist]);
+	preset.fileURL = url;
+	return preset;
+}
+
+
+#pragma mark Media
+
++ (nonnull NSArray<NSString*>*)thumbnailFileExtensions
+{
+	return @[@"png", @"jpg", @"jpeg", @"heic", @"tiff", @"tif"];
+}
+
++ (nonnull NSArray<NSString*>*)previewFileExtensions
+{
+	return @[@"mov", @"mp4", @"m4v"];
+}
+
+- (nullable NSURL*)mediaDirectoryURL
+{
+	return _mediaDirectoryURL ?: self.fileURL.URLByDeletingLastPathComponent;
+}
+
+- (nullable NSURL*)thumbnailURL
+{
+	return [self mediaURLForPath:self.thumbnailPath extensions:self.class.thumbnailFileExtensions];
+}
+
+- (nullable NSURL*)previewURL
+{
+	return [self mediaURLForPath:self.previewPath extensions:self.class.previewFileExtensions];
+}
+
+/*! The base name a sidecar media file shares with the preset: the file's, or the display
+	name for a preset that has no file. */
+- (nullable NSString*)mediaBaseName
+{
+	return self.fileURL.lastPathComponent.stringByDeletingPathExtension ?: self.name;
+}
+
+/*! The first existing file among the explicit path and the sidecar names. */
+- (nullable NSURL*)mediaURLForPath:(nullable NSString*)path extensions:(NSArray<NSString*>*)extensions
+{
+	NSURL *directory = self.mediaDirectoryURL;
+	if (directory == nil) {
+		return nil;
+	}
+	NSMutableArray<NSString*> *candidates = [NSMutableArray array];
+	if (path.length > 0) {
+		[candidates addObject:path];
+	}
+	NSString *baseName = [self mediaBaseName];
+	if (baseName.length > 0) {
+		for (NSString *extension in extensions) {
+			[candidates addObject:[baseName stringByAppendingPathExtension:extension]];
+		}
+	}
+	for (NSString *candidate in candidates) {
+		NSURL *url = [self.class existingFileURLForPath:candidate insideDirectory:directory];
+		if (url != nil) {
+			return url;
+		}
+	}
+	return nil;
+}
+
+/*! A preset file is untrusted input, so a path that resolves outside the directory is
+	rejected. */
++ (nullable NSURL*)existingFileURLForPath:(NSString*)path insideDirectory:(NSURL*)directory
+{
+	NSURL *root = directory.URLByResolvingSymlinksInPath;
+	NSURL *url = [root URLByAppendingPathComponent:path].URLByStandardizingPath.URLByResolvingSymlinksInPath;
+	NSString *rootPath = [root.path stringByAppendingString:@"/"];
+	if (![url.path hasPrefix:rootPath]) {
+		return nil;
+	}
+	BOOL isDirectory = NO;
+	if (![NSFileManager.defaultManager fileExistsAtPath:url.path isDirectory:&isDirectory] || isDirectory) {
+		return nil;
+	}
+	return url;
 }
 
 

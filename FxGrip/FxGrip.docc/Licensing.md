@@ -44,9 +44,10 @@ kProPlugPlugInX_FxFactoryProperty: @YES
 A name no loaded framework registered logs once and installs no extension; the plugin loads
 without licensing. `+[FxGripLicensing registeredProviderNames]` lists what is available.
 
-A product ships with one provider per distribution channel. FxFactory requires the app sandbox
-off and library validation disabled; the App Store requires the sandbox on. A plugin sold on both
-builds twice with a different `licensing` property.
+A product ships with one provider per distribution channel. FxFactory requires library
+validation disabled, and the app sandbox either off or on with the read-only shared-preference
+exception for `com.fxfactory.FxFactory`. The App Store requires the sandbox on and library
+validation enabled. A plugin sold on both builds twice with a different `licensing` property.
 
 ## The Mac App Store provider
 
@@ -188,8 +189,9 @@ implement no optional method, because a subclass inherits the capability with th
 logic goes behind non-protocol helper names.
 
 `hostConfigurationProblemsForBundle:` lists the Info.plist and entitlement problems that would
-keep the store from working. The extension logs them at load when ``FxGripRegression`` is
-installed.
+keep the store from working. A provider reads the entitlements from the bundle's code signature
+through ``FxGripCodeSignature``. The extension logs the problems at load when ``FxGripRegression``
+is installed.
 
 ## The FxFactory provider
 
@@ -202,9 +204,30 @@ together. Update responses and product information are translated into the
 the `ProviderResponse` key. Version-gated status and the upgrade check use FxFactory 9.0.6's
 `FxFactoryGetLicensingStatusForVersion` and `FxFactoryLicenseIsUpgradable`; on an older FxFactory
 the provider reports the product's status and no upgrade. The host configuration check requires
-library validation disabled, an `NSUpdateSecurityPolicy` that allows the FxFactory package and its
-two processes, and either the app sandbox off or the read-only shared-preference exception naming
-`com.fxfactory.FxFactory`.
+three things:
+
+- the code signature disables library validation
+- the code signature leaves the app sandbox off, or turns it on with the read-only
+  shared-preference exception naming `com.fxfactory.FxFactory`
+- the Info.plist carries an `NSUpdateSecurityPolicy` that allows the FxFactory package and its
+  two processes
+
+## Licensing outside an effect
+
+A provider is a plain object and needs no effect or host API. A Final Cut Pro workflow extension
+or a wrapper application creates one and calls it with a product identifier:
+
+```objc
+FxGripFxFactoryProvider *provider = [[FxGripFxFactoryProvider alloc] init];
+FxGripLicenseStatus status = [provider licenseStatusForProduct:productUUID];
+[provider startObservingProduct:productUUID handler:^(FxGripLicenseStatus status) {
+    // May run on any thread.
+}];
+```
+
+The host configuration check takes any bundle. A workflow extension is always sandboxed, so one
+that licenses through FxFactory carries the shared-preference exception. The FxGripWorkflow
+documentation lists the extension's entitlements and Info.plist keys.
 
 ## Topics
 

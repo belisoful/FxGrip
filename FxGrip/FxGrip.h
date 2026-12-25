@@ -100,6 +100,7 @@ FOUNDATION_EXPORT const unsigned char FxGripVersionString[];
 #import <FxGrip/FxGripMTLDeviceCache.h>
 #import <FxGrip/FxGripEventModifiers.h>
 
+#import <FxGrip/FxGripCodeSignature.h>
 #import <FxGrip/FxGripColorGamut.h>
 #import <FxGrip/FxGripParameterUtility.h>
 #import <FxGrip/FxGripPluginInfo.h>
@@ -130,6 +131,7 @@ FOUNDATION_EXPORT const unsigned char FxGripVersionString[];
 #import <FxGrip/FxGripPointParameter.h>
 #import <FxGrip/FxGripPointOptions.h>
 #import <FxGrip/FxGripPresetsParameter.h>
+#import <FxGrip/FxGripPresetBrowserView.h>
 #import <FxGrip/FxGripPushButtonParameter.h>
 #import <FxGrip/FxGripRGBParameter.h>
 #import <FxGrip/FxGripStringParameter.h>

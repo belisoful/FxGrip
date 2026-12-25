@@ -64,6 +64,10 @@ FOUNDATION_EXPORT NSString *const FxGripWorkflowContentViewMinimumHeightKey;
 				content view minimums, the sandbox, and the Apple Events entitlements the library
 				inspection needs. Each problem is a sentence. An empty array means the bundle is
 				configured as a workflow extension.
+
+	The entitlements of the main bundle are those of the running process. The entitlements of
+	any other bundle come from its code signature, so a wrapper application can check the
+	extension it embeds. A bundle with no code signature skips the entitlement checks.
 */
 + (NSArray<NSString *> *)configurationProblemsForBundle:(NSBundle *)bundle;
 

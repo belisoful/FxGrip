@@ -9,6 +9,7 @@
 	            A parameter change routes a preset name to the presets API, an action entry to its
 	            reveal or save handler, and Default to a recorded default. A path watcher on the
 	            managed user preset folder rebuilds the menu and restores the recorded selection.
+	            The Browse entry presents the preset browser in the plug-in's host window.
 */
 
 #import <AppKit/AppKit.h>
@@ -22,13 +23,19 @@
 #import "FxGripMeta.h"
 #import "FxGripMetaManager.h"
 #import "FxGripOOBParameterAccess.h"
+#import "FxGripPresetBrowserView.h"
+#import "FxGripWindow.h"
 #import <BEFoundation/NSNotification+MutableUserInfo.h>
 #import <BEFoundation/BEPathWatcher.h>
 #import "FxGrip_ARC.h"
 
+static const CGSize kFxGripPresetBrowserMinimumSize = {420, 320};
+static const CGSize kFxGripPresetBrowserMaximumSize = {1280, 960};
+
 @interface FxGripPresetsParameter ()
 {
 	BEPathWatcher *_userPresetWatcher;
+	FxGripPresetBrowserView *_browser;
 }
 
 - (void)notifyPresetsParameterChanged:(nonnull NSNotification *)notification;
@@ -74,6 +81,25 @@
 	return [tag isKindOfClass:NSString.class] ? tag : nil;
 }
 
+/*! The window extension is an optional member of the effect; a minimal host has none. */
++ (nullable FxGripWindow*)windowExtensionOf:(id<FxGripEffectHost>)effect
+{
+	if (![effect respondsToSelector:@selector(windowExtension)]) {
+		return nil;
+	}
+	return [(FxGripTileableEffect *)effect windowExtension];
+}
+
++ (BOOL)showsBrowserForParameter:(nonnull NSDictionary*)parameter
+						  effect:(nonnull id<FxGripEffectHost>)effect
+{
+	id browser = parameter[kFxParameterProperty_PresetBrowser];
+	if (![browser respondsToSelector:@selector(boolValue)] || ![browser boolValue]) {
+		return NO;
+	}
+	return [self windowExtensionOf:effect] != nil;
+}
+
 /*! @abstract The non-empty names of the given presets, in order. */
 + (NSArray<NSString*>*)presetNames:(NSArray<FxGripPreset*>*)presets
 {
@@ -89,8 +115,9 @@
 /*!
 	@method		menuEntriesForParameter:effect:
 	@abstract	Builds the ordered menu entry list for a configuration.
-	@return		Default, the user and plugin preset names, and the reveal and save entries.
-	@discussion	Introduced in FxGrip 0.1.0. An empty preset section and its separator are omitted. */
+	@return		Default, the user and plugin preset names, and the browse, reveal, and save entries.
+	@discussion	Introduced in FxGrip 0.1.0. An empty preset section and its separator are omitted.
+				The browse entry is listed when showsBrowserForParameter:effect: answers YES. */
 + (nonnull NSArray<NSString*>*)menuEntriesForParameter:(nonnull NSDictionary*)parameter
 											    effect:(nonnull id<FxGripEffectHost>)effect
 {
@@ -111,6 +138,9 @@
 		}
 	}
 	[entries addObject:kFxPresetsMenuEntry_Separator];
+	if ([self showsBrowserForParameter:parameter effect:effect]) {
+		[entries addObject:NSLocalizedString(kFxPresetsMenuEntry_Browse, kFxPresetsMenuEntry_Browse)];
+	}
 	[entries addObject:NSLocalizedString(kFxPresetsMenuEntry_Reveal, kFxPresetsMenuEntry_Reveal)];
 	[entries addObject:NSLocalizedString(kFxPresetsMenuEntry_Save, kFxPresetsMenuEntry_Save)];
 	return entries;
@@ -152,6 +182,7 @@
 		_userPresetWatcher.isActive = NO;
 		NARC_RELEASE(_userPresetWatcher);
 	}
+	[self forgetBrowser];
 	[super removeObservers];
 }
 
@@ -196,6 +227,7 @@
 {
 	dispatch_async(dispatch_get_main_queue(), ^{
 		[self refreshMenuEntriesAtTime:kCMTimeZero];
+		[self reloadBrowser];
 	});
 }
 
@@ -281,21 +313,151 @@
 {
 	int index = 0;
 	id<FxGripEffectHost> effect = self.effect;
-	if ([self hostHasMeta:effect]) {
-		NSObject<NSSecureCoding, NSCopying> *recorded = nil;
-		[FxGripHostMeta(effect) getMeta:&recorded forKey:kFxMetaProperty_SelectedPreset fromParameter:self.parameterID];
-		if ([recorded isKindOfClass:NSString.class]) {
-			NSArray *entries = [self hostParameterDataMenusOf:effect];
-			if (![entries isKindOfClass:NSArray.class]) {
-				entries = [self.class menuEntriesForParameter:_data effect:effect];
-			}
-			NSUInteger recordedIndex = [entries indexOfObject:recorded];
-			if (recordedIndex != NSNotFound) {
-				index = (int)recordedIndex;
-			}
+	NSString *recorded = [self recordedPresetName];
+	if (recorded != nil) {
+		NSArray *entries = [self hostParameterDataMenusOf:effect];
+		if (![entries isKindOfClass:NSArray.class]) {
+			entries = [self.class menuEntriesForParameter:_data effect:effect];
+		}
+		NSUInteger recordedIndex = [entries indexOfObject:recorded];
+		if (recordedIndex != NSNotFound) {
+			index = (int)recordedIndex;
 		}
 	}
 	[effect.apiManager.paramSetAPIv5 setIntValue:index toParameter:self.parameterID atTime:time];
+}
+
+/*! @abstract The preset name recorded in the instance record, or nil when none is recorded. */
+- (nullable NSString*)recordedPresetName
+{
+	id<FxGripEffectHost> effect = self.effect;
+	if (![self hostHasMeta:effect]) {
+		return nil;
+	}
+	NSObject<NSSecureCoding, NSCopying> *recorded = nil;
+	[FxGripHostMeta(effect) getMeta:&recorded forKey:kFxMetaProperty_SelectedPreset fromParameter:self.parameterID];
+	return [recorded isKindOfClass:NSString.class] ? (NSString *)recorded : nil;
+}
+
+
+#pragma mark Preset Browser
+
+/*!
+	@method		browsePresetsAtTime:
+	@abstract	Presents the preset browser in the plug-in's host window and restores the selection.
+	@discussion	Introduced in FxGrip 0.1.0. The browser becomes the window extension's content
+				view. A browser that is already presented is brought up to date. A call off the
+				main thread presents on the main queue. */
+- (void)browsePresetsAtTime:(CMTime)time
+{
+	// The host may deliver the change off the main thread, and views are built on it.
+	if (NSThread.isMainThread) {
+		[self presentBrowser];
+	} else {
+		dispatch_async(dispatch_get_main_queue(), ^{
+			[self presentBrowser];
+		});
+	}
+	[self restoreSelectionAtTime:time];
+}
+
+- (void)presentBrowser
+{
+	FxGripWindow *window = [self.class windowExtensionOf:self.effect];
+	if (window == nil) {
+		return;
+	}
+	if (_browser == nil) {
+		_browser = [self newBrowser];
+	}
+	[self reloadBrowser];
+	window.contentView = _browser;
+	FxParameterId parameterID = self.parameterID;
+	[window presentWindowWithMinimumSize:kFxGripPresetBrowserMinimumSize
+							 maximumSize:kFxGripPresetBrowserMaximumSize
+							  completion:^(NSView *parentView, NSError *error) {
+		if (parentView == nil) {
+			NSLog(@"%s Error: could not present the preset browser for parameter %d: %@", __func__, parameterID, error);
+		}
+	}];
+}
+
+- (FxGripPresetBrowserView*)newBrowser
+{
+	NSRect frame = NSMakeRect(0, 0, kFxGripPresetBrowserMinimumSize.width, kFxGripPresetBrowserMinimumSize.height);
+	FxGripPresetBrowserView *browser = [[FxGripPresetBrowserView alloc] initWithFrame:frame];
+	__weak typeof(self) weakSelf = self;
+	__weak FxGripPresetBrowserView *weakBrowser = browser;
+	browser.presetHandler = ^(FxGripPreset *preset) {
+		[weakSelf applyBrowserPreset:preset];
+	};
+	// The view also leaves its window when other content replaces it, so the check waits
+	// until the replacement is in place.
+	browser.closeHandler = ^{
+		dispatch_async(dispatch_get_main_queue(), ^{
+			[weakSelf browserDidLeaveWindow:weakBrowser];
+		});
+	};
+	return browser;
+}
+
+/*! Lists the tag's presets in the browser and highlights the recorded selection. */
+- (void)reloadBrowser
+{
+	if (_browser == nil) {
+		return;
+	}
+	NSString *tag = [self.class presetTagForParameter:_data];
+	id<FxGripPresetsAPI_v1> presetsAPI = self.effect.apiManager.presetsAPIv1;
+	NSArray<FxGripPreset*> *userPresets = tag != nil ? [presetsAPI userPresetsForTag:tag] : nil;
+	NSArray<FxGripPreset*> *pluginPresets = tag != nil ? [presetsAPI pluginPresetsForTag:tag] : nil;
+	[_browser setUserPresets:userPresets ?: @[] pluginPresets:pluginPresets ?: @[]];
+	_browser.selectedPresetName = [self recordedPresetName];
+}
+
+/*! The host does not report that the user closed the window; the browser leaving it does. */
+- (void)browserDidLeaveWindow:(nullable FxGripPresetBrowserView*)browser
+{
+	if (browser == nil || browser != _browser || browser.window != nil) {
+		return;
+	}
+	FxGripWindow *window = [self.class windowExtensionOf:self.effect];
+	if (window.contentView == browser) {
+		window.contentView = nil;
+		[window noteWindowClosed];
+	}
+	[self forgetBrowser];
+}
+
+- (void)forgetBrowser
+{
+	_browser.presetHandler = nil;
+	_browser.closeHandler = nil;
+	_browser = nil;
+}
+
+/*!
+	@method		applyBrowserPreset:
+	@abstract	Applies a preset the user selected in the browser.
+	@discussion	Introduced in FxGrip 0.1.0. The selection arrives outside a host callback, so the
+				preset applies inside an out-of-band access context at the host's current time.
+				A successful apply records the name and moves the menu to it. */
+- (void)applyBrowserPreset:(FxGripPreset*)preset
+{
+	id<FxGripEffectHost> effect = self.effect;
+	FxGripOOBParameterAccess *accessor = [FxGripOOBParameterAccess access:effect];
+	CMTime time = accessor.currentTime;
+	if (!CMTIME_IS_NUMERIC(time)) {
+		time = kCMTimeZero;
+	}
+	NSError *error = [effect.apiManager.presetsAPIv1 setPreset:preset options:kFxParameterPreset_Default atTime:time];
+	if (error != nil) {
+		NSLog(@"%s Error: could not apply the preset %@: %@", __func__, preset.name, error);
+	} else {
+		[self recordSelectedPresetName:preset.name];
+		[self restoreSelectionAtTime:time];
+	}
+	accessor.active = NO;
 }
 
 /*!
@@ -336,6 +498,7 @@
 			// refreshMenuEntriesAtTime: also restores the selection.
 			[self attachUserPresetWatcher];
 			[self refreshMenuEntriesAtTime:time];
+			[self reloadBrowser];
 			return;
 		}
 	} else {
@@ -352,6 +515,7 @@
 				entry name.
 				<ul>
 				<li>Separator entry → no action.</li>
+				<li>Browse entry → presents the preset browser.</li>
 				<li>Reveal entry → opens the user preset folder.</li>
 				<li>Save entry → captures the current state.</li>
 				<li>Default entry → records the default selection.</li>
@@ -377,6 +541,10 @@
 
 	NSString *entry = [self menuEntryNameAtIndex:index];
 	if (entry == nil || [entry isEqualToString:kFxPresetsMenuEntry_Separator]) {
+		return;
+	}
+	if ([entry isEqualToString:NSLocalizedString(kFxPresetsMenuEntry_Browse, kFxPresetsMenuEntry_Browse)]) {
+		[self browsePresetsAtTime:time];
 		return;
 	}
 	if ([entry isEqualToString:NSLocalizedString(kFxPresetsMenuEntry_Reveal, kFxPresetsMenuEntry_Reveal)]) {

@@ -1024,6 +1024,40 @@ static BOOL FxGripPresetsTestTimesEqual(CMTime lhs, CMTime rhs)
 	XCTAssertEqualObjects(presets.firstObject.parameterMeta, (@{@"10": @{@"note": @"n"}}));
 }
 
+/*! @abstract A presets table definition carries its category and media paths, and its media folder is the bundled per-tag folder. */
+- (void)testADefinitionCarriesItsCategoryAndMedia
+{
+	NSDictionary *definition = @{kFxParameterProperty_TargetPresetValues: @{@"10": @1.5},
+								 kFxPresetProperty_Category: @"Warm",
+								 kFxPresetProperty_Thumbnail: @"thumbs/look.png",
+								 kFxPresetProperty_Preview: @7};
+	[self installPresetsTableEntry:definition forTag:@"look"];
+	FxGripPresetsTestAPI *api = self.api;
+
+	FxGripPreset *preset = [api pluginPresetsForTag:@"look"].firstObject;
+
+	XCTAssertEqualObjects(preset.category, @"Warm");
+	XCTAssertEqualObjects(preset.thumbnailPath, @"thumbs/look.png");
+	XCTAssertNil(preset.previewPath, @"a path that is not a string is dropped");
+	XCTAssertNil(preset.fileURL);
+	XCTAssertEqualObjects(preset.mediaDirectoryURL, [api pluginPresetURL:@"look"]);
+}
+
+/*! @abstract A preset listed from a file records the file, so its media resolves beside it. */
+- (void)testAListedFilePresetRecordsItsFile
+{
+	FxGripPresetsTestAPI *api = self.api;
+	[self writePreset:[self presetNamed:@"Ambient"] named:@"Ambient.fxpreset" inFolder:api.userFolderURL tag:@"look"];
+	NSURL *folder = [api userPresetURL:@"look"];
+	NSURL *thumbnail = [folder URLByAppendingPathComponent:@"Ambient.png"];
+	XCTAssertTrue([NSData.data writeToURL:thumbnail atomically:YES]);
+
+	FxGripPreset *preset = [api userPresetsForTag:@"look"].firstObject;
+
+	XCTAssertEqualObjects(preset.fileURL.lastPathComponent, @"Ambient.fxpreset");
+	XCTAssertEqualObjects(preset.thumbnailURL.lastPathComponent, @"Ambient.png");
+}
+
 /*! @abstract A flags-only presets table entry still counts as one definition. */
 - (void)testAFlagsOnlyEntryStillCountsAsADefinition
 {

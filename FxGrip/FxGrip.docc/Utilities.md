@@ -58,8 +58,9 @@ every draggable FxGrip control reads. See <doc:EventModifiers>.
 
 ## Other Level 1 classes
 
-``FxGripURLWhitelist`` gates the URLs a web or video control may load; see
-<doc:WebContent>. The value types ``FxGripDictionary``, ``FxGripCurveData``, and
+``FxGripCodeSignature`` reads the entitlements in a bundle's code signature, which the licensing
+providers' host configuration checks test; see <doc:Licensing>. ``FxGripURLWhitelist`` gates the
+URLs a web or video control may load; see <doc:WebContent>. The value types ``FxGripDictionary``, ``FxGripCurveData``, and
 ``FxGripPathData`` carry custom-control state; see <doc:CustomControls>.
 
 ## Topics
@@ -82,6 +83,9 @@ every draggable FxGrip control reads. See <doc:EventModifiers>.
 - ``FxGripWatermark``
 - ``FxGripTimecode``
 - ``FxGripEventModifiers``
+- ``FxGripCodeSignature``
+- ``FxGripEntitlementAppSandbox``
+- ``FxGripEntitlementDisableLibraryValidation``
 
 ### Debug logging
 
