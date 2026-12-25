@@ -57,11 +57,20 @@
 /*! @abstract The bake store, created on first access and attached to the effect's project media cache. */
 - (FxGripFrameData *)frameData
 {
-	if (_frameData == nil) {
-		_frameData = [FxGripFrameData.alloc init];
-		[_frameData attachProjectMediaCacheForEffect:self.effect];
+	@synchronized (self) {
+		if (_frameData != nil) {
+			return _frameData;
+		}
 	}
-	return _frameData;
+	// The media folder is a host call, so the store is prepared outside the lock and the first one is kept.
+	FxGripFrameData *created = NARC_AUTORELEASE([FxGripFrameData.alloc init]);
+	[created attachProjectMediaCacheForEffect:self.effect];
+	@synchronized (self) {
+		if (_frameData == nil) {
+			_frameData = NARC_RETAIN(created);
+		}
+		return _frameData;
+	}
 }
 
 /*!
@@ -96,11 +105,14 @@
 													fromParameter:self.parameterID
 														   atTime:kCMTimeZero];
 	if ([object isKindOfClass:FxGripFrameData.class]) {
-		_frameData = (FxGripFrameData *)object;
-	} else if (_frameData == nil) {
-		_frameData = [FxGripFrameData.alloc init];
+		// The cache is transient (never encoded), so resolve it before a render thread can read the store.
+		[(FxGripFrameData *)object attachProjectMediaCacheForEffect:self.effect];
+		@synchronized (self) {
+			_frameData = NARC_RETAIN((FxGripFrameData *)object);
+		}
+	} else {
+		[self.frameData attachProjectMediaCacheForEffect:self.effect];
 	}
-	[_frameData attachProjectMediaCacheForEffect:self.effect];
 
 	[self installStoreOnPhysicsBackend];
 }

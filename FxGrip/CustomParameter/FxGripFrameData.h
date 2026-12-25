@@ -63,6 +63,10 @@ static const NSInteger kFxGripFrameDataNeverSpill = -1;
 	of stored records may be removed and re-derived from the latest earlier
 	record.
 
+	Threads may read and write one store at the same time: a render reads the
+	records while an analysis pass adds them. An enumeration walks the keys
+	present when it started.
+
 	The class does not interpolate; host keyframing blends nothing.
 */
 @interface FxGripFrameData : FxGripDictionary

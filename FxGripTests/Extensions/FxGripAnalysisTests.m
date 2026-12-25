@@ -120,6 +120,28 @@
 																   userInfo:nil]];
 }
 
+#pragma mark Threads
+
+/*! @abstract Render threads that ask for the store at the same time all get the one the extension keeps. */
+- (void)testSimultaneousFirstReadsShareOneStore
+{
+	const size_t readers = 16;
+	for (NSUInteger round = 0; round < 500; round++) {
+		FxGripAnalysis *extension = [FxGripAnalysis.alloc init];
+		NSMutableSet<NSValue *> *stores = NSMutableSet.set;
+		dispatch_apply(readers, dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^(size_t reader) {
+			FxGripFrameData *store = extension.frameData;
+			@synchronized (stores) {
+				[stores addObject:[NSValue valueWithNonretainedObject:store]];
+			}
+		});
+		XCTAssertEqualObjects(stores, [NSSet setWithObject:[NSValue valueWithNonretainedObject:extension.frameData]]);
+		if (stores.count != 1) {
+			return;
+		}
+	}
+}
+
 #pragma mark Parameter registration
 
 /*! @abstract The extension registers a hidden, stateless custom parameter under the analysis data ID. */

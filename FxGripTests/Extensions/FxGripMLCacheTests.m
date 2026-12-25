@@ -257,4 +257,24 @@
 	XCTAssertNil(effect.mlCacheData);
 }
 
+/*! @abstract Render threads that ask for the store at the same time all get the one the extension keeps. */
+- (void)testSimultaneousFirstReadsShareOneStore
+{
+	const size_t readers = 16;
+	for (NSUInteger round = 0; round < 500; round++) {
+		FxGripMLCache *extension = [FxGripMLCache.alloc init];
+		NSMutableSet<NSValue *> *stores = NSMutableSet.set;
+		dispatch_apply(readers, dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^(size_t reader) {
+			FxGripFrameData *store = extension.frameData;
+			@synchronized (stores) {
+				[stores addObject:[NSValue valueWithNonretainedObject:store]];
+			}
+		});
+		XCTAssertEqualObjects(stores, [NSSet setWithObject:[NSValue valueWithNonretainedObject:extension.frameData]]);
+		if (stores.count != 1) {
+			return;
+		}
+	}
+}
+
 @end

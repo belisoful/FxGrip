@@ -643,4 +643,39 @@ static const NSInteger kFxGripFrameDataNeverSpill = -1;
 	XCTAssertEqualObjects([decoded recordAtIndex:7], record);
 }
 
+#pragma mark Threads
+
+/*! @abstract Render threads read, copy, and archive the store while an analysis pass writes to it. */
+- (void)testRecordsReadWhileAnAnalysisPassWrites
+{
+	const NSInteger frames = 4000;
+	FxGripFrameData *store = self.store;
+	dispatch_group_t writer = dispatch_group_create();
+	dispatch_group_async(writer, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+		for (NSInteger frame = 0; frame < frames; frame++) {
+			[store setRecord:@(frame) atIndex:frame];
+			if (frame % 3 == 2) {
+				[store removeRecordAtIndex:frame - 1];
+			}
+		}
+	});
+
+	dispatch_apply(400, dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^(size_t reader) {
+		NSInteger index = [store latestIndexAtOrBefore:frames];
+		id record = [store latestRecordAtOrBefore:frames];
+		XCTAssertTrue(index == NSNotFound || (index >= 0 && index < frames));
+		XCTAssertTrue(record == nil || [record isKindOfClass:NSNumber.class]);
+		XCTAssertNotNil(store.frameIndexes);
+		XCTAssertNotNil(store.instanceUUID);
+		if (reader % 40 == 0) {
+			XCTAssertNotNil([store copy]);
+			XCTAssertNotNil([NSKeyedArchiver archivedDataWithRootObject:store requiringSecureCoding:YES error:NULL]);
+		}
+	});
+	dispatch_group_wait(writer, DISPATCH_TIME_FOREVER);
+
+	XCTAssertEqualObjects([store recordAtIndex:frames - 1], @(frames - 1));
+	XCTAssertEqual(store.frameIndexes.count, (NSUInteger)(frames - frames / 3));
+}
+
 @end

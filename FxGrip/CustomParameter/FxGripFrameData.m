@@ -53,18 +53,82 @@
 }
 
 
+#pragma mark Storage
+
+// The host renders on several threads while an analysis pass writes, so each access to the storage
+// holds the store's lock and an enumeration walks a snapshot of the keys.
+
+- (NSUInteger)count
+{
+	@synchronized (self) {
+		return [super count];
+	}
+}
+
+- (nullable NSObject *)objectForKey:(id)aKey
+{
+	@synchronized (self) {
+		return [super objectForKey:aKey];
+	}
+}
+
+- (NSArray *)allKeys
+{
+	@synchronized (self) {
+		return [super keyEnumerator].allObjects;
+	}
+}
+
+- (NSEnumerator *)keyEnumerator
+{
+	return self.allKeys.objectEnumerator;
+}
+
+- (void)setObject:(id)anObject forKey:(id<NSCopying>)aKey
+{
+	@synchronized (self) {
+		[super setObject:anObject forKey:aKey];
+	}
+}
+
+- (void)removeObjectForKey:(id)aKey
+{
+	@synchronized (self) {
+		[super removeObjectForKey:aKey];
+	}
+}
+
+- (void)encodeWithCoder:(NSCoder *)aCoder
+{
+	@synchronized (self) {
+		[super encodeWithCoder:aCoder];
+	}
+}
+
+- (instancetype)copyWithZone:(NSZone *)zone
+{
+	@synchronized (self) {
+		return [super copyWithZone:zone];
+	}
+}
+
+
 #pragma mark Configuration
 
 - (nullable NSURL *)cacheURL
 {
-	return _cacheURL;
+	@synchronized (self) {
+		return NARC_RETAIN_AUTORELEASE(_cacheURL);
+	}
 }
 
 - (void)setCacheURL:(nullable NSURL *)cacheURL
 {
 	NSURL *copied = [cacheURL copy];
-	NARC_RELEASE(_cacheURL);
-	_cacheURL = copied;
+	@synchronized (self) {
+		NARC_RELEASE(_cacheURL);
+		_cacheURL = copied;
+	}
 }
 
 /*!
@@ -101,22 +165,25 @@
 /*! @abstract The stable identity naming the cache subfolder, created and persisted on first use. */
 - (nonnull NSString *)instanceUUID
 {
-	id uuid = [self objectForKey:kFxGripFrameDataKey_InstanceUUID];
-	if ([uuid isKindOfClass:NSString.class]) {
-		return uuid;
+	@synchronized (self) {
+		id uuid = [self objectForKey:kFxGripFrameDataKey_InstanceUUID];
+		if ([uuid isKindOfClass:NSString.class]) {
+			return uuid;
+		}
+		NSString *created = NSUUID.UUID.UUIDString;
+		[self setObject:created forKey:kFxGripFrameDataKey_InstanceUUID];
+		return created;
 	}
-	NSString *created = NSUUID.UUID.UUIDString;
-	[self setObject:created forKey:kFxGripFrameDataKey_InstanceUUID];
-	return created;
 }
 
 /*! @abstract The cache subfolder for this store's spilled records, or nil without a cache URL. */
 - (nullable NSURL *)spillFolderURL
 {
-	if (_cacheURL == nil) {
+	NSURL *cacheURL = self.cacheURL;
+	if (cacheURL == nil) {
 		return nil;
 	}
-	return [_cacheURL URLByAppendingPathComponent:self.instanceUUID isDirectory:YES];
+	return [cacheURL URLByAppendingPathComponent:self.instanceUUID isDirectory:YES];
 }
 
 /*! @abstract The cache file URL for a spill file name, or nil when the name is not a single path component. */
