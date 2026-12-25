@@ -56,6 +56,8 @@ Storage is size-gated. A record whose secure-coded archive exceeds `spillThresho
 
 The pass runs from a parameter action. `startForwardAnalysisAtLocation:error:` requests a forward analysis of the source clip, and `startBackwardAnalysisAtLocation:error:` the backward direction. `analysisState` reports the host's analysis state, or `kFxAnalysisState_NotAnalyzing` when the API is unavailable.
 
+`startForwardAnalysisOfParameter:atLocation:error:` and `startBackwardAnalysisOfParameter:atLocation:error:` analyze the clip in an image parameter instead of the source clip. The host refuses an ID that is not an image parameter. The frames arrive at the same hook and the records go to the same store, so an effect that analyzes both clips copies the records it wants to keep before it starts the second pass.
+
 ``FxGripAnalyzerParameter`` is the control that starts the pass from the inspector, documented on the <doc:Analyzer> control page. ``FxGripTrackingOpacityParameter`` reports progress and lets a layer opt out of the analyzed frame, documented on the <doc:TrackingOpacity> page.
 
 ## Trackers ride the same pass

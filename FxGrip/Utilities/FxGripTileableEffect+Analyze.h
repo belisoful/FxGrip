@@ -78,6 +78,27 @@
 /*! Requests a backward analysis of the source clip. */
 - (BOOL)startBackwardAnalysisAtLocation:(FxAnalysisLocation)location error:(NSError *_Nullable *_Nullable)error;
 
+/*!
+	@method     startForwardAnalysisOfParameter:atLocation:error:
+	@abstract   Requests a forward analysis of the clip in an image parameter. Call from a parameter action.
+	@param      parameterID The ID of the image parameter to analyze.
+	@param      location    Whether the host supplies GPU or CPU frames.
+	@param      error       Receives the host's error when it refuses the request.
+	@return     YES when the host starts the pass; NO when it refuses or the analysis API is unavailable.
+	@discussion Introduced in FxGrip 0.1.0. The host refuses an ID that is not an image parameter.
+	            The frames arrive at the same callbacks as an analysis of the source clip, and the
+	            records go to the same store, so a pass over an image parameter replaces the records
+	            of an earlier pass at the same frame indexes.
+*/
+- (BOOL)startForwardAnalysisOfParameter:(FxParameterId)parameterID
+							 atLocation:(FxAnalysisLocation)location
+								  error:(NSError *_Nullable *_Nullable)error;
+
+/*! Requests a backward analysis of the clip in an image parameter, as startForwardAnalysisOfParameter:atLocation:error: does forward. */
+- (BOOL)startBackwardAnalysisOfParameter:(FxParameterId)parameterID
+							  atLocation:(FxAnalysisLocation)location
+								   error:(NSError *_Nullable *_Nullable)error;
+
 #pragma mark Utilities
 
 /*!

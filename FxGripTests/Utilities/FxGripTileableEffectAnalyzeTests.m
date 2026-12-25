@@ -97,6 +97,67 @@ static CMTime FxGripAnalyzeTestTime(int64_t value, int32_t timescale)
 @end
 #pragma clang diagnostic pop
 
+/*! Records the analysis requests an effect makes, and refuses them with an error when succeeds is NO. */
+@interface FxGripAnalyzeTestAnalysisAPI : NSObject
+@property (nonatomic, assign) BOOL succeeds;
+@property (nonatomic, strong) NSMutableArray<NSDictionary *> *starts;
+@end
+
+@implementation FxGripAnalyzeTestAnalysisAPI
+
+- (instancetype)init
+{
+	self = [super init];
+	if (self) {
+		_succeeds = YES;
+		_starts = NSMutableArray.new;
+	}
+	return self;
+}
+
+- (BOOL)record:(NSString *)direction location:(FxAnalysisLocation)location parameter:(UInt32)parameterID error:(NSError **)error
+{
+	[self.starts addObject:@{@"direction": direction, @"location": @(location), @"parameter": @(parameterID)}];
+	if (!self.succeeds && error != NULL) {
+		*error = [NSError errorWithDomain:@"FxGripAnalyzeTest" code:9 userInfo:nil];
+	}
+	return self.succeeds;
+}
+
+- (BOOL)startForwardAnalysis:(FxAnalysisLocation)location ofParameter:(UInt32)parameterID error:(NSError **)error
+{
+	return [self record:@"forward" location:location parameter:parameterID error:error];
+}
+
+- (BOOL)startBackwardAnalysis:(FxAnalysisLocation)location ofParameter:(UInt32)parameterID error:(NSError **)error
+{
+	return [self record:@"backward" location:location parameter:parameterID error:error];
+}
+
+@end
+
+/*! Carries the analysis API the drivers reach for. */
+@interface FxGripAnalyzeTestAPIManager : FxGripParamClassTestAPIManager
+@property (nonatomic, strong, nullable) FxGripAnalyzeTestAnalysisAPI *analysisAPIv2;
+@end
+
+@implementation FxGripAnalyzeTestAPIManager
+@end
+
+/*! An effect with a staged API manager. */
+@interface FxGripAnalyzeTestDriverEffect : FxGripAnalyzeTestPlainEffect
+@property (nonatomic, strong) FxGripAnalyzeTestAPIManager *stubAPIManager;
+@end
+
+@implementation FxGripAnalyzeTestDriverEffect
+
+- (id<FxGripAPIAccessing>)apiManager
+{
+	return (id<FxGripAPIAccessing>)_stubAPIManager;
+}
+
+@end
+
 #pragma mark - Tests
 
 @interface FxGripTileableEffectAnalyzeTests : XCTestCase
@@ -271,6 +332,46 @@ static CMTime FxGripAnalyzeTestTime(int64_t value, int32_t timescale)
 	XCTAssertEqual(effect.analysisState, (FxAnalysisState)kFxAnalysisState_NotAnalyzing);
 	XCTAssertFalse([effect startForwardAnalysisAtLocation:kFxAnalysisLocation_CPU error:&error]);
 	XCTAssertFalse([effect startBackwardAnalysisAtLocation:kFxAnalysisLocation_CPU error:&error]);
+	XCTAssertFalse([effect startForwardAnalysisOfParameter:5 atLocation:kFxAnalysisLocation_CPU error:&error]);
+	XCTAssertFalse([effect startBackwardAnalysisOfParameter:5 atLocation:kFxAnalysisLocation_CPU error:&error]);
+}
+
+- (FxGripAnalyzeTestDriverEffect *)makeDriverEffect
+{
+	FxGripAnalyzeTestDriverEffect *effect = [FxGripAnalyzeTestDriverEffect.alloc initWithAPIManager:(id _Nonnull)nil];
+	effect.stubAPIManager = [FxGripAnalyzeTestAPIManager.alloc init];
+	effect.stubAPIManager.analysisAPIv2 = [FxGripAnalyzeTestAnalysisAPI.alloc init];
+	self.effect = effect;
+	return effect;
+}
+
+/*! @abstract The drivers pass an image parameter's ID and the location to the host. */
+- (void)testTheAnalysisDriversNameTheImageParameter
+{
+	FxGripAnalyzeTestDriverEffect *effect = [self makeDriverEffect];
+
+	XCTAssertTrue([effect startForwardAnalysisOfParameter:5 atLocation:kFxAnalysisLocation_GPU error:nil]);
+	XCTAssertTrue([effect startBackwardAnalysisOfParameter:6 atLocation:kFxAnalysisLocation_CPU error:nil]);
+
+	XCTAssertEqualObjects(effect.stubAPIManager.analysisAPIv2.starts, (@[
+		@{@"direction": @"forward", @"location": @(kFxAnalysisLocation_GPU), @"parameter": @5},
+		@{@"direction": @"backward", @"location": @(kFxAnalysisLocation_CPU), @"parameter": @6},
+	]));
+}
+
+/*! @abstract The host's refusal of an image parameter reaches the caller with its error. */
+- (void)testAnImageParameterTheHostRefusesReportsItsError
+{
+	FxGripAnalyzeTestDriverEffect *effect = [self makeDriverEffect];
+	effect.stubAPIManager.analysisAPIv2.succeeds = NO;
+	NSError *forward = nil;
+	NSError *backward = nil;
+
+	XCTAssertFalse([effect startForwardAnalysisOfParameter:5 atLocation:kFxAnalysisLocation_CPU error:&forward]);
+	XCTAssertFalse([effect startBackwardAnalysisOfParameter:5 atLocation:kFxAnalysisLocation_CPU error:&backward]);
+
+	XCTAssertEqual(forward.code, (NSInteger)9);
+	XCTAssertEqual(backward.code, (NSInteger)9);
 }
 
 #pragma mark Tile averages

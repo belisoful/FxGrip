@@ -176,6 +176,22 @@
 	return api != nil ? [api startBackwardAnalysis:location error:error] : NO;
 }
 
+- (BOOL)startForwardAnalysisOfParameter:(FxParameterId)parameterID
+							 atLocation:(FxAnalysisLocation)location
+								  error:(NSError * _Nullable * _Nullable)error
+{
+	id<FxAnalysisAPI_v2> api = self.apiManager.analysisAPIv2;
+	return api != nil ? [api startForwardAnalysis:location ofParameter:parameterID error:error] : NO;
+}
+
+- (BOOL)startBackwardAnalysisOfParameter:(FxParameterId)parameterID
+							  atLocation:(FxAnalysisLocation)location
+								   error:(NSError * _Nullable * _Nullable)error
+{
+	id<FxAnalysisAPI_v2> api = self.apiManager.analysisAPIv2;
+	return api != nil ? [api startBackwardAnalysis:location ofParameter:parameterID error:error] : NO;
+}
+
 #pragma mark Utilities
 
 /*!
