@@ -190,7 +190,8 @@
 	if (surface == NULL) {
 		return NO;
 	}
-	CIImage *image = [CIImage imageWithIOSurface:surface];
+	// The average is of the stored values, so Core Image converts neither the surface nor the result.
+	CIImage *image = [CIImage imageWithIOSurface:surface options:@{ kCIImageColorSpace: NSNull.null }];
 	if (image == nil) {
 		return NO;
 	}
@@ -203,7 +204,9 @@
 	}
 
 	FxGripMTLDeviceCacheItem *device = [[FxGripMTLDeviceCache deviceCache] deviceWithRegistryID:tile.deviceRegistryID];
-	CIContext *context = device.gpuDevice != nil ? [CIContext contextWithMTLDevice:device.gpuDevice] : [CIContext context];
+	NSDictionary *options = @{ kCIContextWorkingColorSpace: NSNull.null };
+	CIContext *context = device.gpuDevice != nil ? [CIContext contextWithMTLDevice:device.gpuDevice options:options]
+												 : [CIContext contextWithOptions:options];
 
 	float pixel[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 	[context render:output

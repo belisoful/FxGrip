@@ -793,6 +793,31 @@ static Class FxGripCustomUITestRandomViewClass(void)
 	XCTAssertNotNil([effect createViewForParameterID:kCustomUITestDivider]);
 }
 
+/*! @abstract A creation wrapper nests the record under the parameter key, and the effect registers the parameter it holds. */
+- (void)testTheEffectRegistersAParameterFromANestedRecord
+{
+	FxGripCustomUITestHostEffect *effect = [self makeConfiguredEffect];
+
+	[effect.notifier postNotificationName:FxGripNotifyAPI_ParameterAddName
+								   object:effect
+								 userInfo:@{ FxGripNotifyAPI_ParameterKey: FxGripParamClassTestConfig(kCustomUITestFloat, kFxParameterType_Float, @"Amount", nil) }];
+
+	XCTAssertTrue([effect[kCustomUITestFloat] isKindOfClass:FxGripFloatParameter.class]);
+}
+
+/*! @abstract A control the host creates as a custom parameter registers as its declared class, so the view host builds its view. */
+- (void)testAHostCustomRecordRegistersTheDeclaredClass
+{
+	FxGripCustomUITestHostEffect *effect = [self makeConfiguredEffect];
+
+	[effect.notifier postNotificationName:FxGripNotifyAPI_ParameterAddName
+								   object:effect
+								 userInfo:@{ FxGripNotifyAPI_ParameterKey: FxGripParamClassTestConfig(kCustomUITestDivider, kFxParameterType_Custom, @"Rule", nil) }];
+
+	XCTAssertTrue([effect[kCustomUITestDivider] isKindOfClass:FxGripDividerParameter.class]);
+	XCTAssertNotNil([effect createViewForParameterID:kCustomUITestDivider]);
+}
+
 #pragma mark Switch view data push
 
 /*! @abstract The switch view turns on for a dictionary carrying a true boolean value. */

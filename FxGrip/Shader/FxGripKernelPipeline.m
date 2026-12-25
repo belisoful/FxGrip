@@ -503,9 +503,20 @@ static FxImageTile *_Nullable FxGripKernelSourceTileForRecord(NSArray<FxImageTil
 		return NO;
 	}
 
+	// The host delivers a scheduled input with no surface when the input is empty: an
+	// unset image well, or a time outside the clip. It binds as transparent black.
+	id<MTLTexture> emptyTexture = nil;
 	NSMutableArray<id<MTLTexture>> *sourceTextures = [NSMutableArray arrayWithCapacity:sourceImages.count];
 	for (FxImageTile *sourceImage in sourceImages) {
-		id<MTLTexture> texture = [sourceImage metalTextureForDevice:device];
+		id<MTLTexture> texture = nil;
+		if (sourceImage.ioSurface == nil) {
+			if (emptyTexture == nil) {
+				emptyTexture = FxGripShaderEmptyTexture(device);
+			}
+			texture = emptyTexture;
+		} else {
+			texture = [sourceImage metalTextureForDevice:device];
+		}
 		if (texture == nil) {
 			return FxGripShaderFail(error, kFxGripError_ShaderRenderFailed, [NSString stringWithFormat:
 				@"Source image %lu has no Metal texture.", (unsigned long)sourceTextures.count], nil);
@@ -516,7 +527,6 @@ static FxImageTile *_Nullable FxGripKernelSourceTileForRecord(NSArray<FxImageTil
 	// Keyed textures bind by name; the other read textures take the source images in declaration order.
 	NSMutableDictionary<NSNumber *, id<MTLTexture>> *boundTextures = [NSMutableDictionary dictionary];
 	NSMutableDictionary<NSNumber *, FxImageTile *> *boundTiles = [NSMutableDictionary dictionary];
-	id<MTLTexture> emptyTexture = nil;
 	NSUInteger positional = 0;
 	for (FxGripKernelTexture *kernelTexture in self.layout.textures) {
 		if (kernelTexture.access == FxGripKernelTextureAccessReadWrite) {
@@ -542,6 +552,8 @@ static FxImageTile *_Nullable FxGripKernelSourceTileForRecord(NSArray<FxImageTil
 				emptyTexture = FxGripShaderEmptyTexture(device);
 			}
 			texture = emptyTexture;
+		}
+		if (texture == emptyTexture) {
 			tile = nil;
 		}
 		boundTextures[@(kernelTexture.index)] = texture;

@@ -1741,8 +1741,8 @@ static void FxGripParameterClickTrampoline(id self, SEL _cmd)
 	switch (ptype) {
 		case FxParameterType_Gradient:
 			if (initialParam.parameterGradientSamples) {
-				notification.mutableUserInfo[kFxParameterProperty_GradientSamples] = initialParam.parameterGradientSamples;
-				notification.mutableUserInfo[kFxParameterProperty_GradientDepth] = @(initialParam.parameterGradientDepth);
+				parameter[kFxParameterProperty_GradientSamples] = initialParam.parameterGradientSamples;
+				parameter[kFxParameterProperty_GradientDepth] = @(initialParam.parameterGradientDepth);
 			}
 			break;
 		default:
@@ -1754,7 +1754,17 @@ static void FxGripParameterClickTrampoline(id self, SEL _cmd)
 	FxGripNotifyAPI_ParameterAddName. */
 - (void)notifyParameterAdd:(NSNotification*)notification
 {
-	[self constructParameter:notification.userInfo];
+	// The creation wrappers nest the record under the parameter key.
+	NSDictionary *record = notification.userInfo.fxParameter ?: notification.userInfo;
+
+	// The host creates every custom control as "custom"; the configuration names the class.
+	id declaredType = __configParameters[@(record.parameterID)][kFxParameterProperty_Type];
+	if (record.parameterType == FxParameterType_Custom && declaredType != nil) {
+		NSMutableDictionary *declared = [NSMutableDictionary dictionaryWithDictionary:record];
+		declared[kFxParameterProperty_Type] = declaredType;
+		record = declared;
+	}
+	[self constructParameter:record];
 }
 
 /*! Rebuilds the parameter objects from stored configuration when an instance is loaded from a

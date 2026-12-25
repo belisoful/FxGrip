@@ -21,6 +21,24 @@
 */
 @implementation FxGripGradientParameter
 
+/*! The sample count of a gradient whose record declares none. */
+static const uint kFxGripGradientDefaultSamples = 256;
+
+/*!
+	@method		initWithDictionary:effect:
+	@abstract	Reads the sample count and depth from the parameter record.
+	@discussion	A record without a sample count reads 256 samples. */
+- (instancetype)initWithDictionary:(NSDictionary *)dictionary effect:(id<FxGripEffectHost>)effect
+{
+	self = [super initWithDictionary:dictionary effect:effect];
+	if (self != nil) {
+		self.samples = dictionary.parameterGradientSamples.unsignedIntValue ?: kFxGripGradientDefaultSamples;
+		self.fxDepth = (FxDepth)dictionary.parameterGradientDepth;
+	}
+	return self;
+}
+
+
 + (nullable NSString*)parameterTypeString
 {
 	return kFxParameterType_Gradient;

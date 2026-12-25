@@ -11,7 +11,7 @@ constant int TAPS_0 = is_function_constant_defined(fc_TAPS_0) ? fc_TAPS_0 : int(
 constant bool fc_INVERT_0 [[function_constant(1)]];
 constant bool INVERT_0 = is_function_constant_defined(fc_INVERT_0) ? fc_INVERT_0 : false;
 
-#line 21 "/private/tmp/claude-501/-Users-user-Code-EveryGrip/ca122a2b-1826-404d-be26-ac87a36d607c/scratchpad/wt/FxGrip/Shader/GripKernel.slang"
+#line 25 "FxGrip/Shader/GripKernel.slang"
 struct GripTileMap_0
 {
     float4 u_0;
@@ -19,7 +19,7 @@ struct GripTileMap_0
 };
 
 
-#line 32
+#line 37
 struct GripTile_0
 {
     float4 destinationBounds_0;
@@ -56,50 +56,57 @@ struct KernelContext_0
 uint2 gripTileSize_0(KernelContext_0 thread* kernelContext_0)
 {
 
-#line 45 "/private/tmp/claude-501/-Users-user-Code-EveryGrip/ca122a2b-1826-404d-be26-ac87a36d607c/scratchpad/wt/FxGrip/Shader/GripKernel.slang"
+#line 50 "FxGrip/Shader/GripKernel.slang"
     return uint2(uint(kernelContext_0->tile_0->destinationBounds_0.z - kernelContext_0->tile_0->destinationBounds_0.x), uint(kernelContext_0->tile_0->destinationBounds_0.w - kernelContext_0->tile_0->destinationBounds_0.y));
 }
 
 
-#line 45
+#line 50
 bool gripInsideTile_0(uint2 _S1, KernelContext_0 thread* kernelContext_1)
 {
 
-#line 45
+#line 50
     uint2 _S2 = gripTileSize_0(kernelContext_1);
 
-#line 45
+#line 50
     bool _S3;
 
-#line 53
+#line 58
     if((_S1.x) < (_S2.x))
     {
 
-#line 53
+#line 58
         _S3 = (_S1.y) < (_S2.y);
 
-#line 53
+#line 58
     }
     else
     {
 
-#line 53
+#line 58
         _S3 = false;
 
-#line 53
+#line 58
     }
 
-#line 53
+#line 58
     return _S3;
 }
 
 
-#line 53
+#line 58
 float2 gripImagePixel_0(uint2 _S4, KernelContext_0 thread* kernelContext_2)
 {
 
-#line 61
-    return float2(kernelContext_2->tile_0->destinationBounds_0.x + float(_S4.x) + 0.5f, kernelContext_2->tile_0->destinationBounds_0.w - float(_S4.y) - 0.5f);
+#line 58
+    float4 d_0 = kernelContext_2->tile_0->destinationBounds_0;
+
+#line 67
+    if(((kernelContext_2->tile_0->reserved_0) & 1U) != 0U)
+    {
+        return float2(d_0.x + float(_S4.x) + 0.5f, d_0.y + float(_S4.y) + 0.5f);
+    }
+    return float2(d_0.x + float(_S4.x) + 0.5f, d_0.w - float(_S4.y) - 0.5f);
 }
 
 
@@ -107,7 +114,7 @@ float2 gripImagePixel_0(uint2 _S4, KernelContext_0 thread* kernelContext_2)
 float2 gripTexCoord_0(uint _S5, float2 _S6, KernelContext_0 thread* kernelContext_3)
 {
 
-#line 68 "/private/tmp/claude-501/-Users-user-Code-EveryGrip/ca122a2b-1826-404d-be26-ac87a36d607c/scratchpad/wt/FxGrip/Shader/GripKernel.slang"
+#line 78 "FxGrip/Shader/GripKernel.slang"
     if(_S5 >= 16U)
     {
         return float2(0.0f) ;

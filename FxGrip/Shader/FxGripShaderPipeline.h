@@ -150,7 +150,8 @@ FOUNDATION_EXPORT NSUInteger FxGripShaderComponentCountForType(FxParameterType t
 	  `texCoord`, the normalized coordinate of that pixel in texture 0; `imagePixel`, the
 	  pixel's center in the destination's pixel space, the space of its tilePixelBounds,
 	  with y increasing upward.
-	- `[[texture(n)]]` → source image n.
+	- `[[texture(n)]]` → source image n. An empty source, whose tile has no surface, binds
+	  transparent black.
 	- A texture argument named by an image parameter's key → the source tile whose
 	  parameterID matches. A texture argument named by a gradient parameter's key → the
 	  gradient's texture. A keyed argument replaces the positional source at its index.
@@ -163,8 +164,9 @@ FOUNDATION_EXPORT NSUInteger FxGripShaderComponentCountForType(FxParameterType t
 	texture n of the destination pixel. Each map carries the destination pixel through the
 	destination's inverse pixel transform into image space, then through the texture tile's
 	pixel transform into its pixel space, so a texture of another resolution or tile lines up
-	with the destination. A texture with no tile, such as a gradient or an empty image, maps
-	the destination tile onto 0 through 1. `tile.pixelScale` is the destination's pixels per
+	with the destination. The map follows the row order each tile's imageOrigin declares. A
+	texture with no tile, such as a gradient or an empty image, maps the destination tile
+	onto 0 through 1. `tile.pixelScale` is the destination's pixels per
 	image-space unit along x and y, which is below 1 at a proxy resolution.
 
 	A record that sets `pixelUnits` holds a length in image-space units. The render

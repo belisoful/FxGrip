@@ -83,7 +83,7 @@
 /*!
 	@method     averageColorOfImageTile:red:green:blue:alpha:
 	@abstract   The area-average RGBA of a frame tile, for a subclass compute hook to use.
-	@discussion Averages the tile through Core Image; any output channel pointer may be nil.
+	@discussion Averages the tile's stored values through Core Image, with no color conversion; any output channel pointer may be nil.
 				Returns NO when the tile has no readable surface.
 */
 + (BOOL)averageColorOfImageTile:(nonnull FxImageTile *)tile

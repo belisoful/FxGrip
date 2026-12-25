@@ -22,11 +22,11 @@
 */
 @interface FxGripGradientParameter : FxGripParameter <FxGripStateParameter>
 
-/*! @abstract The pixel depth the gradient samples are read at. */
+/*! @abstract The pixel depth the gradient samples are read at. The record supplies the initial value. */
 @property (readwrite, assign) FxDepth	fxDepth;
 /*! @abstract The number of bytes per sample component for the current depth. Sampling sizes its buffer from fxDepth and does not read this property. */
 @property (readwrite, assign) uint		byteDepth;
-/*! @abstract The number of samples read across the gradient. */
+/*! @abstract The number of samples read across the gradient. The record supplies the initial value; a record without one reads 256 samples. */
 @property (readwrite, assign) uint		samples;
 
 /*! @abstract The FxPlug type key string this class registers. */

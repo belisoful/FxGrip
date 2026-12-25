@@ -1672,7 +1672,7 @@ static NSData *FxGripEffectTestState(void)
 	XCTAssertNil(creating[kFxParameterProperty_ExtensionKey]);
 }
 
-/*! @abstract The add-pre notification copies the declared gradient samples and depth onto the notification. */
+/*! @abstract The add-pre notification copies the declared gradient samples and depth onto the parameter record. */
 - (void)testTheAddPreNotificationCopiesTheDeclaredGradientSamples
 {
 	FxGripEffectTestEffect *effect = [self makeEffect];
@@ -1698,8 +1698,8 @@ static NSData *FxGripEffectTestState(void)
 
 	[effect.notifier postNotificationName:FxGripNotifyAPI_ParameterAddPreName object:effect userInfo:userInfo];
 
-	XCTAssertEqualObjects(userInfo[kFxParameterProperty_GradientSamples], @64);
-	XCTAssertEqualObjects(userInfo[kFxParameterProperty_GradientDepth], @8);
+	XCTAssertEqualObjects(creating[kFxParameterProperty_GradientSamples], @64);
+	XCTAssertEqualObjects(creating[kFxParameterProperty_GradientDepth], @8);
 }
 
 #pragma mark Coder-state render path

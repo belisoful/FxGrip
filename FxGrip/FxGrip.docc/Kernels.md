@@ -62,12 +62,14 @@ the tile, and the kernel returns early outside it through `gripInsideTile`.
 - `GripTileMap` → `u` and `v`, the affine map from a destination pixel to a normalized
   coordinate in one texture.
 - `GripTile` → `destinationBounds` (left, bottom, right, top, y up), `pixelScale`,
-  `textureCount`, `reserved`, and `textures[16]`. The layout equals the fragment path's
+  `textureCount`, `reserved`, and `textures[16]`. `reserved` holds flags. `kGripTileRowsAscend`
+  says that texel row 0 of the destination is its bottom row. The layout equals the fragment path's
   `FxGripShaderTile`, 544 bytes, and the framework fills both the same way.
 - `gripTileSize(tile)` → the tile's size in texels.
-- `gripInsideTile(tile, texel)` → whether a texel lies inside the tile. Texel row 0 is the top row.
+- `gripInsideTile(tile, texel)` → whether a texel lies inside the tile.
 - `gripImagePixel(tile, texel)` → the texel's center in destination pixel space, y up: the space
-  of the fragment path's `imagePixel`.
+  of the fragment path's `imagePixel`. Texel row 0 is the top row unless the tile sets
+  `kGripTileRowsAscend`, which the framework takes from the destination's `imageOrigin`.
 - `gripTexCoord(tile, index, imagePixel)` → the normalized coordinate in texture `index` of the
   destination pixel. `index` is the texture's binding index, which `slangc` assigns in declaration
   order across every texture global, the destination included.

@@ -113,7 +113,8 @@ The fragment function receives these bindings:
 - `[[stage_in]]` `FxGripShaderVertexOut` → `position`, the destination pixel; `texCoord`, the
   normalized coordinate of that pixel in texture 0; `imagePixel`, the pixel's center in the
   destination's pixel space, the space of its `tilePixelBounds`, with y increasing upward.
-- `[[texture(n)]]` → source image n.
+- `[[texture(n)]]` → source image n. An empty source, whose tile has no surface, binds
+  transparent black.
 - A texture argument named by an image or gradient parameter's `key` → that parameter's image
   (see "Images and gradients").
 - `[[buffer(0)]]` → the uniform struct.
@@ -138,6 +139,12 @@ holds the destination's pixels per image-space unit along x and y. A record that
 constants and packs the uniforms, so a radius declared in full-resolution pixels covers the same
 part of the image at every resolution. A shader that scales x and y separately reads
 `tile.pixelScale` itself.
+
+A tile's `imageOrigin` declares the row order of its texture: `kFxImageOrigin_BOTTOM_LEFT` stores
+the bottom row first, and `kFxImageOrigin_TOP_LEFT` stores the top row first. `imagePixel` and each
+coordinate map follow the origin of their own tile, so y increases upward in both cases and a
+source lines up with a destination of the other origin. `position` counts texture rows. A shader
+places its shapes with `imagePixel` and samples with `fxGripShaderTexCoord`.
 
 ### Images and gradients
 

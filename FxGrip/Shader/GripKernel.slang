@@ -16,6 +16,10 @@ module GripKernel;
 /// The number of texture indexes a tile carries a coordinate map for.
 public static const uint kGripTextureMapLimit = 16;
 
+/// The flag in GripTile.reserved that says texel row 0 of the destination is its bottom row. Clear
+/// → row 0 is the top row.
+public static const uint kGripTileRowsAscend = 1;
+
 /// An affine map from a destination pixel to a normalized coordinate in one texture.
 /// u and v each hold the map's row as (x coefficient, y coefficient, constant, 0).
 public struct GripTileMap
@@ -28,6 +32,7 @@ public struct GripTileMap
 /// - destinationBounds → the tile's bounds in destination pixel space as (left, bottom, right, top), y up.
 /// - pixelScale → the destination's pixels per image-space unit along x and y; below 1 at a proxy resolution.
 /// - textureCount → one more than the highest bound texture index.
+/// - reserved → flags: kGripTileRowsAscend.
 /// - textures → the coordinate map of each texture index below kGripTextureMapLimit.
 public struct GripTile
 {
@@ -45,8 +50,8 @@ public uint2 gripTileSize(GripTile tile)
     return uint2(uint(d.z - d.x), uint(d.w - d.y));
 }
 
-/// True when a texel lies inside the destination tile. Row 0 is the top row. The framework
-/// dispatches whole threadgroups, so a kernel returns early when this is false.
+/// True when a texel lies inside the destination tile. The framework dispatches whole
+/// threadgroups, so a kernel returns early when this is false.
 public bool gripInsideTile(GripTile tile, uint2 texel)
 {
     uint2 size = gripTileSize(tile);
@@ -54,10 +59,15 @@ public bool gripInsideTile(GripTile tile, uint2 texel)
 }
 
 /// The center of a destination texel in destination pixel space, y up. This is the space of the
-/// tile's destinationBounds and of the fragment path's imagePixel.
+/// tile's destinationBounds and of the fragment path's imagePixel. Texel row 0 is the top row
+/// unless the tile sets kGripTileRowsAscend.
 public float2 gripImagePixel(GripTile tile, uint2 texel)
 {
     float4 d = tile.destinationBounds;
+    if ((tile.reserved & kGripTileRowsAscend) != 0)
+    {
+        return float2(d.x + float(texel.x) + 0.5, d.y + float(texel.y) + 0.5);
+    }
     return float2(d.x + float(texel.x) + 0.5, d.w - float(texel.y) - 0.5);
 }
 

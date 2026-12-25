@@ -135,6 +135,26 @@ static unsigned char FxGripGradientTestFill(int64_t time)
 	XCTAssertFalse([self add:FxGripGradientParameter.class type:kFxParameterType_Gradient extra:nil]);
 }
 
+#pragma mark Configuration
+
+/*! @abstract A gradient takes its sample count and depth from its record. */
+- (void)testTheRecordSetsTheSampleCountAndDepth
+{
+	NSDictionary *config = FxGripParamClassTestConfig(kGradientTestParameter, kFxParameterType_Gradient, @"Levels",
+		@{ kFxParameterProperty_GradientSamples: @64, kFxParameterProperty_GradientDepth: @(kFxDepth_FLOAT32) });
+
+	FxGripGradientParameter *parameter = [FxGripGradientParameter.alloc initWithDictionary:config effect:(id)self.effect];
+
+	XCTAssertEqual(parameter.samples, (uint)64);
+	XCTAssertEqual(parameter.fxDepth, kFxDepth_FLOAT32);
+}
+
+/*! @abstract A record without a sample count reads 256 samples. */
+- (void)testARecordWithoutASampleCountReads256Samples
+{
+	XCTAssertEqual([self makeGradientParameter].samples, (uint)256);
+}
+
 #pragma mark Values
 
 /*! @abstract -valueAtTime: asks the retrieval API for the configured sample count and depth. */

@@ -290,6 +290,21 @@ static CMTime FxGripAnalyzeTestTime(int64_t value, int32_t timescale)
 	XCTAssertGreaterThan(alpha, 0.9);
 }
 
+/*! @abstract The area average reports the stored pixel values, with no color conversion. */
+- (void)testTheAreaAverageReportsTheStoredValues
+{
+	XCTSkipIf(self.device == nil, @"No Metal device.");
+	FxImageTile *tile = [self tileFilledWithBlue:51 green:102 red:128 alpha:255];
+	double red = -1.0, green = -1.0, blue = -1.0, alpha = -1.0;
+
+	XCTAssertTrue([FxGripTileableEffect averageColorOfImageTile:tile red:&red green:&green blue:&blue alpha:&alpha]);
+
+	XCTAssertEqualWithAccuracy(red, 128.0 / 255.0, 0.002);
+	XCTAssertEqualWithAccuracy(green, 102.0 / 255.0, 0.002);
+	XCTAssertEqualWithAccuracy(blue, 51.0 / 255.0, 0.002);
+	XCTAssertEqualWithAccuracy(alpha, 1.0, 0.002);
+}
+
 /*! @abstract Every output channel pointer is optional. */
 - (void)testTheAreaAverageAcceptsNoOutputPointers
 {

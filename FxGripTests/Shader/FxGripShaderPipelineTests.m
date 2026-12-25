@@ -726,7 +726,7 @@ static FxImageTile *FxGripShaderPipelineScaledTile(FxRect bounds, double scaleX,
 	[self assertPixel:FxGripShaderTestPixel(destination, 3, 3) equals:simd_make_float4(1.0f, 0.5f, 0.25f, 1.0f) accuracy:1e-6f];
 }
 
-/*! @abstract imagePixel is the destination pixel center in image space, with y increasing upward. */
+/*! @abstract imagePixel is the destination pixel center in image space, with y increasing upward from row 0 of a bottom-left tile. */
 - (void)testImagePixelIsTheDestinationPixelInImageSpace
 {
 	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
@@ -736,8 +736,69 @@ static FxImageTile *FxGripShaderPipelineScaledTile(FxRect bounds, double scaleX,
 	[self renderSource:source destination:destination sources:@[]
 				values:[FxGripShaderValues new] hostPrimaries:kFxColorPrimaries_Rec709 colorInfo:kFxImageColorInfo_RGB_LINEAR];
 
+	[self assertPixel:FxGripShaderTestPixel(destination, 0, 0) equals:simd_make_float4(10.5f, 20.5f, 0.0f, 1.0f) accuracy:1e-4f];
+	[self assertPixel:FxGripShaderTestPixel(destination, 3, 3) equals:simd_make_float4(13.5f, 23.5f, 0.0f, 1.0f) accuracy:1e-4f];
+}
+
+/*! @abstract A destination with a top-left origin stores its top row first, so row 0 has the highest imagePixel y. */
+- (void)testImagePixelFollowsATopLeftOrigin
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	NSString *source = FxGripShaderPipelineExpressionSource(@"{}", @"float4(in.imagePixel, 0.0, 1.0)");
+	FxImageTile *destination = FxGripShaderTestFloatTile((FxRect){ 10, 20, 14, 24 }, simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f));
+	destination.imageOrigin = kFxImageOrigin_TOP_LEFT;
+
+	[self renderSource:source destination:destination sources:@[]
+				values:[FxGripShaderValues new] hostPrimaries:kFxColorPrimaries_Rec709 colorInfo:kFxImageColorInfo_RGB_LINEAR];
+
 	[self assertPixel:FxGripShaderTestPixel(destination, 0, 0) equals:simd_make_float4(10.5f, 23.5f, 0.0f, 1.0f) accuracy:1e-4f];
 	[self assertPixel:FxGripShaderTestPixel(destination, 3, 3) equals:simd_make_float4(13.5f, 20.5f, 0.0f, 1.0f) accuracy:1e-4f];
+}
+
+/*! @abstract A source lines up with the destination by image position under every pairing of origins. */
+- (void)testTexCoordFollowsTheOriginOfEachTile
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	NSString *shader = FxGripShaderPipelineExpressionSource(@"{}", @"color");
+	const FxImageOrigin origins[2] = { kFxImageOrigin_BOTTOM_LEFT, kFxImageOrigin_TOP_LEFT };
+	for (NSUInteger pairing = 0; pairing < 4; pairing++) {
+		BOOL sourceAscends = (pairing & 1) == 0;
+		BOOL destinationAscends = (pairing & 2) == 0;
+		// Each source pixel holds its own image-space y.
+		FxImageTile *source = FxGripShaderTestFloatTile((FxRect){ 0, 0, 8, 8 }, simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f));
+		source.imageOrigin = origins[pairing & 1];
+		FxGripShaderTestFillTile(source, ^simd_float4(NSUInteger column, NSUInteger row) {
+			return simd_make_float4((float)column, (float)(sourceAscends ? row : 7 - row), 0.0f, 1.0f);
+		});
+		FxImageTile *destination = FxGripShaderTestFloatTile((FxRect){ 1, 1, 3, 5 }, simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f));
+		destination.imageOrigin = origins[pairing >> 1];
+
+		[self renderSource:shader destination:destination sources:@[source]
+					values:[FxGripShaderValues new] hostPrimaries:kFxColorPrimaries_Rec709 colorInfo:kFxImageColorInfo_RGB_LINEAR];
+
+		[self assertPixel:FxGripShaderTestPixel(destination, 0, 0) equals:simd_make_float4(1.0f, destinationAscends ? 1.0f : 4.0f, 0.0f, 1.0f) accuracy:1e-6f];
+		[self assertPixel:FxGripShaderTestPixel(destination, 1, 3) equals:simd_make_float4(2.0f, destinationAscends ? 4.0f : 1.0f, 0.0f, 1.0f) accuracy:1e-6f];
+	}
+}
+
+/*! @abstract The primaries conversion passes keep the row order of the images. */
+- (void)testAConversionKeepsTheRowOrder
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	NSString *shader = FxGripShaderPipelineExpressionSource(@"{ primaries: \"rec2020\" }", @"color");
+	FxRect bounds = { 0, 0, 2, 4 };
+	FxImageTile *source = FxGripShaderTestFloatTile(bounds, simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f));
+	FxGripShaderTestFillTile(source, ^simd_float4(NSUInteger column, NSUInteger row) {
+		float gray = 0.2f * (float)(row + 1);
+		return simd_make_float4(gray, gray, gray, 1.0f);
+	});
+	FxImageTile *destination = FxGripShaderTestFloatTile(bounds, simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f));
+
+	[self renderSource:shader destination:destination sources:@[source]
+				values:[FxGripShaderValues new] hostPrimaries:kFxColorPrimaries_Rec709 colorInfo:kFxImageColorInfo_RGB_LINEAR];
+
+	[self assertPixel:FxGripShaderTestPixel(destination, 0, 0) equals:simd_make_float4(0.2f, 0.2f, 0.2f, 1.0f) accuracy:1e-4f];
+	[self assertPixel:FxGripShaderTestPixel(destination, 0, 3) equals:simd_make_float4(0.8f, 0.8f, 0.8f, 1.0f) accuracy:1e-4f];
 }
 
 /*! @abstract texCoord maps a destination pixel to the same image pixel of source texture 0. */
@@ -905,13 +966,34 @@ static FxImageTile *FxGripShaderPipelineScaledTile(FxRect bounds, double scaleX,
 	XCTAssertEqual(error.code, (NSInteger)kFxGripError_ShaderRenderFailed);
 }
 
-/*! @abstract A source tile with no texture fails the render. */
+/*! @abstract An empty source, whose tile has no surface, binds transparent black by position and by key. */
+- (void)testAnEmptySourceBindsTransparentBlack
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	NSString *shader = FxGripShaderPipelineKeyedTextureSource(@"{}",
+		@"source.sample(nearest, in.texCoord) + mask.sample(nearest, in.texCoord) + ramp.read(uint2(0, 0)) + float4(0.0, 0.0, 0.0, 0.25)");
+	FxRect bounds = { 0, 0, 2, 2 };
+	FxImageTile *source = [FxImageTile stubTileWithPixelBounds:bounds];
+	FxImageTile *mask = [FxImageTile stubTileWithPixelBounds:bounds];
+	mask.parameterID = 5;
+	FxImageTile *destination = FxGripShaderTestFloatTile(bounds, simd_make_float4(1.0f, 1.0f, 1.0f, 1.0f));
+
+	[self renderSource:shader destination:destination sources:@[source, mask]
+				values:[FxGripShaderValues new] hostPrimaries:kFxColorPrimaries_Rec709 colorInfo:kFxImageColorInfo_RGB_LINEAR];
+
+	[self assertPixel:FxGripShaderTestPixel(destination, 0, 0) equals:simd_make_float4(0.0f, 0.0f, 0.0f, 0.25f) accuracy:1e-6f];
+}
+
+/*! @abstract A source tile whose surface yields no texture fails the render. */
 - (void)testASourceWithoutATextureFailsTheRender
 {
 	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
 	FxGripShaderPipeline *pipeline = [self pipelineWithSource:FxGripShaderPipelineExpressionSource(@"{}", @"color")];
 	FxImageTile *destination = FxGripShaderTestFloatTile((FxRect){ 0, 0, 2, 2 }, simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f));
-	FxImageTile *source = [FxImageTile stubTileWithPixelBounds:(FxRect){ 0, 0, 2, 2 }];
+	FxImageTile *source = FxGripShaderTestFloatTile((FxRect){ 0, 0, 2, 2 }, simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f));
+	source.stubTextureProvider = ^id<MTLTexture>(id<MTLDevice> device) {
+		return nil;
+	};
 	NSError *error = nil;
 
 	XCTAssertFalse([pipeline renderDestinationImage:destination sourceImages:@[source] values:[FxGripShaderValues new]
@@ -970,7 +1052,7 @@ static FxImageTile *FxGripShaderPipelineScaledTile(FxRect bounds, double scaleX,
 	[self renderSource:shader destination:destination sources:@[source]
 				values:[FxGripShaderValues new] hostPrimaries:kFxColorPrimaries_Rec709 colorInfo:kFxImageColorInfo_RGB_LINEAR];
 
-	// Destination pixel (1, 2) has its center at (1.5, 1.5); image space (3, 3); source pixel (3, 3), so u = 3/8 and v = (8 - 3)/8.
+	// Destination pixel (1, 2) has its center at (1.5, 2.5); image space (3, 5); source pixel (3, 5), so u = 3/8 and v = 5/8.
 	[self assertPixel:FxGripShaderTestPixel(destination, 1, 2) equals:simd_make_float4(0.375f, 0.625f, 0.375f, 0.625f) accuracy:1e-5f];
 }
 
@@ -1072,8 +1154,8 @@ static NSString *FxGripShaderPipelineKeyedTextureSource(NSString *colorSpace, NS
 																	   error:&error];
 
 	XCTAssertTrue(rendered, @"%@", error);
-	// Destination pixel (1, 0) is image pixel (1.5, 1.5), which is mask texel column 1, row 2 of its 4×4 tile.
-	[self assertPixel:FxGripShaderTestPixel(destination, 1, 0) equals:simd_make_float4(1.0f, 2.0f, 0.3f, 6.0f) accuracy:1e-6f];
+	// Destination pixel (1, 0) is image pixel (1.5, 0.5), which is mask texel column 1, row 0 of its 4×4 tile.
+	[self assertPixel:FxGripShaderTestPixel(destination, 1, 0) equals:simd_make_float4(1.0f, 0.0f, 0.3f, 6.0f) accuracy:1e-6f];
 }
 
 /*! @abstract A keyed argument whose parameter supplies no image binds transparent black. */

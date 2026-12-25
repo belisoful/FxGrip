@@ -61,7 +61,8 @@ NS_ASSUME_NONNULL_BEGIN
 	  A texture named by a gradient parameter's key → the gradient's texture from keyedTextures.
 	  A keyed texture whose parameter supplies no image binds transparent black.
 	- Every other read texture → the source images in declaration order. A texture past the
-	  last source image binds transparent black.
+	  last source image, or an empty source whose tile has no surface, binds transparent
+	  black.
 	- The read-write texture → the destination tile.
 	- A sampler → bilinear filtering with clamp-to-edge addressing.
 	- A specialization constant named by a constant parameter's key → that parameter's value,

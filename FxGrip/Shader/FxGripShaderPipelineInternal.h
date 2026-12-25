@@ -32,7 +32,10 @@ typedef struct {
 	simd_float4 v;
 } FxGripShaderTextureMap;
 
-/*! The tile description bound to every render; matches FxGripShaderTile in the prelude and GripTile in GripKernel.slang. */
+/*! The flag in FxGripShaderTile.reserved that says row 0 of the destination texture is its bottom row; matches kGripTileRowsAscend in GripKernel.slang. */
+#define kFxGripShaderTileRowsAscend			(1u)
+
+/*! The tile description bound to every render; matches FxGripShaderTile in the prelude and GripTile in GripKernel.slang. reserved holds flags. */
 typedef struct {
 	simd_float4 destinationBounds;
 	simd_float2 pixelScale;
@@ -62,6 +65,7 @@ simd_float2 FxGripShaderPixelScale(FxMatrix44 *_Nullable pixelTransform);
 /*!
 	The tile for a destination image. boundTiles maps each texture index with a source tile to that
 	tile; every other index below kFxGripShaderTextureMapLimit maps the destination onto 0 through 1.
+	The row order of each texture comes from its tile's imageOrigin.
 */
 FxGripShaderTile FxGripShaderMakeTile(FxImageTile *destinationImage,
 									  NSDictionary<NSNumber *, FxImageTile *> *boundTiles,

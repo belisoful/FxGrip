@@ -33,10 +33,10 @@ id<MTLDevice> _Nullable FxGripShaderTestDevice(void);
 /*! An RGBA32Float tile on the test device whose image and tile bounds are the given bounds, every pixel set to fill. */
 FxImageTile *_Nullable FxGripShaderTestFloatTile(FxRect bounds, simd_float4 fill);
 
-/*! Sets every pixel of a float tile from a block of column and row, where row 0 is the top row. */
+/*! Sets every pixel of a float tile from a block of column and row, where row 0 is the first texture row. */
 void FxGripShaderTestFillTile(FxImageTile *tile, simd_float4 (^color)(NSUInteger column, NSUInteger row));
 
-/*! The pixel of a float tile at a column and row, where row 0 is the top row. */
+/*! The pixel of a float tile at a column and row, where row 0 is the first texture row. */
 simd_float4 FxGripShaderTestPixel(FxImageTile *tile, NSUInteger column, NSUInteger row);
 
 NS_ASSUME_NONNULL_END

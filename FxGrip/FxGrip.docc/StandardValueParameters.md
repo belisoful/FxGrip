@@ -179,7 +179,8 @@ no configuration selector overrides the default action. It derives from
 ### FxGripGradientParameter
 
 Maps to `gradient`. Registers a gradient parameter and samples its color ramp at a
-render time. The `fxDepth` and `samples` properties set the sampling depth and count.
+render time. The `fxDepth` and `samples` properties set the sampling depth and count. The
+record supplies their initial values, and a record without a sample count reads 256 samples.
 `-gradientDataAtTime:` returns a new `NSData` holding an ``FxGripGradient``, a header
 followed by the interleaved RGBA samples. `-valueAtTime:` returns a pointer to the same
 layout, valid until the enclosing autorelease pool drains. Both are safe to call from
