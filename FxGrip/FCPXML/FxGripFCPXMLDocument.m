@@ -305,7 +305,13 @@ static NSError *FxGripFCPXMLError(NSString *description)
 		return NO;
 	}
 	NSError *dtdError = nil;
-	NSXMLDTD *dtd = [[NSXMLDTD alloc] initWithContentsOfURL:url options:0 error:&dtdError];
+	NSMutableData *data = [NSMutableData dataWithContentsOfURL:url options:0 error:&dtdError];
+	NSXMLDTD *dtd = nil;
+	if (data.length > 0) {
+		// NSXMLDTD parses the bytes as a C string and reads past the end of unterminated data.
+		[data appendBytes:"" length:1];
+		dtd = [[NSXMLDTD alloc] initWithData:data options:0 error:&dtdError];
+	}
 	if (dtd == nil) {
 		if (error) {
 			*error = dtdError ?: FxGripFCPXMLError(@"The DTD could not be read.");

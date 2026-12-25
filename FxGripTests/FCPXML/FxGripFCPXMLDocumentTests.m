@@ -303,6 +303,42 @@ static NSString *const kFxGripFCPXMLSampleProject =
 	XCTAssertTrue(mentionsNameOverride);
 }
 
+// NSXMLDTD reads its bytes as a C string. AddressSanitizer fails this test when the bytes are not terminated.
+- (void)testDTDValidationReadsOnlyTheFile
+{
+	NSURL *url = [self temporaryDTDWithContents:@"<!ELEMENT fcpxml (resources?)>\n"
+												@"<!ATTLIST fcpxml version CDATA #REQUIRED>\n"
+												@"<!ELEMENT resources EMPTY>\n"];
+	FxGripFCPXMLDocument *document = [[FxGripFCPXMLDocument alloc] init];
+	NSError *error = nil;
+	XCTAssertTrue([document validateAgainstDTDAtURL:url error:&error], @"%@", error);
+
+	[document.rootElement addChild:[FxGripFCPXMLElement elementNamed:@"gizmo"]];
+	XCTAssertFalse([document validateAgainstDTDAtURL:url error:&error]);
+	XCTAssertNotNil(error);
+}
+
+- (void)testDTDValidationFailsWithoutAReadableDTD
+{
+	FxGripFCPXMLDocument *document = [[FxGripFCPXMLDocument alloc] init];
+	NSError *error = nil;
+	XCTAssertFalse([document validateAgainstDTDAtURL:[self temporaryDTDWithContents:@""] error:&error]);
+	XCTAssertNotNil(error);
+
+	error = nil;
+	NSURL *missing = [self.sandboxURL URLByAppendingPathComponent:@"Missing.dtd"];
+	XCTAssertFalse([document validateAgainstDTDAtURL:missing error:&error]);
+	XCTAssertNotNil(error);
+}
+
+- (NSURL *)temporaryDTDWithContents:(NSString *)contents
+{
+	NSURL *url = [self.sandboxURL URLByAppendingPathComponent:@"Test.dtd"];
+	NSError *error = nil;
+	XCTAssertTrue([contents writeToURL:url atomically:YES encoding:NSUTF8StringEncoding error:&error], @"%@", error);
+	return url;
+}
+
 - (void)testDTDValidationAgainstInstalledFinalCutPro
 {
 	FxGripFCPXMLDocument *document = self.sampleDocument;
