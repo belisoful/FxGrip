@@ -67,6 +67,8 @@
 	NSMutableDictionary<NSNumber*, id<FxGripParameter>> *__parameters;
 	NSDictionary<NSNumber*, NSDictionary*> *__configParameters;
 	NSArray<NSNumber*> *__configParameterOrder;	// creation order; drives host add order
+	BOOL _instancePrepared;	// parameters added, or joined a document, or prepared as a duplicate
+	BOOL _loadedParameters;	// the parameter objects came from the configuration, not the host's add pass
 	id _notifierObservers[7];
 }
 
@@ -656,7 +658,44 @@
 	if (error == NULL) {
 		error = &discardedError;
 	}
-	_addingParameters = YES;
+	@synchronized (self) {
+		_addingParameters = YES;
+		if (_loadedParameters) {
+			// Objects built from the configuration would make the add pass skip their parameters.
+			_loadedParameters = NO;
+			@synchronized (__parameters) {
+				[__parameters removeAllObjects];
+				NARC_RELEASE(_parameters);
+			}
+		}
+	}
+	[self fxg_resolveConfigurationWithError:error];
+
+	[self addParametersWithGroupID:kFxParameterId_TopLevelGroup error:error];
+
+	BOOL success = *error == NULL;
+	for(NSNumber *pid in __parameters) {
+		id<FxGripParameter> p = __parameters[pid];
+		if ([p respondsToSelector:@selector(validate)]) {
+			success = [p validate] && success;
+		}
+	}
+	[self extensionsFlush];
+
+	@synchronized (self) {
+		_addingParameters = NO;
+		_addedParameters = YES;
+		_instancePrepared = YES;
+	}
+	[self fxg_invalidateParameters];
+
+	return success;
+}
+
+/*! Resolves the parameter configuration of the effect and its extensions, in creation order. It calls
+	no host API, so it also serves an instance the host never asks to add parameters. */
+- (void)fxg_resolveConfigurationWithError:(NSError * _Nullable __autoreleasing * _Nonnull)error
+{
 	NSMutableArray<NSMutableDictionary*> *parameters = [self parametersConfiguration].mutableCopyRecursive;
 	
 	NSMutableDictionary *userInfo = @{FxGripTileableEffectParametersKey: parameters}.mutableCopy;
@@ -684,23 +723,30 @@
 	}
 	__configParameters = configParameters.copy;
 	__configParameterOrder = configOrder.copy;
-	
-	[self addParametersWithGroupID:kFxParameterId_TopLevelGroup error:error];
-	
-	BOOL success = *error == NULL;
-	for(NSNumber *pid in __parameters) {
-		id<FxGripParameter> p = __parameters[pid];
-		if ([p respondsToSelector:@selector(validate)]) {
-			success = [p validate] && success;
+}
+
+/*!
+	@method		fxg_prepareDuplicatedInstance
+	@abstract	Loads the parameters and the extensions' stored data of an instance the host duplicated.
+	@discussion	Introduced in FxGrip 0.1.0. Motion creates the copy of a duplicated effect with
+				initWithAPIManager: and properties:error: alone. It sends the copy neither
+				addParametersWithError: nor pluginInstanceAddedToDocument, although the copy is in the
+				document and its host parameters hold the copied values. The first callback that needs
+				the parameters runs the added-to-document pass instead. No lock is held while the
+				extensions read from the host; callbacks that arrive together each run the pass, and
+				each finds the data loaded when it returns. */
+- (void)fxg_prepareDuplicatedInstance
+{
+	@synchronized (self) {
+		if (_instancePrepared || _addingParameters) {
+			return;
 		}
 	}
-	[self extensionsFlush];
-	
-	_addingParameters = NO;
-	_addedParameters = YES;
-	[self fxg_invalidateParameters];
-	
-	return success;
+	[self.notifier postNotificationName:FxGripTileableEffectAddedToDocumentName object:self];
+	@synchronized (self) {
+		_addedToDocument = YES;
+		_instancePrepared = YES;
+	}
 }
 
 
@@ -754,6 +800,9 @@
 	[self checkVersion:&error];
 	
 	[self.notifier postNotificationName:FxGripTileableEffectAddedToDocumentName object:self];
+	@synchronized (self) {
+		_instancePrepared = YES;
+	}
 	
 	[self extensionsFlush];
 }
@@ -873,6 +922,7 @@ typedef BOOL (*FxGripManagedSelectorIMP)(id, SEL, FxParameterId, CMTime, NSError
 	if (error == NULL) {
 		error = &discardedError;
 	}
+	[self fxg_prepareDuplicatedInstance];
 	id<FxGripParameter> parameter = self.parameters[@(paramID)];
 	if ([parameter respondsToSelector:@selector(startChangedTime:error:)] && ![parameter startChangedTime:time error:error]) {
 		return NO;
@@ -1026,6 +1076,7 @@ static void FxGripParameterClickTrampoline(id self, SEL _cmd)
 		actionAPI = self.apiManager.customParameterActionAPIv4;
 		[actionAPI startAction:self];
 	}
+	[self fxg_prepareDuplicatedInstance];
 
 	NSMutableDictionary *userInfo = @{FxGripTileableEffectParameterClickedIDKey: @(parameterID)}.mutableCopy;
 	[self.notifier postNotificationName:FxGripTileableEffectParameterClickedName object:self userInfo:userInfo];
@@ -1114,6 +1165,7 @@ static void FxGripParameterClickTrampoline(id self, SEL _cmd)
 								 userInfo:@{ NSLocalizedFailureReasonErrorKey : @"pluginState pointer is nil" }];
 		return NO;
 	}
+	[self fxg_prepareDuplicatedInstance];
 	NSKeyedArchiver *state = [NSKeyedArchiver.alloc initRequiringSecureCoding:true];
 	state.outputFormat = NSPropertyListBinaryFormat_v1_0;
 	
@@ -1780,29 +1832,66 @@ static void FxGripParameterClickTrampoline(id self, SEL _cmd)
 	[self constructParameter:record];
 }
 
-/*! Rebuilds the parameter objects from stored configuration when an instance is loaded from a
-	document without an add-parameters pass. Observed on FxGripTileableEffectAddedToDocumentName. */
+/*! Builds the parameter objects of an instance that joins a document without an add-parameters pass.
+	Observed on FxGripTileableEffectAddedToDocumentName, after the parameter-data extension loaded its
+	records. */
 - (void)notifyParameterLoad:(NSNotification*)notification
 {
-	if (self.addedParameters) {
+	@synchronized (self) {
+		if (_addedParameters) {
+			return;
+		}
+		if (__configParameters.count == 0) {
+			NSError * __autoreleasing error = nil;
+			[self fxg_resolveConfigurationWithError:&error];
+		}
+		[self fxg_applyStoredParameterRecords];
+		[self reconstructParametersWithGroupID:kFxParameterId_TopLevelGroup];
+
+		_loadedParameters = YES;
+		_addedParameters = YES;
+	}
+}
+
+/*! Lays the records the parameter-data extension stored over the configuration. The stored records name
+	the parameters the instance has: one added while the effect ran joins the configuration, and one
+	removed leaves it. */
+- (void)fxg_applyStoredParameterRecords
+{
+	NSDictionary<NSNumber*, NSDictionary*> *stored = self.parameterData.data;
+	if (stored.count == 0) {
 		return;
 	}
-	
-	_addingParameters = YES;
-	// If Parameters aren't added, they're loaded
-	if (!__configParameters) {
-		__configParameters = self.parameterData.data;
+	NSMutableDictionary<NSNumber*, NSDictionary*> *merged = NSMutableDictionary.dictionary;
+	NSMutableArray<NSNumber*> *order = NSMutableArray.array;
+	for (NSNumber *pid in __configParameterOrder) {
+		if (stored[pid]) {
+			[order addObject:pid];
+		}
 	}
-	[self reconstructParametersWithGroupID:kFxParameterId_TopLevelGroup];
-	
-	_addingParameters = NO;
-	_addedParameters = YES;
+	for (NSNumber *pid in [stored.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
+		if (![order containsObject:pid]) {
+			[order addObject:pid];
+		}
+	}
+	for (NSNumber *pid in order) {
+		NSMutableDictionary *record = [NSMutableDictionary dictionaryWithDictionary:__configParameters[pid] ?: @{}];
+		id declaredType = record[kFxParameterProperty_Type];
+		[record addEntriesFromDictionary:stored[pid]];
+		// The host creates every custom control as "custom"; the configuration names the class.
+		if (declaredType != nil && ((NSDictionary *)stored[pid]).parameterType == FxParameterType_Custom) {
+			record[kFxParameterProperty_Type] = declaredType;
+		}
+		merged[pid] = record;
+	}
+	__configParameters = merged.copy;
+	__configParameterOrder = order.copy;
 }
 
 /*! Reconstructs a group's parameter objects from configuration and recurses into subgroups. */
 - (BOOL)reconstructParametersWithGroupID:(FxParameterId)groupID
 {
-	for(NSNumber* pid in __configParameters ) {
+	for (NSNumber *pid in __configParameterOrder ?: __configParameters.allKeys) {
 		NSDictionary *parameter = __configParameters[pid];
 		
 		if (parameter.parameterParentID != groupID || __parameters[pid]) {

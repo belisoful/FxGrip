@@ -126,9 +126,10 @@ enum : UInt32 {
 
 #pragma mark - Test scaffolding
 
-/*! The stub manager plus the action API the out-of-band access asks for (nil: no host action). */
+/*! The stub manager plus the action API the out-of-band access asks for (nil: no host action) and the project API the ML cache asks for (nil: no project). */
 @interface FxGripMLVideoExampleTestAPIManager : FxGripParamClassTestAPIManager
 @property (nonatomic, strong, nullable) id customParameterActionAPIv4;
+@property (nonatomic, strong, nullable) id projectAPIv1;
 @end
 @implementation FxGripMLVideoExampleTestAPIManager
 @end

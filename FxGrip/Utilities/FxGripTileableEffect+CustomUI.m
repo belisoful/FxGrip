@@ -15,6 +15,11 @@
 #import "FxGripParameter.h"
 #import "FxGrip_ARC.h"
 
+/*! Declared for the host callbacks a category answers; FxGripTileableEffect.m implements it. */
+@interface FxGripTileableEffect (FxGripDuplicatedInstance)
+- (void)fxg_prepareDuplicatedInstance;
+@end
+
 /*!
 	@abstract	The category that creates and attaches custom parameter views.
 	@discussion	Introduced in FxGrip 0.1.0.
@@ -30,6 +35,7 @@
 				A parameter that has not yet attached a custom view receives the created one. */
 - (NSView *_Nullable)createViewForParameterID:(UInt32)parameterID
 {
+	[self fxg_prepareDuplicatedInstance];
 	id parameter = self[(NSInteger)parameterID];
 	if (![parameter respondsToSelector:@selector(newParameterView)]) {
 		return nil;

@@ -20,6 +20,11 @@
 #import "FxGripObjectTrackerParameter.h"
 #import <CoreImage/CoreImage.h>
 
+/*! Declared for the host callbacks a category answers; FxGripTileableEffect.m implements it. */
+@interface FxGripTileableEffect (FxGripDuplicatedInstance)
+- (void)fxg_prepareDuplicatedInstance;
+@end
+
 /*!
 	@abstract	The category that implements the frame-analysis pass and its storage.
 	@discussion	Introduced in FxGrip 0.1.0. The category answers the FxAnalyzer callbacks, stores
@@ -56,6 +61,8 @@
 					frameDuration:(CMTime)frameDuration
 							error:(NSError * _Nullable * _Nullable)error
 {
+	[self fxg_prepareDuplicatedInstance];
+
 	// The frame duration converts a time to an absolute frame index at analysis and at
 	// render, so it is stored with the frame data.
 	[self beginObjectTrackerAnalysisWithFrameDuration:frameDuration];

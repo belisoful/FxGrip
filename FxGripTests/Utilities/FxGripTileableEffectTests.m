@@ -137,6 +137,31 @@ static NSData *FxGripEffectTestState(void)
 
 @end
 
+/*! Vends only the retrieval API, as the host does for an instance it duplicated, and answers one value for every float parameter. */
+@interface FxGripEffectTestDuplicatingHost : NSObject
+@property (nonatomic, assign) double floatValue;
+@end
+
+@implementation FxGripEffectTestDuplicatingHost
+
+- (id)apiForProtocol:(Protocol *)protocol
+{
+	return [NSStringFromProtocol(protocol) containsString:@"FxParameterRetrievalAPI"] ? self : nil;
+}
+
+- (BOOL)getFloatValue:(double *)value fromParameter:(UInt32)parameterID atTime:(CMTime)time
+{
+	*value = self.floatValue;
+	return YES;
+}
+
+- (BOOL)getCustomParameterValue:(id *)value fromParameter:(UInt32)parameterID atTime:(CMTime)time
+{
+	return NO;
+}
+
+@end
+
 #pragma mark - Effect doubles
 
 /*! Confines notification traffic to a private center and stages the plugin properties and host APIs. */
@@ -1021,6 +1046,129 @@ static NSData *FxGripEffectTestState(void)
 		});
 	}
 	XCTAssertEqual(wrong, (NSUInteger)0);
+}
+
+#pragma mark Duplicated instances
+
+/*! An effect whose configuration declares a group, a float inside it, and a top-level float; the host has not asked it to add them. */
+- (FxGripEffectTestEffect *)makeDuplicatedEffectOfClass:(Class)effectClass
+{
+	FxGripEffectTestDuplicatingHost *host = [FxGripEffectTestDuplicatingHost.alloc init];
+	host.floatValue = 0.75;
+	FxGripEffectTestEffect *effect = [[effectClass alloc] initWithAPIManager:(id)host];
+	NSMutableDictionary *properties = [self pluginPropertiesDictionary];
+	properties[kProPlugPlugInX_ParametersProperty] = @[
+		@{ kFxParameterProperty_Id: @(kEffectTestGroup), kFxParameterProperty_Type: kFxParameterType_Group, kFxParameterProperty_Name: @"Group" },
+		@{ kFxParameterProperty_Id: @(kEffectTestChild), kFxParameterProperty_Type: kFxParameterType_Float, kFxParameterProperty_Name: @"Child", kFxParameterProperty_ParentId: @(kEffectTestGroup) },
+		@{ kFxParameterProperty_Id: @(kEffectTestFloat), kFxParameterProperty_Type: kFxParameterType_Float, kFxParameterProperty_Name: @"Level" },
+	];
+	effect.stubPluginProperties = properties;
+	self.effect = effect;
+	return effect;
+}
+
+/*! @abstract An instance the host duplicated, and neither asked for parameters nor added to the document, encodes its parameter values. */
+- (void)testADuplicatedInstanceEncodesItsParameterValues
+{
+	FxGripEffectTestEffect *effect = [self makeDuplicatedEffectOfClass:FxGripEffectTestEffect.class];
+	__block NSUInteger joined = 0;
+	[self onEffect:effect observeName:FxGripTileableEffectAddedToDocumentName usingBlock:^(NSNotification *notification) {
+		joined++;
+	}];
+	NSData *state = nil;
+	NSError *error = nil;
+
+	XCTAssertTrue([effect pluginState:&state atTime:kCMTimeZero quality:kFxQuality_HIGH error:&error], @"%@", error);
+	XCTAssertTrue([effect pluginState:&state atTime:kCMTimeZero quality:kFxQuality_HIGH error:&error], @"%@", error);
+
+	NSKeyedUnarchiver *coder = [NSKeyedUnarchiver.alloc initForReadingFromData:state error:&error];
+	XCTAssertNotNil(coder, @"%@", error);
+	XCTAssertEqual([coder decodeDoubleAtIndex:kEffectTestFloat], 0.75);
+	XCTAssertEqual([coder decodeDoubleAtIndex:kEffectTestChild], 0.75);
+	XCTAssertEqual(effect.parameters[@(kEffectTestChild)].parameterParentID, kEffectTestGroup);
+	XCTAssertEqual(joined, (NSUInteger)1, @"the extensions load their stored data once");
+	XCTAssertTrue(effect.addedToDocument);
+}
+
+/*! @abstract Host threads that ask a duplicated instance for its first state together each get the complete state. */
+- (void)testSimultaneousFirstStatesOfADuplicatedInstanceAreComplete
+{
+	__block NSUInteger incomplete = 0;
+	for (NSUInteger round = 0; round < 40; round++) {
+		FxGripEffectTestEffect *effect = [self makeDuplicatedEffectOfClass:FxGripEffectTestEffect.class];
+		[effect notifier];
+		dispatch_apply(12, dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^(size_t reader) {
+			NSData *state = nil;
+			[effect pluginState:&state atTime:kCMTimeZero quality:kFxQuality_HIGH error:NULL];
+			NSKeyedUnarchiver *coder = [NSKeyedUnarchiver.alloc initForReadingFromData:state error:NULL];
+			if ([coder decodeDoubleAtIndex:kEffectTestFloat] != 0.75 || [coder decodeDoubleAtIndex:kEffectTestChild] != 0.75) {
+				@synchronized (self) {
+					incomplete++;
+				}
+			}
+		});
+	}
+	XCTAssertEqual(incomplete, (NSUInteger)0);
+}
+
+/*! @abstract The parameter-changed callback finds the parameters of a duplicated instance. */
+- (void)testAParameterChangeReachesTheParametersOfADuplicatedInstance
+{
+	FxGripEffectTestEffect *effect = [self makeDuplicatedEffectOfClass:FxGripEffectTestEffect.class];
+
+	XCTAssertTrue([effect parameterChanged:kEffectTestFloat atTime:kCMTimeZero error:NULL]);
+
+	XCTAssertEqual(effect.parameters.count, (NSUInteger)3);
+}
+
+/*! @abstract A duplicated instance takes its parameters from the records its document stored: a parameter added while the effect ran is there, and a removed one is not. */
+- (void)testADuplicatedInstanceFollowsTheStoredParameterRecords
+{
+	FxGripEffectTestSlowDataEffect *effect = (FxGripEffectTestSlowDataEffect *)[self makeDuplicatedEffectOfClass:FxGripEffectTestSlowDataEffect.class];
+	FxGripParameterData *records = [FxGripParameterData.alloc init];
+	for (NSNumber *parameterID in @[@(kEffectTestFloat), @(kEffectTestToggle)]) {
+		[records extAPIParameterAdd:[NSNotification notificationWithName:FxGripNotifyAPI_ParameterAddName object:effect userInfo:@{
+			FxGripNotifyAPI_ParameterKey: @{ kFxParameterProperty_Id: parameterID, kFxParameterProperty_Type: kFxParameterType_Float, kFxParameterProperty_Name: @"Stored" }
+		}]];
+	}
+	effect.stagedData = records;
+	NSData *state = nil;
+
+	XCTAssertTrue([effect pluginState:&state atTime:kCMTimeZero quality:kFxQuality_HIGH error:NULL]);
+
+	XCTAssertEqualObjects([NSSet setWithArray:effect.parameters.allKeys], ([NSSet setWithObjects:@(kEffectTestFloat), @(kEffectTestToggle), nil]));
+}
+
+/*! @abstract An add pass that follows a duplicate's load starts from no parameter objects, so it adds every parameter. */
+- (void)testAnAddPassAfterADuplicateLoadDiscardsTheLoadedObjects
+{
+	FxGripEffectTestEffect *effect = [self makeDuplicatedEffectOfClass:FxGripEffectTestEffect.class];
+	NSData *state = nil;
+	[effect pluginState:&state atTime:kCMTimeZero quality:kFxQuality_HIGH error:NULL];
+	id<FxGripParameter> loaded = effect.parameters[@(kEffectTestFloat)];
+	XCTAssertNotNil(loaded);
+
+	NSError *error = nil;
+	[effect addParametersWithError:&error];
+
+	XCTAssertNotEqual(effect.parameters[@(kEffectTestFloat)], loaded);
+}
+
+/*! @abstract An instance the host asked to add parameters is not treated as a duplicate. */
+- (void)testAnInstanceWithAddedParametersIsNotPreparedAsADuplicate
+{
+	FxGripEffectTestEffect *effect = [self makeDuplicatedEffectOfClass:FxGripEffectTestEffect.class];
+	[effect addParametersWithError:NULL];
+	__block NSUInteger joined = 0;
+	[self onEffect:effect observeName:FxGripTileableEffectAddedToDocumentName usingBlock:^(NSNotification *notification) {
+		joined++;
+	}];
+	NSData *state = nil;
+
+	XCTAssertTrue([effect pluginState:&state atTime:kCMTimeZero quality:kFxQuality_HIGH error:NULL]);
+
+	XCTAssertEqual(joined, (NSUInteger)0);
+	XCTAssertFalse(effect.addedToDocument);
 }
 
 #pragma mark Parameter registry
