@@ -73,6 +73,6 @@ jobs:
           1. Update FxFactory and launch it once so it installs the new \`/Library/Frameworks/FxFactory.framework\`.
           2. Run \`Scripts/make-fxfactory-stub.sh --publish <FxFactory-SDK clone>\`.
           3. Set the Actions variable \`FXFACTORY_VERSION\` to \`${LATEST}\`, or update its default in \`.github/workflows/ci.yml\`.
-          4. Build FxGrip against the new framework and review header changes in \`FxGripFxFactory\`.
+          4. Build FxGrip against the new framework and review header changes in \`FxGripFxFactoryProvider\`.
           EOF
           )"
