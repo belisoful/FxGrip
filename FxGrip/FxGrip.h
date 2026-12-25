@@ -65,6 +65,7 @@ FOUNDATION_EXPORT const unsigned char FxGripVersionString[];
 #import <FxGrip/FxGripTileableEffect+ColorGamut.h>
 #import <FxGrip/FxGripTileableEffect+CustomUI.h>
 #import <FxGrip/FxGripTileableEffect+Extensions.h>
+#import <FxGrip/FxGripTileableEffect+Keyframes.h>
 #import <FxGrip/FxGripTileableEffect+Notifications.h>
 #import <FxGrip/FxGripTileableEffect+OOBParameterAccess.h>
 #import <FxGrip/FxGripTileableEffect+Parameters.h>

@@ -96,4 +96,9 @@
 /*! A workflow mailbox record or document could not be read or written. */
 #define kFxGripError_WorkflowMailbox			(kFxError_ThirdPartyDeveloperStart + 38001)
 
+/*! A keyframe preset names a parameter that takes no keyframe values, has no values, or has no effect time to span. */
+#define kFxGripError_KeyframesInvalid			(kFxError_ThirdPartyDeveloperStart + 39000)
+/*! The host refuses to write a keyframe value, or supplies no keyframe API. */
+#define kFxGripError_KeyframesRefused			(kFxError_ThirdPartyDeveloperStart + 39001)
+
 #endif

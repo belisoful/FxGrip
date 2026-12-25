@@ -159,6 +159,8 @@ FxGrip is adoptable in layers. A plug-in links one utility, wraps the host API, 
 - ``kFxGripError_FCPXMLIncompatible``
 - ``kFxGripError_WorkflowUnavailable``
 - ``kFxGripError_WorkflowMailbox``
+- ``kFxGripError_KeyframesInvalid``
+- ``kFxGripError_KeyframesRefused``
 
 ### The framework's version
 

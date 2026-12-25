@@ -560,6 +560,7 @@
 				"Utilities/FxGripTileableEffect+ColorGamut.h",
 				"Utilities/FxGripTileableEffect+CustomUI.h",
 				"Utilities/FxGripTileableEffect+Extensions.h",
+				"Utilities/FxGripTileableEffect+Keyframes.h",
 				"Utilities/FxGripTileableEffect+Notifications.h",
 				"Utilities/FxGripTileableEffect+OOBParameterAccess.h",
 				"Utilities/FxGripTileableEffect+Parameters.h",

@@ -85,6 +85,29 @@ Selecting a preset name applies it through the presets API and records the name 
 
 The managed per-tag folder is watched. A file added, removed, or renamed there rebuilds the menu on the host and remaps the recorded selection name to its new index.
 
+## Keyframe presets
+
+A preset can also animate a parameter. The `Keyframes` category on `FxGripTileableEffect` replaces a
+parameter's keyframes with a list of values spread over the effect's duration, in one undo step. Call
+it from the menu's manage selector:
+
+```objc
+- (BOOL)manageFade:(FxParameterId)parameterID atTime:(CMTime)time error:(NSError **)error
+{
+    return [self setKeyframeValues:@[@1.0, @0.0]
+                       atFractions:nil
+                       ofParameter:kMyOpacityID
+                      segmentStyle:kFxKeyframeSegmentStyle_EaseOutCurrentEaseInNext
+                          undoName:@"Fade Out"
+                             error:error];
+}
+```
+
+`atFractions:` places each value from 0, the effect's start, through 1, its end. Nil spreads the
+values evenly. The parameter is a float, percent, angle, or integer parameter.
+`removeKeyframesOfParameter:error:` clears a parameter of any type. The keyframes hold times, so they
+do not follow the effect when its duration changes.
+
 ## Topics
 
 ### Model and API
