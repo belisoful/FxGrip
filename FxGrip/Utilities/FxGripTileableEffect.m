@@ -609,7 +609,9 @@
 	value = [props objectForKey:kFxPropertyKey_PixelTransformSupport];
 	if (value != nil) {
 		_pixelTransformSupport = [value unsignedLongValue];
-	} else if (_pixelTransformSupport != kFxPixelTransform_ScaleTranslate) {
+	} else {
+		// Motion treats a missing key as scale only, not as the documented ScaleTranslate default, and then
+		// gives the effect tiles centered on the origin. The key is always written.
 		[props setObject:[NSNumber numberWithUnsignedLong:_pixelTransformSupport] forKey:kFxPropertyKey_PixelTransformSupport];
 	}
 	

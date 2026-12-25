@@ -36,7 +36,7 @@ An extension or a category reads these flags to know which host APIs are valid a
 - `variesWhenParamsAreStatic` → the output varies over time while the parameters stay static.
 - `changesOutputSize` → the effect changes the output image size.
 - `mayRemapTime` → the effect remaps the timeline time of its input.
-- `pixelTransformSupport` → the effect's support for pixel-transform rendering.
+- `pixelTransformSupport` → the effect's support for pixel-transform rendering. The dictionary always states it: Motion treats a missing key as scale only, not as the documented scale-and-translate default.
 
 `FxGripTileableEffect (PluginProperties)` reads the property dictionary from the registration record instead when `isEffectPropertiesInInfo` is YES, so a plug-in declares its FxPlug properties in the plist. The base returns NO, and a subclass opts in by overriding.
 

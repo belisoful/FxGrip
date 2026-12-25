@@ -540,7 +540,8 @@ extern NSString * _Nonnull const FxGripTileableEffectExtKey;
 @property (assign, readwrite, nonatomic) BOOL usesNonmatchingTextureLayout;
 /*! Whether the effect draws in screen space instead of image space. */
 @property (assign, readwrite, nonatomic) BOOL drawsInScreenSpace;
-/*! The effect's support for pixel-transform rendering. */
+/*! The effect's support for pixel-transform rendering. The host always receives this value, because
+	Motion treats a missing key as scale only instead of the documented scale-and-translate default. */
 @property (assign, readwrite, nonatomic) FxPixelTransformSupport pixelTransformSupport;
 
 /*!

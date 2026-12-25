@@ -492,7 +492,7 @@ static NSData *FxGripEffectTestState(void)
 	XCTAssertFalse(effect.finishedProperties, @"a refused call leaves the properties unlocked");
 }
 
-/*! @abstract The defaults write only the FxPlug keys that differ from the FxPlug default, and the call locks the properties. */
+/*! @abstract The defaults write only the FxPlug keys that differ from the FxPlug default, plus the pixel transform support Motion needs stated, and the call locks the properties. */
 - (void)testPropertiesWritesOnlyTheKeysThatDifferFromTheFxPlugDefaults
 {
 	FxGripEffectTestEffect *effect = [self makeEffect];
@@ -509,7 +509,8 @@ static NSData *FxGripEffectTestState(void)
 	XCTAssertNil(properties[kFxPropertyKey_ChangesOutputSize], @"YES matches the FxGrip default");
 	XCTAssertNil(properties[kFxPropertyKey_MayRemapTime]);
 	XCTAssertNil(properties[kFxPropertyKey_DesiredProcessingColorInfo]);
-	XCTAssertNil(properties[kFxPropertyKey_PixelTransformSupport]);
+	XCTAssertEqualObjects(properties[kFxPropertyKey_PixelTransformSupport], @(kFxPixelTransform_ScaleTranslate),
+						  @"Motion treats a missing key as scale only");
 	XCTAssertTrue(effect.finishedProperties);
 }
 
