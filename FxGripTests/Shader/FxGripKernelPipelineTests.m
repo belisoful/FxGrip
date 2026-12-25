@@ -164,7 +164,8 @@ static FxImageTile *FxGripKernelScaledTile(FxRect bounds, double scaleX, double 
 /*! @abstract The shared pipeline is one object per Metal source and metadata. */
 - (void)testTheSharedPipelineIsOnePerSourceAndMetadata
 {
-	NSString *metal = FxGripKernelTestMetalSource(@"GripBlur");
+	// A source of its own, because another test class may already share a GripBlur pipeline.
+	NSString *metal = [FxGripKernelTestMetalSource(@"GripBlur") stringByAppendingString:@"\n// shared pipeline test\n"];
 	FxGripKernelLayout *layout = FxGripKernelTestLayout(@"GripBlur", NULL);
 	FxGripShaderMetadata *metadata = FxGripKernelTestMetadata(@"GripBlur", NULL);
 	FxGripShaderMetadata *other = FxGripKernelTestMetadata(@"GripInspect", NULL);
