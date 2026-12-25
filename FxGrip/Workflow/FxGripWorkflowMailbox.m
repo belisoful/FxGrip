@@ -33,6 +33,13 @@ static NSError *FxGripWorkflowError(NSInteger code, NSString *description)
 						   userInfo:@{NSLocalizedDescriptionKey: description}];
 }
 
+/*! Reads the dictionary in a property list file; nil when the file holds any other object. */
+static NSDictionary *FxGripWorkflowDictionaryAtURL(NSURL *fileURL)
+{
+	id dictionary = [NSDictionary dictionaryWithContentsOfURL:fileURL error:NULL];
+	return [dictionary isKindOfClass:NSDictionary.class] ? dictionary : nil;
+}
+
 static NSDictionary *FxGripWorkflowTimeDictionary(CMTime time)
 {
 	if (!CMTIME_IS_NUMERIC(time)) {
@@ -198,7 +205,7 @@ static CMTime FxGripWorkflowTimeFromDictionary(id dictionary)
 
 - (instancetype)initWithFileURL:(NSURL *)fileURL
 {
-	NSDictionary *dictionary = [NSDictionary dictionaryWithContentsOfURL:fileURL error:NULL];
+	NSDictionary *dictionary = FxGripWorkflowDictionaryAtURL(fileURL);
 	NSString *xml = dictionary[@"fcpxml"];
 	NSString *pluginUUID = dictionary[@"pluginUUID"];
 	if (![xml isKindOfClass:NSString.class] || ![pluginUUID isKindOfClass:NSString.class]) {
@@ -417,7 +424,7 @@ static CMTime FxGripWorkflowTimeFromDictionary(id dictionary)
 {
 	NSMutableArray *records = [NSMutableArray array];
 	for (NSURL *file in [self filesInFolder:folder withExtension:@"plist"]) {
-		NSDictionary *dictionary = [NSDictionary dictionaryWithContentsOfURL:file error:NULL];
+		NSDictionary *dictionary = FxGripWorkflowDictionaryAtURL(file);
 		FxGripWorkflowInstanceRecord *record = dictionary ? [[FxGripWorkflowInstanceRecord alloc] initWithDictionary:dictionary] : nil;
 		if (record != nil) {
 			[records addObject:record];
@@ -469,7 +476,7 @@ static CMTime FxGripWorkflowTimeFromDictionary(id dictionary)
 
 - (NSDictionary<NSString *, id> *)extensionPresence
 {
-	return [NSDictionary dictionaryWithContentsOfURL:[self.rootURL URLByAppendingPathComponent:FxGripWorkflowExtensionFile] error:NULL];
+	return FxGripWorkflowDictionaryAtURL([self.rootURL URLByAppendingPathComponent:FxGripWorkflowExtensionFile]);
 }
 
 - (BOOL)isExtensionPresentWithin:(NSTimeInterval)age
