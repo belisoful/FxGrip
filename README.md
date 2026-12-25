@@ -25,6 +25,10 @@ FxGrip wraps the FxPlug host API protocols and adds its own APIs, a parameter mo
 
 FxGrip is adoptable in layers. A plug-in links one utility, wraps the host API, adopts the parameter subsystem through a host, or subclasses the effect base for the whole framework. The DocC catalog's *Adoption* article maps the levels.
 
+## Examples
+
+[FxGrip-Examples](https://github.com/belisoful/FxGrip-Examples) ports Apple's ten FxPlug 4.3.5 examples to FxGrip. Its `changes` folder holds an HTML page for each example that compares Apple's code with the port. Apple's unchanged files are not in that repository. A script copies them from your copy of the FxPlug SDK.
+
 ## Requirements
 
 - macOS 13.5 or later (`FxGripRealityKit` requires macOS 15.0)
