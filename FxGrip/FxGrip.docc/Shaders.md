@@ -82,8 +82,8 @@ fragment float4 fxGripShaderFragment(FxGripShaderVertexOut in [[stage_in]],
 }
 ```
 
-A source may hold several blocks. Their parameter arrays concatenate in source order, and any
-other top-level key may appear in one block only. Top-level keys the scanner does not recognize
+A source may hold several blocks. Their `parameters` and `values` arrays concatenate in source
+order, and any other top-level key may appear in one block only. Top-level keys the scanner does not recognize
 pass through in ``FxGripShaderMetadata/properties``.
 
 ### Parameter records
@@ -100,6 +100,45 @@ vocabulary:
 The `id` is the parameter's identity in saved projects, and `key` is its binding to the shader.
 Renaming a shader symbol changes `key` and leaves saved values intact. IDs run from 1 through
 ``kFxGripShaderParameterIdMaximum``. FxGrip and the host reserve the IDs above it.
+
+### Values the plug-in computes
+
+A shader can need a number that no control holds, such as a color computed from a custom
+parameter. The `values` array declares it without a parameter:
+
+```metal
+/* FxGripShader
+{
+    parameters: [
+        { id: 1, type: "angle", name: "Hue", key: "hue" },
+    ],
+    values: [
+        { key: "tint", type: "rgb" },
+        { key: "STEPS", type: "integer", constant: true },
+    ],
+}
+*/
+```
+
+A value has a `key` and a `type`, and takes `constant`, `allowContinuousConstant`, and `pixelUnits`
+as a parameter record does. The type is one that holds numbers: `float`, `percent`, `angle`,
+`integer`, `menu`, `toggle`, `switch`, `point`, `rgb`, or `rgba`. The host creates no parameter for
+it, so it has no `id`, no control, and nothing in the saved document. The effect sets it in
+``FxGripShaderEffect/shaderValuesAtTime:``:
+
+```objc
+- (FxGripShaderValues *)shaderValuesAtTime:(CMTime)renderTime
+{
+    FxGripShaderValues *values = [super shaderValuesAtTime:renderTime];
+    [values setComponents:[self tintAtTime:renderTime] forKey:@"tint"];
+    [values setDouble:4 forKey:@"STEPS"];
+    return values;
+}
+```
+
+A value binds to the shader the way a parameter with the same `key` does. A uniform member whose
+value is not set stays zero, and a required constant whose value is not set refuses the pipeline.
+The kernel path binds values the same way.
 
 ### Custom parameter types
 
@@ -234,7 +273,8 @@ The render thread cannot use the retrieval API, so the effect reads the paramete
 ``FxGripShaderValues`` snapshot, and the effect encodes it under ``kFxGripShaderValuesCoderKey``
 with the host's working primaries and the processing color info. The render decodes the snapshot
 and hands it to the pipeline. A parameter the host has not created contributes no value. A
-subclass overrides ``FxGripShaderEffect/shaderValuesAtTime:`` to adjust or add values.
+subclass overrides ``FxGripShaderEffect/shaderValuesAtTime:`` to adjust or add values (see "Values
+the plug-in computes").
 
 ### Color space
 
@@ -312,6 +352,7 @@ a broken shader reports the same error on every render without compiling again.
 
 - ``kFxGripShaderProperty_Version``
 - ``kFxGripShaderProperty_Parameters``
+- ``kFxGripShaderProperty_Values``
 - ``kFxGripShaderProperty_ColorSpace``
 - ``kFxGripShaderProperty_Transfer``
 - ``kFxGripShaderProperty_Primaries``

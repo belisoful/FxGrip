@@ -110,7 +110,8 @@ NS_ASSUME_NONNULL_BEGIN
 	- A parameter the host has not created, or any other type → no value.
 
 	A subclass overrides this to adjust or add values, and calls super for the bound
-	parameters.
+	parameters. The records under the metadata's `values` key contribute nothing here, so the
+	override sets each of them by its key.
 */
 - (FxGripShaderValues *)shaderValuesAtTime:(CMTime)renderTime;
 

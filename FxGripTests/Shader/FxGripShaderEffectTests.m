@@ -409,6 +409,19 @@ static NSString *FxGripShaderEffectTestSource(NSString *body)
 
 #pragma mark Values
 
+/*! @abstract A value declared for the render creates no parameter and contributes nothing until a subclass sets it. */
+- (void)testADeclaredValueIsNoParameter
+{
+	FxGripShaderTestEffect *effect = [self effectWithSource:FxGripShaderEffectTestSource(
+		@"{ parameters: [ { id: 1, type: \"float\", name: \"Gain\", key: \"gain\" } ], values: [ { key: \"tint\", type: \"rgb\" } ] }")];
+	[self createShaderParametersOfEffect:effect];
+	[self stageRetrievalOnEffect:effect].floatValue = 2;
+
+	XCTAssertEqualObjects([[effect parametersConfiguration] valueForKey:kFxParameterProperty_Id], (@[@1]));
+	XCTAssertNil([effect shaderParameterForKey:@"tint"]);
+	XCTAssertEqualObjects([effect shaderValuesAtTime:FxGripParamClassTestTime(0, 1)].keys, (@[@"gain"]));
+}
+
 /*! @abstract Each created keyed parameter contributes its value, and a type with no scalar value contributes none. */
 - (void)testEachCreatedParameterContributesItsValue
 {

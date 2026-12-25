@@ -98,7 +98,7 @@ FOUNDATION_EXPORT NSUInteger FxGripShaderComponentCountForType(FxParameterType t
 	@discussion	Introduced in FxGrip 0.1.0. A state belongs to one device, one destination pixel
 				format, and one set of function-constant values. The uniform layout comes from the
 				reflected struct at fragment buffer kFxGripShaderUniformBufferIndex. Each struct member
-				whose name matches the key of a non-constant parameter binds that parameter at the
+				whose name matches the key of a non-constant parameter or value binds it at the
 				member's reflected offset. Every other member stays zero. Each fragment texture argument
 				whose name matches the key of an image or gradient parameter binds that parameter's
 				image at the argument's reflected index.

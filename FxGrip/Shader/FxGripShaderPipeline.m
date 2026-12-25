@@ -339,10 +339,25 @@ FxGripShaderTile FxGripShaderMakeTile(FxImageTile *destinationImage,
 	return tile;
 }
 
+NSString *FxGripShaderBindingLabel(NSDictionary *record)
+{
+	NSNumber *parameterID = record[kFxParameterProperty_Id];
+	if (parameterID == nil) {
+		return [NSString stringWithFormat:@"value \"%@\"", record[kFxGripShaderProperty_Key]];
+	}
+	return [NSString stringWithFormat:@"parameter %d", parameterID.intValue];
+}
+
+/*! Every record that may bind a shader symbol: the parameters, then the values. */
+static NSArray<NSDictionary *> *FxGripShaderBindings(FxGripShaderMetadata *metadata)
+{
+	return [metadata.allParameters arrayByAddingObjectsFromArray:metadata.values];
+}
+
 NSArray<NSString *> *FxGripShaderConstantKeys(FxGripShaderMetadata *metadata)
 {
 	NSMutableArray<NSString *> *constantKeys = [NSMutableArray array];
-	for (NSDictionary *record in metadata.allParameters) {
+	for (NSDictionary *record in FxGripShaderBindings(metadata)) {
 		if ([record[kFxGripShaderProperty_Constant] boolValue]) {
 			[constantKeys addObject:record[kFxGripShaderProperty_Key]];
 		}
@@ -353,7 +368,7 @@ NSArray<NSString *> *FxGripShaderConstantKeys(FxGripShaderMetadata *metadata)
 NSSet<NSString *> *FxGripShaderPixelUnitKeys(FxGripShaderMetadata *metadata)
 {
 	NSMutableSet<NSString *> *pixelUnitKeys = [NSMutableSet set];
-	for (NSDictionary *record in metadata.allParameters) {
+	for (NSDictionary *record in FxGripShaderBindings(metadata)) {
 		if ([record[kFxGripShaderProperty_PixelUnits] boolValue]) {
 			[pixelUnitKeys addObject:record[kFxGripShaderProperty_Key]];
 		}
@@ -958,7 +973,7 @@ id _Nullable FxGripShaderEntryOrError(id entry, NSError **error)
 	for (NSString *name in declared) {
 		if (declared[name].required && ![_constantKeys containsObject:name]) {
 			FxGripShaderFail(error, kFxGripError_ShaderBindingInvalid, [NSString stringWithFormat:
-				@"The function constant \"%@\" is bound by no constant parameter.", name], nil);
+				@"The function constant \"%@\" is bound by no constant parameter or value.", name], nil);
 			return nil;
 		}
 	}
@@ -976,7 +991,7 @@ id _Nullable FxGripShaderEntryOrError(id entry, NSError **error)
 			}
 			continue;
 		}
-		NSDictionary *record = [self.metadata parameterForKey:key];
+		NSDictionary *record = [self.metadata bindingForKey:key];
 		MTLDataType scalar = MTLDataTypeNone;
 		NSUInteger count = 0;
 		if (!FxGripShaderScalarType(constant.type, &scalar, &count)) {
@@ -984,11 +999,11 @@ id _Nullable FxGripShaderEntryOrError(id entry, NSError **error)
 				@"The function constant \"%@\" has a type no parameter can set.", key], nil);
 			return nil;
 		}
-		NSUInteger expected = FxGripShaderComponentCountForType(record.parameterType);
+		NSUInteger expected = FxGripShaderComponentCountForType([self.metadata bindingTypeForKey:key]);
 		if (count != expected) {
 			FxGripShaderFail(error, kFxGripError_ShaderBindingInvalid, [NSString stringWithFormat:
-				@"The function constant \"%@\" has %lu components and parameter %d binds %lu.",
-				key, (unsigned long)count, record.parameterID, (unsigned long)expected], nil);
+				@"The function constant \"%@\" has %lu components and %@ binds %lu.",
+				key, (unsigned long)count, FxGripShaderBindingLabel(record), (unsigned long)expected], nil);
 			return nil;
 		}
 		uint8_t bytes[16] = { 0 };
@@ -1141,11 +1156,11 @@ id _Nullable FxGripShaderEntryOrError(id entry, NSError **error)
 {
 	NSMutableArray<FxGripShaderUniformMember *> *members = [NSMutableArray array];
 	for (MTLStructMember *structMember in structType.members) {
-		NSDictionary *record = [self.metadata parameterForKey:structMember.name];
+		NSDictionary *record = [self.metadata bindingForKey:structMember.name];
 		if (record == nil || [record[kFxGripShaderProperty_Constant] boolValue]) {
 			continue;
 		}
-		NSUInteger expected = FxGripShaderComponentCountForType(record.parameterType);
+		NSUInteger expected = FxGripShaderComponentCountForType([self.metadata bindingTypeForKey:structMember.name]);
 		if (expected == 0) {
 			FxGripShaderFail(error, kFxGripError_ShaderBindingInvalid, [NSString stringWithFormat:
 				@"Parameter %d has a type that binds to no uniform member.", record.parameterID], nil);
@@ -1155,8 +1170,8 @@ id _Nullable FxGripShaderEntryOrError(id entry, NSError **error)
 		NSUInteger count = 0;
 		if (!FxGripShaderScalarType(structMember.dataType, &scalar, &count) || count != expected) {
 			FxGripShaderFail(error, kFxGripError_ShaderBindingInvalid, [NSString stringWithFormat:
-				@"The uniform member \"%@\" needs a scalar or vector of %lu components for parameter %d.",
-				structMember.name, (unsigned long)expected, record.parameterID], nil);
+				@"The uniform member \"%@\" needs a scalar or vector of %lu components for %@.",
+				structMember.name, (unsigned long)expected, FxGripShaderBindingLabel(record)], nil);
 			return nil;
 		}
 		FxGripShaderUniformMember *member = NARC_AUTORELEASE([FxGripShaderUniformMember new]);
@@ -1178,14 +1193,14 @@ id _Nullable FxGripShaderEntryOrError(id entry, NSError **error)
 		if (binding.type != MTLBindingTypeTexture) {
 			continue;
 		}
-		NSDictionary *record = [self.metadata parameterForKey:binding.name];
+		NSDictionary *record = [self.metadata bindingForKey:binding.name];
 		if (record == nil) {
 			continue;
 		}
-		FxParameterType type = record.parameterType;
+		FxParameterType type = [self.metadata bindingTypeForKey:binding.name];
 		if (type != FxParameterType_ImageRef && type != FxParameterType_Gradient) {
 			FxGripShaderFail(error, kFxGripError_ShaderBindingInvalid, [NSString stringWithFormat:
-				@"Parameter %d has a type that binds to no texture.", record.parameterID], nil);
+				@"The texture \"%@\" names %@, whose type binds to no texture.", binding.name, FxGripShaderBindingLabel(record)], nil);
 			return nil;
 		}
 		if (((id<MTLTextureBinding>)binding).textureType != MTLTextureType2D) {

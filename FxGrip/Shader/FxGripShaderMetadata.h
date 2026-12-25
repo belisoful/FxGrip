@@ -34,6 +34,8 @@ NS_ASSUME_NONNULL_BEGIN
 #define kFxGripShaderProperty_Version			@"version"
 /*! The top-level metadata key for the array of parameter configuration records. */
 #define kFxGripShaderProperty_Parameters		@"parameters"
+/*! The top-level metadata key for the array of values the plug-in computes for the render, which are no parameters. */
+#define kFxGripShaderProperty_Values			@"values"
 /*! The top-level metadata key for the color space the shader expects. */
 #define kFxGripShaderProperty_ColorSpace		@"colorSpace"
 /*! The color-space key for the transfer function: "linear" or "gamma". */
@@ -89,7 +91,7 @@ typedef FxParameterType (^FxGripShaderTypeResolver)(NSString *typeName);
 				same place the Metal compiler ends it. The body is JSON5, so it accepts trailing
 				commas and line comments. A parameter record uses the parameter configuration
 				vocabulary the rest of FxGrip uses, so every parameter type FxGrip creates is available
-				to a shader. A source may hold several blocks. Their parameter arrays concatenate in source order.
+				to a shader. A source may hold several blocks. Their parameter and value arrays concatenate in source order.
 				Any other top-level key may appear in one block only. Top-level keys the scanner does
 				not recognize pass through in properties. Validation applies these rules:
 
@@ -105,6 +107,10 @@ typedef FxParameterType (^FxGripShaderTypeResolver)(NSString *typeName);
 	- Any other type → never a constant.
 	- `pixelUnits` → optional boolean; requires `key`; true only on a float or integer type.
 	- A group's nested parameters → an array whose children follow the same rules.
+	- `values` → an array of objects, each a value the plug-in computes for the render. A value needs
+	  a `key` no parameter or other value has and a `type` that binds to a uniform member. It takes
+	  `constant`, `allowContinuousConstant`, and `pixelUnits` with the rules above. It needs no `id`
+	  or `name`, because the host creates no parameter for it.
 	- `colorSpace` → an object holding only `transfer` and `primaries`.
 	- `version` → optional; an integer from 1 through kFxGripShaderMetadataVersion.
 */
@@ -146,7 +152,10 @@ typedef FxParameterType (^FxGripShaderTypeResolver)(NSString *typeName);
 /*! Every parameter record in source order, each group's children following the group. */
 @property (readonly, copy) NSArray<NSDictionary<NSString *, id> *> *allParameters;
 
-/*! The merged top-level keys of every block, with parameters concatenated. */
+/*! The records of the values the plug-in computes for the render, in source order. */
+@property (readonly, copy) NSArray<NSDictionary<NSString *, id> *> *values;
+
+/*! The merged top-level keys of every block, with parameters and values concatenated. */
 @property (readonly, copy) NSDictionary<NSString *, id> *properties;
 
 /*! The number of metadata blocks in the source. */
@@ -160,6 +169,12 @@ typedef FxParameterType (^FxGripShaderTypeResolver)(NSString *typeName);
 
 /*! The parameter record whose key matches, at any nesting depth; nil when none does. */
 - (nullable NSDictionary<NSString *, id> *)parameterForKey:(NSString *)key;
+
+/*! The record that binds the shader symbol: the parameter or the value whose key matches; nil when none does. */
+- (nullable NSDictionary<NSString *, id> *)bindingForKey:(NSString *)key;
+
+/*! The parameter type of the parameter or value whose key matches; FxParameterType_None when none does. */
+- (FxParameterType)bindingTypeForKey:(NSString *)key;
 
 /*! The parameter record with the ID, at any nesting depth; nil when none has it. */
 - (nullable NSDictionary<NSString *, id> *)parameterWithID:(FxParameterId)parameterID;

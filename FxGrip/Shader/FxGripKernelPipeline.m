@@ -170,11 +170,11 @@
 {
 	NSMutableArray<FxGripKernelBoundMember *> *members = [NSMutableArray array];
 	for (FxGripKernelMember *member in self.layout.uniformsMembers) {
-		NSDictionary *record = [self.metadata parameterForKey:member.name];
+		NSDictionary *record = [self.metadata bindingForKey:member.name];
 		if (record == nil || [record[kFxGripShaderProperty_Constant] boolValue]) {
 			continue;
 		}
-		NSUInteger expected = FxGripShaderComponentCountForType(record.parameterType);
+		NSUInteger expected = FxGripShaderComponentCountForType([self.metadata bindingTypeForKey:member.name]);
 		if (expected == 0) {
 			FxGripShaderFail(error, kFxGripError_ShaderBindingInvalid, [NSString stringWithFormat:
 				@"Parameter %d has a type that binds to no uniform member.", record.parameterID], nil);
@@ -183,8 +183,8 @@
 		MTLDataType scalar = FxGripKernelMetalDataType(member.scalarType, 1);
 		if (scalar == MTLDataTypeNone || member.componentCount != expected) {
 			FxGripShaderFail(error, kFxGripError_ShaderBindingInvalid, [NSString stringWithFormat:
-				@"The uniform member \"%@\" needs a scalar or vector of %lu components for parameter %d.",
-				member.name, (unsigned long)expected, record.parameterID], nil);
+				@"The uniform member \"%@\" needs a scalar or vector of %lu components for %@.",
+				member.name, (unsigned long)expected, FxGripShaderBindingLabel(record)], nil);
 			return members;
 		}
 		FxGripKernelBoundMember *bound = NARC_AUTORELEASE([FxGripKernelBoundMember new]);
@@ -202,19 +202,19 @@
 {
 	NSMutableDictionary<NSString *, NSDictionary *> *records = [NSMutableDictionary dictionary];
 	for (FxGripKernelTexture *texture in self.layout.textures) {
-		NSDictionary *record = [self.metadata parameterForKey:texture.name];
+		NSDictionary *record = [self.metadata bindingForKey:texture.name];
 		if (record == nil) {
 			continue;
 		}
 		if (texture.access == FxGripKernelTextureAccessReadWrite) {
 			FxGripShaderFail(error, kFxGripError_ShaderBindingInvalid, [NSString stringWithFormat:
-				@"The destination \"%@\" cannot bind parameter %d.", texture.name, record.parameterID], nil);
+				@"The destination \"%@\" cannot bind %@.", texture.name, FxGripShaderBindingLabel(record)], nil);
 			return records;
 		}
-		FxParameterType type = record.parameterType;
+		FxParameterType type = [self.metadata bindingTypeForKey:texture.name];
 		if (type != FxParameterType_ImageRef && type != FxParameterType_Gradient) {
 			FxGripShaderFail(error, kFxGripError_ShaderBindingInvalid, [NSString stringWithFormat:
-				@"Parameter %d has a type that binds to no texture.", record.parameterID], nil);
+				@"The texture \"%@\" names %@, whose type binds to no texture.", texture.name, FxGripShaderBindingLabel(record)], nil);
 			return records;
 		}
 		records[texture.name] = record;
@@ -229,12 +229,12 @@
 		if (constant == nil) {
 			continue;
 		}
-		NSDictionary *record = [self.metadata parameterForKey:key];
-		NSUInteger expected = FxGripShaderComponentCountForType(record.parameterType);
+		NSDictionary *record = [self.metadata bindingForKey:key];
+		NSUInteger expected = FxGripShaderComponentCountForType([self.metadata bindingTypeForKey:key]);
 		if (expected != 1) {
 			return FxGripShaderFail(error, kFxGripError_ShaderBindingInvalid, [NSString stringWithFormat:
-				@"The specialization constant \"%@\" is a scalar and parameter %d binds %lu components.",
-				key, record.parameterID, (unsigned long)expected], nil);
+				@"The specialization constant \"%@\" is a scalar and %@ binds %lu components.",
+				key, FxGripShaderBindingLabel(record), (unsigned long)expected], nil);
 		}
 	}
 	return YES;
@@ -272,7 +272,7 @@
 		FxGripKernelConstant *constant = declared[index];
 		if (compiled[index].required && (constant == nil || ![_constantKeys containsObject:constant.name])) {
 			FxGripShaderFail(error, kFxGripError_ShaderBindingInvalid, [NSString stringWithFormat:
-				@"The function constant at index %@ (\"%@\") is bound by no constant parameter.", index, constant.name ?: compiled[index].name], nil);
+				@"The function constant at index %@ (\"%@\") is bound by no constant parameter or value.", index, constant.name ?: compiled[index].name], nil);
 			return nil;
 		}
 	}

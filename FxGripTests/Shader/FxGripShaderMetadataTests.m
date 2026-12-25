@@ -344,6 +344,53 @@ static NSString *FxGripShaderParameterBlock(NSString *parameter)
 
 #pragma mark Function constants
 
+/*! @abstract Values bind by key across blocks, in source order, and are no parameters. */
+- (void)testValuesBindWithoutParameters
+{
+	FxGripShaderMetadata *metadata = [self scan:[NSString stringWithFormat:@"%@%@",
+		FxGripShaderBlock(@"{ values: [ { key: \"tint\", type: \"rgb\" } ], parameters: [ { id: 1, type: \"float\", name: \"A\", key: \"radius\" } ] }"),
+		FxGripShaderBlock(@"{ values: [ { key: \"STEPS\", type: \"integer\", constant: true } ] }")]];
+
+	XCTAssertEqualObjects([metadata.values valueForKey:kFxGripShaderProperty_Key], (@[@"tint", @"STEPS"]));
+	XCTAssertEqualObjects(metadata.properties[kFxGripShaderProperty_Values], metadata.values);
+	XCTAssertEqual(metadata.allParameters.count, (NSUInteger)1);
+	XCTAssertNil([metadata parameterForKey:@"tint"]);
+	XCTAssertEqualObjects([metadata bindingForKey:@"tint"], metadata.values.firstObject);
+	XCTAssertEqualObjects([metadata bindingForKey:@"radius"], [metadata parameterWithID:1]);
+	XCTAssertNil([metadata bindingForKey:@"missing"]);
+	XCTAssertEqual([metadata bindingTypeForKey:@"tint"], (FxParameterType)FxParameterType_RGB);
+	XCTAssertEqual([metadata bindingTypeForKey:@"radius"], (FxParameterType)FxParameterType_Float);
+	XCTAssertEqual([metadata bindingTypeForKey:@"missing"], (FxParameterType)FxParameterType_None);
+}
+
+/*! @abstract A value needs a key of its own and a type that holds numbers, and follows the constant and pixel-unit rules. */
+- (void)testValuesAreValidated
+{
+	for (NSString *values in @[@"4", @"[ 4 ]", @"[ { type: \"float\" } ]", @"[ { key: \"v\" } ]",
+							   @"[ { key: 4, type: \"float\" } ]", @"[ { key: \"not one\", type: \"float\" } ]",
+							   @"[ { key: \"v\", type: \"gradient\" } ]", @"[ { key: \"v\", type: \"string\" } ]",
+							   @"[ { key: \"v\", type: \"float\" }, { key: \"v\", type: \"float\" } ]",
+							   @"[ { key: \"v\", type: \"float\", constant: true } ]",
+							   @"[ { key: \"v\", type: \"rgb\", pixelUnits: true } ]"]) {
+		NSError *error = [self invalidScanning:FxGripShaderBlock([NSString stringWithFormat:@"{ values: %@ }", values])];
+		XCTAssertEqualObjects(error.userInfo[FxGripShaderMetadataErrorLineKey], @1, @"%@", values);
+	}
+}
+
+/*! @abstract A value that takes a parameter's key is refused at the value's line, whichever block comes first. */
+- (void)testAValueMayNotRepeatAParametersKey
+{
+	NSString *parameter = FxGripShaderParameterBlock(@"{ id: 1, type: \"float\", name: \"A\", key: \"radius\" }");
+	NSString *value = FxGripShaderBlock(@"{ values: [ { key: \"radius\", type: \"float\" } ] }");
+
+	NSError *last = [self invalidScanning:[parameter stringByAppendingString:value]];
+	NSError *first = [self invalidScanning:[value stringByAppendingString:parameter]];
+
+	XCTAssertEqualObjects(last.userInfo[FxGripShaderMetadataErrorLineKey], @4);
+	XCTAssertEqualObjects(first.userInfo[FxGripShaderMetadataErrorLineKey], @1);
+	XCTAssertTrue([last.localizedDescription containsString:@"radius"]);
+}
+
 /*! @abstract A discrete type may be a constant. */
 - (void)testADiscreteTypeMayBeAConstant
 {

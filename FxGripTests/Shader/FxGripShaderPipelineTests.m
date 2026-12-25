@@ -507,6 +507,46 @@ static FxImageTile *FxGripShaderPipelineScaledTile(FxRect bounds, double scaleX,
 	XCTAssertEqual(bytes[state.uniformOffsets[@"byte"].unsignedIntegerValue], (uint8_t)UINT8_MAX);
 }
 
+/*! @abstract A value binds a uniform member and a function constant with no parameter. */
+- (void)testAValueBindsWithoutAParameter
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	NSString *source = FxGripShaderTestSource(
+		@"{ values: [ { key: \"tint\", type: \"rgb\" }, { key: \"STEPS\", type: \"integer\", constant: true },"
+		@"            { key: \"reach\", type: \"float\", pixelUnits: true } ] }",
+		@"constant int STEPS [[function_constant(0)]];\n"
+		@"struct Uniforms { float reach; float3 tint; };\n"
+		@"fragment float4 fxGripShaderFragment(constant Uniforms &u [[buffer(0)]]) { return float4(u.tint.rg, float(STEPS), u.reach); }\n");
+	FxImageTile *destination = FxGripShaderPipelineScaledTile((FxRect){ 0, 0, 2, 2 }, 0.5, 0.5, simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f));
+
+	[self renderSource:source destination:destination sources:@[]
+				values:[self valuesWithComponents:@{ @"tint": @[@0.25, @0.5, @0.75], @"STEPS": @[@3], @"reach": @[@8] }]
+		 hostPrimaries:kFxColorPrimaries_Rec709 colorInfo:kFxImageColorInfo_RGB_LINEAR];
+
+	[self assertPixel:FxGripShaderTestPixel(destination, 0, 0) equals:simd_make_float4(0.25f, 0.5f, 3.0f, 4.0f) accuracy:1e-6f];
+}
+
+/*! @abstract A value that does not fit its member, its constant, or a texture is named in the error. */
+- (void)testAValueThatDoesNotFitIsNamed
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	NSArray<NSString *> *shaders = @[
+		@"struct Uniforms { float2 tint; };\n"
+		@"fragment float4 fxGripShaderFragment(constant Uniforms &u [[buffer(0)]]) { return u.tint.xyxy; }\n",
+		@"constant float2 STEPS [[function_constant(0)]];\n"
+		@"fragment float4 fxGripShaderFragment() { return STEPS.xyxy; }\n",
+		@"fragment float4 fxGripShaderFragment(texture2d<float> tint [[texture(0)]]) { return tint.read(uint2(0)); }\n",
+	];
+	NSArray<NSString *> *names = @[@"value \"tint\"", @"value \"STEPS\"", @"value \"tint\""];
+	for (NSUInteger index = 0; index < shaders.count; index++) {
+		NSString *source = FxGripShaderTestSource(
+			@"{ values: [ { key: \"tint\", type: \"rgb\" }, { key: \"STEPS\", type: \"integer\", constant: true } ] }", shaders[index]);
+		NSError *error = [self stateFailureForSource:source values:[self valuesWithComponents:@{ @"STEPS": @[@3] }]
+												code:kFxGripError_ShaderBindingInvalid];
+		XCTAssertTrue([error.localizedDescription containsString:names[index]], @"%@", error);
+	}
+}
+
 /*! @abstract A member whose component count differs from its parameter's refuses the state. */
 - (void)testAMismatchedMemberRefusesTheState
 {

@@ -72,10 +72,13 @@ FxGripShaderTile FxGripShaderMakeTile(FxImageTile *destinationImage,
 									  NSUInteger textureCount,
 									  simd_float2 pixelScale);
 
-/*! The keys of the metadata's constant parameters, sorted. */
+/*! Names a bound record in an error: `parameter 3`, or `value "color"` for a record that is no parameter. */
+NSString *FxGripShaderBindingLabel(NSDictionary *record);
+
+/*! The keys of the metadata's constant parameters and values, sorted. */
 NSArray<NSString *> *FxGripShaderConstantKeys(FxGripShaderMetadata *metadata);
 
-/*! The keys of the metadata's parameters that set pixelUnits. */
+/*! The keys of the metadata's parameters and values that set pixelUnits. */
 NSSet<NSString *> *FxGripShaderPixelUnitKeys(FxGripShaderMetadata *metadata);
 
 /*! The canonical text of the constant keys' values, which keys a pipeline cache. */

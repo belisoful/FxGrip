@@ -12,6 +12,7 @@
 */
 
 #import "FxGripShaderMetadata.h"
+#import "FxGripShaderPipeline.h"
 #import "FxGripParameterUtility.h"
 #import "FxGripErrors.h"
 #import "FxGrip_ARC.h"
@@ -166,6 +167,9 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 @property (nonatomic, readonly) NSMutableDictionary<NSString *, NSNumber *> *propertyLines;
 @property (nonatomic, readonly) NSMutableArray<NSDictionary *> *parameters;
 @property (nonatomic, readonly) NSMutableArray<NSDictionary *> *allParameters;
+@property (nonatomic, readonly) NSMutableArray<NSDictionary *> *values;
+@property (nonatomic, readonly) NSMutableDictionary<NSString *, NSDictionary *> *valuesByKey;
+@property (nonatomic, readonly) NSMutableArray<NSNumber *> *valueLines;
 @property (nonatomic, readonly) NSMutableDictionary<NSNumber *, NSDictionary *> *parametersByID;
 @property (nonatomic, readonly) NSMutableDictionary<NSString *, NSDictionary *> *parametersByKey;
 @property (nonatomic, assign) FxImageColorInfo processingColorInfo;
@@ -182,6 +186,9 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 		_propertyLines = [NSMutableDictionary new];
 		_parameters = [NSMutableArray new];
 		_allParameters = [NSMutableArray new];
+		_values = [NSMutableArray new];
+		_valuesByKey = [NSMutableDictionary new];
+		_valueLines = [NSMutableArray new];
 		_parametersByID = [NSMutableDictionary new];
 		_parametersByKey = [NSMutableDictionary new];
 		_processingColorInfo = kFxImageColorInfo_RGB_LINEAR;
@@ -196,6 +203,9 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 	NARC_RELEASE(_propertyLines);
 	NARC_RELEASE(_parameters);
 	NARC_RELEASE(_allParameters);
+	NARC_RELEASE(_values);
+	NARC_RELEASE(_valuesByKey);
+	NARC_RELEASE(_valueLines);
 	NARC_RELEASE(_parametersByID);
 	NARC_RELEASE(_parametersByKey);
 	SUPER_DEALLOC();
@@ -213,6 +223,17 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 												 line:line];
 			if (failure != nil) {
 				return failure;
+			}
+			continue;
+		}
+		if ([name isEqualToString:kFxGripShaderProperty_Values]) {
+			// The keys are checked against every parameter, so the values wait for the last block.
+			if (![value isKindOfClass:NSArray.class]) {
+				return [self invalidAtLine:line reason:@"\"values\" must be an array."];
+			}
+			for (id entry in (NSArray *)value) {
+				[self.values addObject:entry];
+				[self.valueLines addObject:@(line)];
 			}
 			continue;
 		}
@@ -284,6 +305,35 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 	return [self addChildrenOfParameter:parameter type:type label:label line:line];
 }
 
+/*! Checks the values of every block once all the parameter keys are known. */
+- (nullable NSError *)validateValues
+{
+	NSUInteger index = 0;
+	for (id entry in self.values) {
+		NSUInteger line = self.valueLines[index].unsignedIntegerValue;
+		if (![entry isKindOfClass:NSDictionary.class]) {
+			return [self invalidAtLine:line reason:[NSString stringWithFormat:@"the value at index %lu is not an object.", (unsigned long)index]];
+		}
+		NSDictionary *value = entry;
+		NSString *key = value[kFxGripShaderProperty_Key];
+		if (key == nil) {
+			return [self invalidAtLine:line reason:[NSString stringWithFormat:@"the value at index %lu needs a \"key\".", (unsigned long)index]];
+		}
+		NSString *label = [NSString stringWithFormat:@"value \"%@\"", key];
+		FxParameterType type = FxGripShaderResolvedType(value[kFxParameterProperty_Type]);
+		if (FxGripShaderComponentCountForType(type) == 0) {
+			return [self invalidAtLine:line reason:[NSString stringWithFormat:@"%@ needs a \"type\" that holds numbers.", label]];
+		}
+		NSError *failure = [self validateBindingOfParameter:value type:type label:label line:line];
+		if (failure != nil) {
+			return failure;
+		}
+		self.valuesByKey[key] = value;
+		index += 1;
+	}
+	return nil;
+}
+
 - (nullable NSError *)validateBindingOfParameter:(NSDictionary *)parameter
 											type:(FxParameterType)type
 										   label:(NSString *)label
@@ -295,7 +345,7 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 			|| [FxGripShaderIdentifierPattern() numberOfMatchesInString:key options:0 range:NSMakeRange(0, [(NSString *)key length])] == 0) {
 			return [self invalidAtLine:line reason:[NSString stringWithFormat:@"%@ has a \"key\" that is not a C identifier.", label]];
 		}
-		if (self.parametersByKey[key] != nil) {
+		if (self.parametersByKey[key] != nil || self.valuesByKey[key] != nil) {
 			return [self invalidAtLine:line reason:[NSString stringWithFormat:@"%@ repeats the \"key\" \"%@\".", label, key]];
 		}
 	}
@@ -381,12 +431,19 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 	if (failure != nil) {
 		return failure;
 	}
+	failure = [self validateValues];
+	if (failure != nil) {
+		return failure;
+	}
 	failure = [self validateColorSpace];
 	if (failure != nil) {
 		return failure;
 	}
 	if (self.parameters.count > 0) {
 		self.properties[kFxGripShaderProperty_Parameters] = self.parameters.copy;
+	}
+	if (self.values.count > 0) {
+		self.properties[kFxGripShaderProperty_Values] = NARC_AUTORELEASE([self.values copy]);
 	}
 	return nil;
 }
@@ -472,6 +529,7 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 {
 	NSDictionary<NSNumber *, NSDictionary *> *_parametersByID;
 	NSDictionary<NSString *, NSDictionary *> *_parametersByKey;
+	NSDictionary<NSString *, NSDictionary *> *_valuesByKey;
 }
 
 + (nullable instancetype)metadataWithSource:(NSString *)source error:(NSError * _Nullable *)error
@@ -553,6 +611,8 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 	if (self != nil) {
 		_parameters = [validator.parameters copy];
 		_allParameters = [validator.allParameters copy];
+		_values = [validator.values copy];
+		_valuesByKey = [validator.valuesByKey copy];
 		_properties = [validator.properties copy];
 		_parametersByID = [validator.parametersByID copy];
 		_parametersByKey = [validator.parametersByKey copy];
@@ -567,6 +627,8 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 {
 	NARC_RELEASE(_parameters);
 	NARC_RELEASE(_allParameters);
+	NARC_RELEASE(_values);
+	NARC_RELEASE(_valuesByKey);
 	NARC_RELEASE(_properties);
 	NARC_RELEASE(_parametersByID);
 	NARC_RELEASE(_parametersByKey);
@@ -576,6 +638,16 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 - (nullable NSDictionary<NSString *, id> *)parameterForKey:(NSString *)key
 {
 	return _parametersByKey[key];
+}
+
+- (nullable NSDictionary<NSString *, id> *)bindingForKey:(NSString *)key
+{
+	return _parametersByKey[key] ?: _valuesByKey[key];
+}
+
+- (FxParameterType)bindingTypeForKey:(NSString *)key
+{
+	return FxGripShaderResolvedType([self bindingForKey:key][kFxParameterProperty_Type]);
 }
 
 - (nullable NSDictionary<NSString *, id> *)parameterWithID:(FxParameterId)parameterID

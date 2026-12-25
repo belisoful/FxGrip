@@ -102,6 +102,23 @@ static FxImageTile *FxGripKernelScaledTile(FxRect bounds, double scaleX, double 
 	return FxGripKernelTestPipeline(@"GripBlur", nil, nil, metadata);
 }
 
+/*! @abstract Values bind a kernel's uniform members and constants as parameters do. */
+- (void)testValuesBindAKernel
+{
+	FxGripKernelPipeline *pipeline = [self blurPipelineWithMetadataBody:
+		@"{ values: [ { key: \"radius\", type: \"float\" }, { key: \"tint\", type: \"rgb\" },"
+		@"            { key: \"TAPS\", type: \"integer\", constant: true }, { key: \"INVERT\", type: \"toggle\", constant: true } ] }"];
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	FxGripShaderValues *values = [self valuesWithComponents:@{ @"radius": @[@2], @"tint": @[@1, @1, @1], @"TAPS": @[@3], @"INVERT": @[@0] }];
+	NSError *error = nil;
+
+	XCTAssertNotNil([pipeline stateForDevice:FxGripShaderTestDevice() values:values error:&error], @"%@", error);
+
+	FxGripKernelPipeline *mismatched = [self blurPipelineWithMetadataBody:@"{ values: [ { key: \"tint\", type: \"float\" } ] }"];
+	error = [self stateFailureOfPipeline:mismatched values:values code:kFxGripError_ShaderBindingInvalid];
+	XCTAssertTrue([error.localizedDescription containsString:@"value \"tint\""], @"%@", error);
+}
+
 - (NSError *)stateFailureOfPipeline:(FxGripKernelPipeline *)pipeline values:(FxGripShaderValues *)values code:(NSInteger)code
 {
 	NSError *error = nil;
