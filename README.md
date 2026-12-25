@@ -52,6 +52,10 @@ Unit tests run without an FxPlug host. The `FxPlugStub` target stands in for the
 
 A change is ready to merge when the Full Check in [AGENTS.md](AGENTS.md#full-check-required-before-commit) passes: arm64 build and test, x86_64 test, AddressSanitizer test, and DocC. CI runs the same four checks.
 
+## Managing installed plug-ins
+
+[KitGrip](https://github.com/belisoful/KitGrip) is a Mac app and a command, `kitgrip`, that manages the plug-ins macOS loads into Final Cut Pro and Motion. It shows every registered copy of a plug-in and which copy a host loads, registers new builds, and cleans up stale registrations.
+
 ## Documentation
 
 The DocC catalog is `FxGrip/FxGrip.docc`. Build it with:
