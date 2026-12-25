@@ -29,6 +29,17 @@
 @property (readonly, retain, nonnull) NSSet *dataClasses;
 
 /*!
+	@method		defaultCustomValueForParameter:
+	@abstract	The value a new custom parameter starts with.
+	@param		parameter	The parameter configuration dictionary.
+	@return		The default value, or nil for an empty mutable dictionary.
+	@discussion	Introduced in FxGrip 0.1.0. addParameter:toEffect: calls this once for each parameter
+				it creates and hands the value to the host. The base returns nil. A subclass whose
+				value is an object of its own class overrides it, so the parameter never holds a value
+				of another class. customValueClasses names the class for decoding. */
++ (nullable NSObject<NSSecureCoding, NSCopying> *)defaultCustomValueForParameter:(nonnull NSDictionary *)parameter;
+
+/*!
 	@method		addParameter:toEffect:
 	@abstract	Adds a custom parameter described by the dictionary to the effect.
 	@param		parameter	The parameter description dictionary.

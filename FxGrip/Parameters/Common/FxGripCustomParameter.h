@@ -55,12 +55,24 @@ FxGripParameter <FxGripCustomParameter, FxGripStateParameter>
 /*! @abstract The FxParameterType this class registers. */
 + (FxParameterType)parameterType;
 /*!
+	@method		defaultCustomValueForParameter:
+	@abstract	The value a new custom parameter starts with.
+	@param		parameter	The parameter configuration dictionary.
+	@return		The default value, or nil for an empty mutable dictionary.
+	@discussion	Introduced in FxGrip 0.1.0. addParameter:toEffect: calls this once for each parameter
+				it creates and hands the value to the host. The base returns nil. A subclass whose
+				value is an object of its own class overrides it, so the parameter never holds a value
+				of another class. customValueClasses names the class for decoding. */
++ (nullable NSObject<NSSecureCoding, NSCopying> *)defaultCustomValueForParameter:(nonnull NSDictionary *)parameter;
+
+/*!
 	@method		addParameter:toEffect:
 	@abstract	Registers the custom parameter with the effect's host.
 	@param		parameter	The parameter configuration dictionary.
 	@param		effect		The host that receives the parameter.
 	@return		YES when the host creates the parameter.
-	@discussion	Introduced in FxGrip 0.1.0. The default value is an empty mutable dictionary. */
+	@discussion	Introduced in FxGrip 0.1.0. The default value is defaultCustomValueForParameter:, or an
+				empty mutable dictionary when that returns nil. */
 + (BOOL)addParameter:(nonnull NSDictionary *)parameter toEffect:(nonnull id<FxGripEffectHost>)effect;
 
 /*! @abstract Reads the custom value at time zero. */

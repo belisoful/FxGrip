@@ -107,6 +107,30 @@ every record stays inline. A document opened where the cache files are absent
 returns nil for spilled records, and the caller re-simulates. The class does not
 interpolate.
 
+## The default value
+
+``FxGripCustomParameter`` creates its parameter with an empty mutable dictionary. A subclass whose
+value is an object of its own class returns the first value from
+``FxGripCustomParameter/defaultCustomValueForParameter:``, and names the class in
+`+customValueClasses` so the host can decode it. The method receives the parameter's configuration,
+so it can build the value from the declared `default`.
+
+```objc
+@implementation MyHueSaturationParameter
+
++ (NSObject<NSSecureCoding, NSCopying> *)defaultCustomValueForParameter:(NSDictionary *)parameter
+{
+    return [[MyHueSaturation alloc] initWithHue:0.0 saturation:0.0];
+}
+
++ (NSSet<Class> *)customValueClasses
+{
+    return [NSSet setWithObject:MyHueSaturation.class];
+}
+
+@end
+```
+
 ## Connecting the value, view, and effect
 
 Four protocols connect a custom value to the objects that present it:

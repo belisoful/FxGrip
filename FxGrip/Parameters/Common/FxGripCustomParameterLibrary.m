@@ -26,13 +26,19 @@
 }
 
 
++ (nullable NSObject<NSSecureCoding, NSCopying> *)defaultCustomValueForParameter:(nonnull NSDictionary *)parameter
+{
+	return nil;
+}
+
+
 /*!
 	@method		addParameter:toEffect:
 	@abstract	Registers the custom parameter with the effect's host.
 	@param		parameter	The parameter configuration dictionary.
 	@param		effect		The host that receives the parameter.
 	@return		YES when the host creates the parameter.
-	@discussion	Introduced in FxGrip 0.1.0. The default value is an empty mutable dictionary. */
+	@discussion	Introduced in FxGrip 0.1.0. The default value is defaultCustomValueForParameter:, or an empty mutable dictionary when that returns nil. */
 + (BOOL)addParameter:(nonnull NSDictionary *)parameter toEffect:(nonnull id<FxGripEffectHost>)effect
 { /*
 	NSObject<NSSecureCoding, NSCopying, NSObject> *customDefaultValue = nil;
@@ -87,8 +93,7 @@
 		// pre-install the custom classes from initial parameters
 		((NSDictionary*)self.meta.data[kFxMetaProperty_Parameters])[@(parameterID)][kFxMetaProperty_ParamCustomClasses] = paramData.parameterCustomClasses;
 	}*/
-	NSObject<NSSecureCoding, NSCopying, NSObject> *customDefaultValue = NSMutableDictionary.new;
-	
+	NSObject<NSSecureCoding, NSCopying> *customDefaultValue = [self defaultCustomValueForParameter:parameter] ?: NSMutableDictionary.new;
 	
 	return [effect.apiManager.paramCreateAPIv5 addCustomParameterWithName: parameter.parameterName
 															  parameterID: parameter.parameterID

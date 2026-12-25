@@ -14,6 +14,8 @@
 #import <XCTest/XCTest.h>
 #import "FxGripParameterClassTestSupport.h"
 #import <FxGrip/FxGripCustomParameter.h>
+#import <FxGrip/FxGripCustomExtension.h>
+#import <FxGrip/NSDictionary+FxGripTileableEffect.h>
 
 // Implemented as the subclass hook but absent from the public header.
 @interface FxGripCustomParameter (FxGripCustomParameterTests)
@@ -22,6 +24,19 @@
 @end
 
 static const FxParameterId kCustomTestParameter = 51;
+
+/*! Starts at the declared default, or at a date when the configuration declares none. */
+@interface FxGripCustomTestDefaultParameter : FxGripCustomParameter
+@end
+
+@implementation FxGripCustomTestDefaultParameter
+
++ (NSObject<NSSecureCoding, NSCopying> *)defaultCustomValueForParameter:(NSDictionary *)parameter
+{
+	return parameter.parameterDefaultValue ?: [NSDate dateWithTimeIntervalSinceReferenceDate:7];
+}
+
+@end
 
 @interface FxGripCustomParameterTests : XCTestCase
 @property (nonatomic, strong) FxGripParamClassTestEffect *effect;
@@ -89,6 +104,33 @@ static const FxParameterId kCustomTestParameter = 51;
 	XCTAssertTrue([self add:FxGripCustomParameter.class type:kFxParameterType_Custom extra:extra]);
 
 	XCTAssertEqualObjects(self.call[@"default"], NSMutableDictionary.new);
+}
+
+/*! @abstract The base class names no default of its own. */
+- (void)testTheBaseClassNamesNoDefault
+{
+	NSDictionary *config = FxGripParamClassTestConfig(kCustomTestParameter, kFxParameterType_Custom, @"Levels", nil);
+
+	XCTAssertNil([FxGripCustomParameter defaultCustomValueForParameter:config]);
+	XCTAssertNil([FxGripCustomExtension defaultCustomValueForParameter:config]);
+}
+
+/*! @abstract A subclass's default reaches the host in place of the empty dictionary. */
+- (void)testASubclassNamesItsDefault
+{
+	XCTAssertTrue([self add:FxGripCustomTestDefaultParameter.class type:kFxParameterType_Custom extra:nil]);
+
+	XCTAssertEqualObjects(self.call[@"default"], [NSDate dateWithTimeIntervalSinceReferenceDate:7]);
+}
+
+/*! @abstract The default hook receives the parameter's configuration. */
+- (void)testTheDefaultHookReceivesTheConfiguration
+{
+	NSDictionary *extra = @{kFxParameterProperty_Default: @{@"seed": @7}};
+
+	XCTAssertTrue([self add:FxGripCustomTestDefaultParameter.class type:kFxParameterType_Custom extra:extra]);
+
+	XCTAssertEqualObjects(self.call[@"default"], (@{@"seed": @7}));
 }
 
 /*! @abstract When the host creation API refuses, +addParameter:toEffect: returns false. */
