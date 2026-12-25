@@ -70,7 +70,15 @@ FxGripFloatParameter *gain = (FxGripFloatParameter *)self[kMyGainID];
 double value = [gain valueAtTime:renderTime];
 ```
 
-The effect enumerates its parameters through fast enumeration.
+The effect enumerates the IDs of its parameters through fast enumeration. The loop visits the
+parameters the effect has when the loop starts, in no set order, and its body may add and remove
+parameters.
+
+```objc
+for (NSNumber *parameterID in self) {
+    id<FxGripParameter> parameter = self[parameterID.integerValue];
+}
+```
 
 ## Reconstruction
 

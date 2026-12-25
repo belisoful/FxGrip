@@ -1408,6 +1408,97 @@ static NSData *FxGripEffectTestState(void)
 	XCTAssertEqualObjects(seen, (@[@(kEffectTestFloat)]));
 }
 
+/*! Registers float parameters with the IDs 1 through count, as the host's add notifications do. */
+- (void)registerFloatParametersOnEffect:(FxGripEffectTestEffect *)effect count:(int)count
+{
+	for (int parameterID = 1; parameterID <= count; parameterID++) {
+		[effect.notifier postNotificationName:FxGripNotifyAPI_ParameterAddName
+									   object:effect
+									 userInfo:FxGripParamClassTestConfig(parameterID, kFxParameterType_Float, @"Level", nil)];
+	}
+}
+
+/*! @abstract A loop over the effect sees every parameter when nothing read the parameters since the last registration. */
+- (void)testTheEffectEnumeratesParametersThatNothingHasRead
+{
+	FxGripEffectTestEffect *effect = [self makeEffect];
+	[self registerFloatParametersOnEffect:effect count:40];
+
+	NSMutableSet<NSNumber *> *seen = NSMutableSet.set;
+	NSUInteger steps = 0;
+	for (NSNumber *identifier in effect) {
+		[seen addObject:identifier];
+		steps++;
+	}
+
+	XCTAssertEqual(steps, (NSUInteger)40);
+	XCTAssertEqual(seen.count, (NSUInteger)40, @"each parameter appears once");
+}
+
+/*! @abstract An effect without parameters runs the loop body zero times. */
+- (void)testAnEffectWithoutParametersEnumeratesNothing
+{
+	FxGripEffectTestEffect *effect = [self makeEffect];
+	NSUInteger steps = 0;
+
+	for (__unused NSNumber *identifier in effect) {
+		steps++;
+	}
+
+	XCTAssertEqual(steps, (NSUInteger)0);
+}
+
+/*! @abstract A loop that adds and removes parameters visits the parameters the effect had when the loop started. */
+- (void)testALoopThatChangesTheParametersVisitsTheOriginalOnes
+{
+	FxGripEffectTestEffect *effect = [self makeEffect];
+	[self registerFloatParametersOnEffect:effect count:40];
+	NSSet<NSNumber *> *original = [NSSet setWithArray:effect.parameters.allKeys];
+
+	NSMutableSet<NSNumber *> *seen = NSMutableSet.set;
+	for (NSNumber *identifier in effect) {
+		@autoreleasepool {
+			[seen addObject:identifier];
+			[effect.notifier postNotificationName:FxGripNotifyAPI_ParameterAddName
+										   object:effect
+										 userInfo:FxGripParamClassTestConfig(identifier.intValue + 1000, kFxParameterType_Float, @"Level", nil)];
+			[effect.notifier postNotificationName:FxGripNotifyAPI_ParameterRemoveName
+										   object:effect
+										 userInfo:@{ kFxParameterProperty_Id: identifier }];
+			__unused NSDictionary *rebuilt = effect.parameters;
+		}
+	}
+
+	XCTAssertEqualObjects(seen, original);
+	XCTAssertEqual(effect.parameters.count, (NSUInteger)40, @"each step added one parameter and removed one");
+}
+
+/*! @abstract Loops on several threads each finish while another thread registers parameters. */
+- (void)testLoopsFinishWhileAnotherThreadRegistersParameters
+{
+	FxGripEffectTestEffect *effect = [self makeEffect];
+	[self registerFloatParametersOnEffect:effect count:40];
+	dispatch_group_t registration = dispatch_group_create();
+	dispatch_group_async(registration, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+		for (int parameterID = 41; parameterID <= 140; parameterID++) {
+			[effect.notifier postNotificationName:FxGripNotifyAPI_ParameterAddName
+										   object:effect
+										 userInfo:FxGripParamClassTestConfig(parameterID, kFxParameterType_Float, @"Level", nil)];
+		}
+	});
+
+	dispatch_apply(200, dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^(size_t reader) {
+		NSMutableSet<NSNumber *> *seen = NSMutableSet.set;
+		for (NSNumber *identifier in effect) {
+			[seen addObject:identifier];
+		}
+		XCTAssertGreaterThanOrEqual(seen.count, (NSUInteger)40);
+	});
+	dispatch_group_wait(registration, DISPATCH_TIME_FOREVER);
+
+	XCTAssertEqual(effect.parameters.count, (NSUInteger)140);
+}
+
 #pragma mark Render path
 
 /*! @abstract A nil plugin state is refused with an invalid-parameter error. */

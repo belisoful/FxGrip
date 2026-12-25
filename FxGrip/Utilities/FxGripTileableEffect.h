@@ -118,7 +118,9 @@
 - (id _Nullable)objectForKeyedSubscript:(id _Nullable)key;
 /*!
 	@method		countByEnumeratingWithState:objects:count:
-	@abstract	Enumerates the effect's parameters with `for (id p in effect)`.
+	@abstract	Enumerates the IDs of the effect's parameters with `for (NSNumber *parameterID in effect)`.
+	@discussion	The loop visits the parameters the effect has when the loop starts, in no set order.
+				The loop body may add and remove parameters.
 	@param		enumerationState	The enumeration state the runtime carries between calls.
 	@param		stackBuffer			The buffer the runtime offers for returned objects.
 	@param		len					The capacity of stackBuffer.
@@ -623,7 +625,7 @@ extern NSString * _Nonnull const FxGripTileableEffectExtKey;
 */
 - (id _Nullable)objectForKeyedSubscript:(id _Nullable)key;
 
-/*! @abstract Enumerates the effect's parameters for fast enumeration. */
+/*! @abstract Enumerates the IDs of the effect's parameters for fast enumeration. */
 - (NSUInteger) countByEnumeratingWithState: (nonnull NSFastEnumerationState *) enumerationState
 								   objects: (id _Nullable __unsafe_unretained [_Nullable]) stackBuffer
 									 count: (NSUInteger) len;

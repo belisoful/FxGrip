@@ -1773,7 +1773,23 @@ static void FxGripParameterClickTrampoline(id self, SEL _cmd)
 								   objects: (id __unsafe_unretained []) stackBuffer
 									 count: (NSUInteger) len
 {
-	return [_parameters countByEnumeratingWithState:enumerationState objects:stackBuffer count:len];
+	// A registration discards the parameters snapshot, on this thread or another. The loop walks one
+	// list of IDs from its first step. The autorelease pool around the loop keeps that list alive,
+	// because the runtime does not report a loop that ends early.
+	if (enumerationState->state == 0) {
+		CFTypeRef identifiers = CFAutorelease(CFBridgingRetain(self.parameters.allKeys ?: @[]));
+		enumerationState->extra[0] = (unsigned long)identifiers;
+		enumerationState->extra[1] = 0;
+		enumerationState->mutationsPtr = &enumerationState->extra[1];
+	}
+	NSArray<NSNumber*> *identifiers = (__bridge NSArray*)(CFTypeRef)enumerationState->extra[0];
+	NSUInteger position = enumerationState->state;
+	NSUInteger count = MIN(len, identifiers.count - position);
+
+	[identifiers getObjects:stackBuffer range:NSMakeRange(position, count)];
+	enumerationState->itemsPtr = stackBuffer;
+	enumerationState->state = position + count;
+	return count;
 }
 
 #pragma mark API Parameters
