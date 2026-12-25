@@ -199,6 +199,26 @@ static NSData *FxGripLossyEncodedPlane(NSData *plane, NSUInteger width, NSUInteg
 	return finished && encoded.length > 0 ? encoded : nil;
 }
 
+/*!
+	Scales 16-bit RGBA color whose components are all 10-bit codes shifted left by six, so the
+	top code reads 65535. Color that holds any other value is already scaled and stays as it is.
+*/
+static void FxGripLossyScaleShiftedTenBitColor(uint16_t *rgba, NSUInteger pixelCount)
+{
+	for (NSUInteger pixel = 0; pixel < pixelCount; pixel++) {
+		const uint16_t *color = rgba + pixel * 4;
+		if (((color[0] | color[1] | color[2]) & 0x3F) != 0) {
+			return;
+		}
+	}
+	for (NSUInteger pixel = 0; pixel < pixelCount; pixel++) {
+		uint16_t *color = rgba + pixel * 4;
+		for (NSUInteger channel = 0; channel < 3; channel++) {
+			color[channel] |= color[channel] >> 10;
+		}
+	}
+}
+
 /*! Decodes one container into canonical RGBA components at the given depth. The plane
 	carries no alpha, so the premultiplied context is an identity on the color. */
 static NSData *FxGripLossyDecodedPlaneRGBA(NSData *container, NSUInteger width, NSUInteger height,
@@ -214,6 +234,7 @@ static NSData *FxGripLossyDecodedPlaneRGBA(NSData *container, NSUInteger width, 
 		return nil;
 	}
 
+	BOOL isGray = CGColorSpaceGetModel(CGImageGetColorSpace(image)) == kCGColorSpaceModelMonochrome;
 	NSMutableData *rgba = [NSMutableData dataWithLength:width * height * 4 * depth / 8];
 	CGColorSpaceRef colorSpace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
 	CGBitmapInfo bitmapInfo = (CGBitmapInfo)kCGImageAlphaPremultipliedLast;
@@ -230,6 +251,10 @@ static NSData *FxGripLossyDecodedPlaneRGBA(NSData *container, NSUInteger width, 
 	CGContextDrawImage(context, CGRectMake(0, 0, width, height), image);
 	CGContextRelease(context);
 	CGImageRelease(image);
+	// ImageIO's x86_64 decoder shifts 10-bit gray into 16 bits and leaves the low bits zero.
+	if (isGray && depth == 16) {
+		FxGripLossyScaleShiftedTenBitColor(rgba.mutableBytes, width * height);
+	}
 	return rgba;
 }
 

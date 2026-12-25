@@ -1448,4 +1448,56 @@ static const NSUInteger kImageBufferTestGrayAlphaFormatCount = 5;
 	XCTAssertLessThan(maxDelta, 257u);
 }
 
+/*! Fails when an opaque white image comes back from the codec with any alpha below 1. */
+- (void)assertOpaqueAlphaSurvivesCompression:(FxGripCompression)compression
+{
+	const NSUInteger width = 64, height = 64;
+	NSMutableData *integers = [NSMutableData dataWithLength:width * height * 4 * sizeof(uint16_t)];
+	NSMutableData *floats = [NSMutableData dataWithLength:width * height * 4 * sizeof(float)];
+	uint16_t *integer = integers.mutableBytes;
+	float *real = floats.mutableBytes;
+	for (NSUInteger component = 0; component < width * height * 4; component++) {
+		integer[component] = UINT16_MAX;
+		real[component] = 1.0f;
+	}
+
+	FxGripImageBuffer *integerBuffer = [FxGripImageBuffer.alloc initWithBytes:integers.bytes
+																	 rowBytes:width * 4 * sizeof(uint16_t) width:width height:height
+																	   format:FxGripPixelFormatRGBA16U
+																  compression:compression
+																	  quality:0.95f];
+	FxGripImageBuffer *floatBuffer = [FxGripImageBuffer.alloc initWithBytes:floats.bytes
+																   rowBytes:width * 4 * sizeof(float) width:width height:height
+																	 format:FxGripPixelFormatRGBA32F
+																compression:compression
+																	quality:0.95f];
+
+	XCTAssertEqual(integerBuffer.compression, compression);
+	XCTAssertEqual(floatBuffer.compression, compression);
+	NSData *integerPixels = integerBuffer.pixelData;
+	NSData *floatPixels = floatBuffer.pixelData;
+	uint16_t lowestInteger = UINT16_MAX;
+	float lowestFloat = 1.0f;
+	for (NSUInteger pixel = 0; pixel < width * height; pixel++) {
+		lowestInteger = MIN(lowestInteger, ((const uint16_t *)integerPixels.bytes)[pixel * 4 + 3]);
+		lowestFloat = MIN(lowestFloat, ((const float *)floatPixels.bytes)[pixel * 4 + 3]);
+	}
+	XCTAssertEqual(lowestInteger, UINT16_MAX);
+	XCTAssertEqual(lowestFloat, 1.0f);
+}
+
+/*! @abstract A 16-bit or float image keeps its opaque alpha exactly through AVIF. */
+- (void)testAVIFKeepsDeepOpaqueAlphaExact
+{
+	XCTSkipIf(!FxGripCompressionIsAvailable(FxGripCompressionAVIF), @"No AVIF encoder on this OS.");
+	[self assertOpaqueAlphaSurvivesCompression:FxGripCompressionAVIF];
+}
+
+/*! @abstract A 16-bit or float image keeps its opaque alpha exactly through HEIC. */
+- (void)testHEICKeepsDeepOpaqueAlphaExact
+{
+	XCTSkipIf(!FxGripCompressionIsAvailable(FxGripCompressionHEIC), @"No HEIC encoder on this OS.");
+	[self assertOpaqueAlphaSurvivesCompression:FxGripCompressionHEIC];
+}
+
 @end
