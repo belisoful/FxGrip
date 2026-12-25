@@ -60,11 +60,20 @@
 /*! @abstract Resolves and caches the host's meta manager on first access. */
 - (nullable FxGripMetaManager *)hostMeta
 {
-	if (!_resolvedMeta) {
-		_resolvedMeta = YES;
-		_hostMeta = NARC_RETAIN(FxGripHostMeta(self.effect));
+	@synchronized (self) {
+		if (_resolvedMeta) {
+			return _hostMeta;
+		}
 	}
-	return _hostMeta;
+	// Several threads share one API wrapper, so the lookup runs outside the lock and the first result is kept.
+	FxGripMetaManager *resolved = FxGripHostMeta(self.effect);
+	@synchronized (self) {
+		if (!_resolvedMeta) {
+			_hostMeta = NARC_RETAIN(resolved);
+			_resolvedMeta = YES;
+		}
+		return _hostMeta;
+	}
 }
 
 - (BOOL)hostHasMeta
@@ -75,11 +84,20 @@
 /*! @abstract Resolves and caches the host's parameter data on first access. */
 - (nullable FxGripParameterData *)hostParameterData
 {
-	if (!_resolvedParameterData) {
-		_resolvedParameterData = YES;
-		_hostParameterData = NARC_RETAIN(FxGripHostParameterData(self.effect));
+	@synchronized (self) {
+		if (_resolvedParameterData) {
+			return _hostParameterData;
+		}
 	}
-	return _hostParameterData;
+	// Several threads share one API wrapper, so the lookup runs outside the lock and the first result is kept.
+	FxGripParameterData *resolved = FxGripHostParameterData(self.effect);
+	@synchronized (self) {
+		if (!_resolvedParameterData) {
+			_hostParameterData = NARC_RETAIN(resolved);
+			_resolvedParameterData = YES;
+		}
+		return _hostParameterData;
+	}
 }
 
 - (BOOL)isCustomParameter:(FxParameterId)parameterID infoAPI:(nullable id<FxGripParameterInfoAPI_v1>)infoAPI

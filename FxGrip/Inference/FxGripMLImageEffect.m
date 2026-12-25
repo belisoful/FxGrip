@@ -64,10 +64,12 @@ static NSString * const FxGripMLCacheSignatureKey = @"__mlCacheSignature";
 
 - (id<FxGripInferenceBackend>)inferenceBackend
 {
-	if (_inferenceBackend == nil) {
-		_inferenceBackend = NARC_RETAIN([self defaultInferenceBackend]);
+	@synchronized (self) {
+		if (_inferenceBackend == nil) {
+			_inferenceBackend = NARC_RETAIN([self defaultInferenceBackend]);
+		}
+		return NARC_RETAIN_AUTORELEASE(_inferenceBackend);
 	}
-	return _inferenceBackend;
 }
 
 /*! The backend used when none is set: an FxGripPassthroughBackend. A subclass overrides this. */
@@ -78,9 +80,11 @@ static NSString * const FxGripMLCacheSignatureKey = @"__mlCacheSignature";
 
 - (void)setInferenceBackend:(nullable id<FxGripInferenceBackend>)inferenceBackend
 {
-	if (_inferenceBackend != inferenceBackend) {
-		NARC_RELEASE(_inferenceBackend);
-		_inferenceBackend = NARC_RETAIN(inferenceBackend);
+	@synchronized (self) {
+		if (_inferenceBackend != inferenceBackend) {
+			NARC_RELEASE(_inferenceBackend);
+			_inferenceBackend = NARC_RETAIN(inferenceBackend);
+		}
 	}
 }
 

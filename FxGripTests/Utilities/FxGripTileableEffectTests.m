@@ -19,6 +19,8 @@
 #import <objc/runtime.h>
 #import <objc/message.h>
 #import "FxPlugStub.h"
+#import <FxGrip/FxGripCommonAPI.h>
+#import <FxGrip/FxGripParameterData.h>
 #import <FxGrip/FxGripTypes.h>
 #import <FxGrip/FxGripErrors.h>
 #import <FxGrip/FxGripTileableEffect.h>
@@ -193,6 +195,21 @@ static NSData *FxGripEffectTestState(void)
 - (void)fxGripEffectTestDeclaredAction
 {
 	self.declaredClicks += 1;
+}
+
+@end
+
+/*! Answers its parameter data after a pause, as a host lookup does. */
+@interface FxGripEffectTestSlowDataEffect : FxGripEffectTestEffect
+@property (nonatomic, strong) FxGripParameterData *stagedData;
+@end
+
+@implementation FxGripEffectTestSlowDataEffect
+
+- (FxGripParameterData *)parameterData
+{
+	usleep(200);
+	return _stagedData;
 }
 
 @end
@@ -931,6 +948,79 @@ static NSData *FxGripEffectTestState(void)
 	XCTAssertNoThrow([effect.notifier postNotificationName:FxGripTileableEffectAddGroupParametersName
 													object:effect
 												  userInfo:@{ FxGripTileableEffectGroupIDKey: @"not a number" }]);
+}
+
+#pragma mark Threads
+
+/*! @abstract Host threads that ask for the parameters at the same time after a registration all read one snapshot. */
+- (void)testSimultaneousReadsOfTheParametersShareOneSnapshot
+{
+	FxGripEffectTestEffect *effect = [self makeEffect];
+	for (FxParameterId parameterID = 1; parameterID <= 300; parameterID++) {
+		[effect.notifier postNotificationName:FxGripNotifyAPI_ParameterAddName
+									   object:effect
+									 userInfo:FxGripParamClassTestConfig(parameterID, kFxParameterType_Float, @"Level", nil)];
+		NSMutableArray<NSDictionary *> *snapshots = NSMutableArray.array;
+		dispatch_apply(16, dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^(size_t reader) {
+			NSDictionary *snapshot = effect.parameters;
+			@synchronized (snapshots) {
+				[snapshots addObject:snapshot];
+			}
+		});
+		for (NSDictionary *snapshot in snapshots) {
+			XCTAssertEqual(snapshot, snapshots.firstObject);
+			XCTAssertEqual(snapshot.count, (NSUInteger)parameterID);
+			if (snapshot != snapshots.firstObject) {
+				return;
+			}
+		}
+	}
+}
+
+/*! @abstract Host threads that ask for render state at the same time each get a complete state, while parameters register. */
+- (void)testSimultaneousRenderStatesAreComplete
+{
+	FxGripEffectTestEffect *effect = [self makeEffect];
+	dispatch_group_t registration = dispatch_group_create();
+	dispatch_group_async(registration, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+		for (FxParameterId parameterID = 1; parameterID <= 200; parameterID++) {
+			[effect.notifier postNotificationName:FxGripNotifyAPI_ParameterAddName
+										   object:effect
+										 userInfo:FxGripParamClassTestConfig(parameterID, kFxParameterType_Float, @"Level", nil)];
+		}
+	});
+
+	dispatch_apply(200, dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^(size_t reader) {
+		NSData *state = nil;
+		NSError *error = nil;
+		XCTAssertTrue([effect pluginState:&state atTime:kCMTimeZero quality:kFxQuality_HIGH error:&error]);
+		XCTAssertNil(error);
+		XCTAssertGreaterThan(state.length, (NSUInteger)0);
+	});
+	dispatch_group_wait(registration, DISPATCH_TIME_FOREVER);
+
+	XCTAssertEqual(effect.parameters.count, (NSUInteger)200);
+}
+
+/*! @abstract Host threads that share one new API wrapper all resolve the same parameter data. */
+- (void)testSimultaneousReadsOfAnAPIWrapperResolveTheSameParameterData
+{
+	FxGripEffectTestSlowDataEffect *effect = (FxGripEffectTestSlowDataEffect *)[self makeEffectOfClass:FxGripEffectTestSlowDataEffect.class];
+	FxGripParameterData *expected = [FxGripParameterData.alloc init];
+	effect.stagedData = expected;
+	XCTAssertEqual([FxGripCommonAPI.alloc initWithEffect:(id)effect].hostParameterData, expected);
+	__block NSUInteger wrong = 0;
+	for (NSUInteger round = 0; round < 100; round++) {
+		FxGripCommonAPI *api = [FxGripCommonAPI.alloc initWithEffect:(id)effect];
+		dispatch_apply(16, dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^(size_t reader) {
+			if (api.hostParameterData != expected) {
+				@synchronized (effect) {
+					wrong++;
+				}
+			}
+		});
+	}
+	XCTAssertEqual(wrong, (NSUInteger)0);
 }
 
 #pragma mark Parameter registry

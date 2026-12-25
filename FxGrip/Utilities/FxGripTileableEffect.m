@@ -698,7 +698,7 @@
 	
 	_addingParameters = NO;
 	_addedParameters = YES;
-	_parameters = nil;
+	[self fxg_invalidateParameters];
 	
 	return success;
 }
@@ -873,7 +873,7 @@ typedef BOOL (*FxGripManagedSelectorIMP)(id, SEL, FxParameterId, CMTime, NSError
 	if (error == NULL) {
 		error = &discardedError;
 	}
-	id<FxGripParameter> parameter = __parameters[@(paramID)];
+	id<FxGripParameter> parameter = self.parameters[@(paramID)];
 	if ([parameter respondsToSelector:@selector(startChangedTime:error:)] && ![parameter startChangedTime:time error:error]) {
 		return NO;
 	}
@@ -1049,7 +1049,7 @@ static void FxGripParameterClickTrampoline(id self, SEL _cmd)
 	if (declared && [self respondsToSelector:declared]) {
 		((void (*)(id, SEL))objc_msgSend)(self, declared);
 	} else {
-		id<FxGripParameter> parameter = __parameters[@(parameterID)];
+		id<FxGripParameter> parameter = self.parameters[@(parameterID)];
 		if ([parameter respondsToSelector:@selector(defaultParameterAction)]) {
 			[(id)parameter defaultParameterAction];
 		}
@@ -1658,10 +1658,21 @@ static void FxGripParameterClickTrampoline(id self, SEL _cmd)
 
 - (NSDictionary<NSNumber*, id<FxGripParameter>> *)parameters
 {
-	if (!_parameters) {
-		_parameters = [__parameters copy];
+	// The host asks for render state on several threads, and the first of them builds the snapshot.
+	@synchronized (__parameters) {
+		if (!_parameters) {
+			_parameters = [__parameters copy];
+		}
+		return NARC_RETAIN_AUTORELEASE(_parameters);
 	}
-	return _parameters;
+}
+
+/*! Discards the parameters snapshot so the next read rebuilds it. */
+- (void)fxg_invalidateParameters
+{
+	@synchronized (__parameters) {
+		NARC_RELEASE(_parameters);
+	}
 }
 
 - (UInt32)parameterCount
@@ -1812,8 +1823,10 @@ static void FxGripParameterClickTrampoline(id self, SEL _cmd)
 {
 	id<FxGripParameter> paramObj = [self parameterForDictionary:parameter];
 	
-	__parameters[@(parameter.parameterID)] = paramObj;
-	NARC_RELEASE(_parameters);
+	@synchronized (__parameters) {
+		__parameters[@(parameter.parameterID)] = paramObj;
+		NARC_RELEASE(_parameters);
+	}
 	
 	FxParameterId parentID = paramObj.parameterParentID;
 	if (parentID) {
@@ -1840,15 +1853,17 @@ static void FxGripParameterClickTrampoline(id self, SEL _cmd)
 	if (pid == nil) {
 		return;
 	}
-	[__parameters removeObjectForKey:pid];
-	_parameters = nil;
+	@synchronized (__parameters) {
+		[__parameters removeObjectForKey:pid];
+		NARC_RELEASE(_parameters);
+	}
 }
 
 /*! Flushes every parameter's cached state. Observed on FxGripTileableEffectFlushName. */
 - (void)notifyParametersFlush:(NSNotification*)notification
 {
-	for(NSNumber *key in __parameters) {
-		[__parameters[key] parameterFlush];
+	for (id<FxGripParameter> parameter in self.parameters.allValues) {
+		[parameter parameterFlush];
 	}
 }
 

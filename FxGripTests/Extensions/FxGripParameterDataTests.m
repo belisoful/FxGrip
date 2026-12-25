@@ -580,7 +580,7 @@ static NSMutableDictionary *FxGripPDataTestParameterUserInfo(FxParameterId param
 
 	XCTAssertEqual(self.setAPI.values.count, (NSUInteger)1);
 	XCTAssertEqualObjects(self.setAPI.parameterIDs.firstObject, @(kFxParameterId_ParameterData));
-	XCTAssertTrue(self.setAPI.values.firstObject == self.extension.data);
+	XCTAssertEqualObjects(self.setAPI.values.firstObject, self.extension.data);
 	XCTAssertFalse(self.extension.isCacheDirty);
 
 	[self.extension extFlush:flush];
@@ -693,6 +693,36 @@ static NSMutableDictionary *FxGripPDataTestParameterUserInfo(FxParameterId param
 	XCTAssertNil([self.extension objectForKey:@"custom" fromParameter:kPDataTestParamB]);
 	XCTAssertNil(self.extension.data[@(kPDataTestParamB)]);
 	XCTAssertFalse(self.extension.isCacheDirty);
+}
+
+#pragma mark Threads
+
+/*! @abstract Threads read the records while others add, change, and persist them. */
+- (void)testRecordsReadWhileOthersChange
+{
+	NSObject *writer = NSObject.new;
+	[self seedParameter:kPDataTestParamA];
+	dispatch_apply(2000, dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^(size_t index) {
+		FxParameterId parameterID = (FxParameterId)(1000 + index % 40);
+		if (index % 5 == 0) {
+			[self.extension extAPIParameterAdd:FxGripPDataTestNotification(FxGripNotifyAPI_ParameterAddName, self.effect,
+																		   FxGripPDataTestAddUserInfo(parameterID))];
+		} else if (index % 5 == 1) {
+			[self.extension setObject:@(index) forKey:@"custom" toParameter:kPDataTestParamA];
+		} else if (index % 5 == 2) {
+			// The stub host records the writes in an array of its own, so one thread flushes at a time.
+			@synchronized (writer) {
+				[self.extension extFlush:FxGripPDataTestNotification(FxGripTileableEffectFlushName, self.effect, nil)];
+			}
+		} else {
+			[self.extension objectForKey:@"custom" fromParameter:parameterID];
+			[self.extension storedFlags:kPDataTestParamA];
+			XCTAssertTrue(self.extension.isLoaded);
+		}
+	});
+
+	XCTAssertNotNil(self.extension.data[@(kPDataTestParamA)]);
+	XCTAssertNotNil([self.extension objectForKey:@"custom" fromParameter:kPDataTestParamA]);
 }
 
 #pragma mark Effect Category

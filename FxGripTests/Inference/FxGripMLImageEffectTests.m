@@ -157,6 +157,24 @@ static CMTime FxGripMLTestTime(void)
 	XCTAssertEqualObjects(effect.inferenceBackend.backendIdentifier, @"stub");
 }
 
+/*! @abstract Render threads that ask for the default backend at the same time all get the one the effect keeps. */
+- (void)testSimultaneousFirstReadsShareOneDefaultBackend
+{
+	for (NSUInteger round = 0; round < 100; round++) {
+		FxGripMLDefaultOverrideEffect *effect = [FxGripMLDefaultOverrideEffect.alloc initWithAPIManager:(id _Nonnull)nil];
+		NSMutableArray *backends = NSMutableArray.array;
+		dispatch_apply(16, dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^(size_t reader) {
+			id backend = effect.inferenceBackend;
+			@synchronized (backends) {
+				[backends addObject:backend];
+			}
+		});
+		for (id backend in backends) {
+			XCTAssertEqual(backend, effect.inferenceBackend);
+		}
+	}
+}
+
 /*! @abstract Using an InferKit backend fails and leaves the current backend in place while InferKit is not linked. */
 - (void)testUseInferKitBackendIsANoOpWithoutInferKit
 {

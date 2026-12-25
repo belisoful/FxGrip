@@ -91,79 +91,95 @@
 
 - (BOOL)isLoaded
 {
-	return _pData != NULL;
+	@synchronized (self) {
+		return _pData != NULL;
+	}
 }
 
 - (FxParameterType)storedType:(FxParameterId)parameterID
 {
 	NSNumber *pid = @(parameterID);
 	
-	if (!_pData || !_pData[pid]) {
-		return 0;
+	@synchronized (self) {
+		if (!_pData || !_pData[pid]) {
+			return 0;
+		}
+
+		return ((NSNumber*)_pData[pid][kExtParameterData_Type]).intValue;
 	}
-	
-	return ((NSNumber*)_pData[pid][kExtParameterData_Type]).intValue;
 }
 
 - (FxParameterFlags)storedFlags:(FxParameterId)parameterID
 {
 	NSNumber *pid = @(parameterID);
 	
-	if (!_pData || !_pData[pid]) {
-		return 0;
+	@synchronized (self) {
+		if (!_pData || !_pData[pid]) {
+			return 0;
+		}
+
+		return ((NSNumber*)_pData[pid][kExtParameterData_Flag]).intValue;
 	}
-	
-	return ((NSNumber*)_pData[pid][kExtParameterData_Flag]).intValue;
 }
 
 - (FxParameterId)storedParentId:(FxParameterId)parameterID
 {
 	NSNumber *pid = @(parameterID);
 	
-	if (!_pData || !_pData[pid]) {
-		return -1;
+	@synchronized (self) {
+		if (!_pData || !_pData[pid]) {
+			return -1;
+		}
+
+		return ((NSNumber*)_pData[pid][kExtParameterData_SubGroup]).intValue;
 	}
-	
-	return ((NSNumber*)_pData[pid][kExtParameterData_SubGroup]).intValue;
 }
 
 - (nullable NSArray *)storedMenus:(FxParameterId)parameterID
 {
 	NSNumber *pid = @(parameterID);
 	
-	if (!_pData || !_pData[pid]) {
-		return NULL;
+	@synchronized (self) {
+		if (!_pData || !_pData[pid]) {
+			return NULL;
+		}
+
+		return _pData[pid][kExtParameterData_MenuItems];
 	}
-	
-	return _pData[pid][kExtParameterData_MenuItems];
 }
 
 - (nullable NSString *)storedSelector:(FxParameterId)parameterID
 {
 	NSNumber *pid = @(parameterID);
 	
-	if (!_pData || !_pData[pid]) {
-		return NULL;
+	@synchronized (self) {
+		if (!_pData || !_pData[pid]) {
+			return NULL;
+		}
+
+		return _pData[pid][kExtParameterData_Selector];
 	}
-	
-	return _pData[pid][kExtParameterData_Selector];
 }
 
 
 - (void)setObject:(nonnull id)object forKey:(nonnull NSString *)key toParameter:(FxParameterId)parameterID
 {
-	NSMutableDictionary *record = _pData[@(parameterID)];
+	@synchronized (self) {
+		NSMutableDictionary *record = _pData[@(parameterID)];
 
-	if (!record || [record[key] isEqualTo:object]) {
-		return;
+		if (!record || [record[key] isEqualTo:object]) {
+			return;
+		}
+		record[key] = object;
+		_isCacheDirty = YES;
 	}
-	record[key] = object;
-	_isCacheDirty = YES;
 }
 
 - (nullable id)objectForKey:(nonnull NSString *)key fromParameter:(FxParameterId)parameterID
 {
-	return _pData[@(parameterID)][key];
+	@synchronized (self) {
+		return _pData[@(parameterID)][key];
+	}
 }
 
 
@@ -216,12 +232,15 @@
 - (void)extAddedToDocument:(nonnull NSNotification*)notification
 {
 	_documentAdded = YES;
-	if (!_pData) {
-		//_pData = (NSMutableDictionary*)self.value;
+	if (!self.isLoaded) {
 		id <NSCopying, NSSecureCoding> object = nil;
 		
 		[self.effect.apiManager.paramGetAPIv6 getCustomParameterValue:&object fromParameter:self.parameterID atTime:kCMTimeZero];
-		_pData = (NSMutableDictionary<NSNumber*, NSMutableDictionary<NSString*, id>*>*)object;
+		@synchronized (self) {
+			if (!_pData) {
+				_pData = (NSMutableDictionary<NSNumber*, NSMutableDictionary<NSString*, id>*>*)object;
+			}
+		}
 	}
 }
 
@@ -246,10 +265,9 @@
 		_pData[pid] = parameter.mutableCopy;
 
 		_isCacheDirty = YES;
-		
-		if (!flagCache(_parameterFlags) && self.addedToEffect && _documentAdded) {
-			[self extFlush:notification];
-		}
+	}
+	if (!flagCache(_parameterFlags) && self.addedToEffect && _documentAdded) {
+		[self extFlush:notification];
 	}
 }
 
@@ -264,11 +282,15 @@
 	NSMutableDictionary *parameter = notification.userInfo.mutableFxParameter;
 	NSNumber *pid = parameter[kFxParameterProperty_Id];
 
-	if (!pid || !_pData || !_pData[pid] || !_pData[pid][kFxParameterProperty_Flags]) {
+	NSNumber *storedValue = nil;
+	@synchronized (self) {
+		storedValue = pid != nil ? _pData[pid][kFxParameterProperty_Flags] : nil;
+	}
+	if (!storedValue) {
 		return;
 	}
 	FxParameterFlags notified = ((NSNumber*)parameter[kFxParameterProperty_Flags]).unsignedIntValue;
-	FxParameterFlags stored = ((NSNumber*)_pData[pid][kFxParameterProperty_Flags]).unsignedIntValue;
+	FxParameterFlags stored = storedValue.unsignedIntValue;
 	parameter[kFxParameterProperty_Flags] = @(notified | (stored & kFxParameterFlag_APP_MASK));
 }
 
@@ -282,12 +304,14 @@
 	NSDictionary *parameter = notification.userInfo.fxParameter;
 	NSNumber *pid = parameter[kFxParameterProperty_Id];
 
-	if (!pid || !_pData || !_pData[pid]) {
-		return;
+	@synchronized (self) {
+		if (!pid || !_pData || !_pData[pid]) {
+			return;
+		}
+		FxParameterFlags notified = ((NSNumber*)parameter[kFxParameterProperty_Flags]).unsignedIntValue;
+		_pData[pid][kFxParameterProperty_Flags] = @(RemoveTempFlags(notified) & kFxParameterFlag_APP_MASK);
+		_isCacheDirty = YES;
 	}
-	FxParameterFlags notified = ((NSNumber*)parameter[kFxParameterProperty_Flags]).unsignedIntValue;
-	_pData[pid][kFxParameterProperty_Flags] = @(RemoveTempFlags(notified) & kFxParameterFlag_APP_MASK);
-	_isCacheDirty = YES;
 }
 
 
@@ -297,12 +321,14 @@
 	NSDictionary *parameter = notification.userInfo.fxParameter;
 	NSNumber *pid = parameter[kFxParameterProperty_Id];
 
-	if (!pid || !_pData || !_pData[pid]) {
-		return;
-	}
+	@synchronized (self) {
+		if (!pid || !_pData || !_pData[pid]) {
+			return;
+		}
 
-	_pData[pid][kFxParameterProperty_MenuItems] = parameter[kFxParameterProperty_MenuItems];
-	_isCacheDirty = YES;
+		_pData[pid][kFxParameterProperty_MenuItems] = parameter[kFxParameterProperty_MenuItems];
+		_isCacheDirty = YES;
+	}
 }
 
 
@@ -318,18 +344,16 @@
 {
 	NSNumber *pid = notification.userInfo.fxParameter[kFxParameterProperty_Id];
 	
-	if (!_pData) {
-		return;
-	}
-	
 	@synchronized (self) {
+		if (!_pData) {
+			return;
+		}
 		[_pData removeObjectForKey:pid];
 	
 		_isCacheDirty = YES;
-		
-		if (!flagCache(_parameterFlags) && self.addedToEffect && _documentAdded) {
-			[self extFlush:notification];
-		}
+	}
+	if (!flagCache(_parameterFlags) && self.addedToEffect && _documentAdded) {
+		[self extFlush:notification];
 	}
 }
 
@@ -340,14 +364,21 @@
 	@discussion	Introduced in FxGrip 0.1.0. Returns when the store is clean or absent. */
 - (void)extFlush:(nonnull NSNotification*)notification
 {
+	NSMutableDictionary<NSNumber*, NSMutableDictionary<NSString*, id>*> *snapshot = nil;
 	@synchronized (self) {
 		if (!_isCacheDirty || !_pData) {
 			return;
 		}
 		_isCacheDirty = NO;
-		
-		[self.effect.apiManager.paramSetAPIv5 setCustomParameterValue:_pData toParameter:self.parameterID atTime:kCMTimeZero];
+
+		snapshot = [NSMutableDictionary dictionaryWithCapacity:_pData.count];
+		for (NSNumber *pid in _pData) {
+			snapshot[pid] = NARC_AUTORELEASE([_pData[pid] mutableCopy]);
+		}
 	}
+	// The host may answer by asking for render state on another thread, which reads the records, so the
+	// write happens outside the lock.
+	[self.effect.apiManager.paramSetAPIv5 setCustomParameterValue:snapshot toParameter:self.parameterID atTime:kCMTimeZero];
 }
 
 @end
