@@ -29,12 +29,13 @@ static NSString * const FxGripSpaceCoderNextKey = @"_fxspace_next";
 static NSString * const FxGripSpaceCoderInteractionKey = @"_fxspace_interaction";
 static NSString * const FxGripSpaceCoderInteractionFieldsKey = @"_fxspace_interaction_fields";
 
-/*! Converts a host double, row-major Matrix44Data into a simd column-vector matrix. */
+/*! Converts a host double, row-major Matrix44Data into a simd column-vector matrix. The narrowing copy keeps the
+	element order, which leaves the host's rows in the simd columns, so the result is transposed. */
 static simd_float4x4 FxGripMatrixFromCoderData(Matrix44Data *data)
 {
-	matrix_float4x4 m;
-	[NSCoder floatMatrix:&m fromDoubleMatrix:data];
-	return m;
+	matrix_float4x4 rows;
+	[NSCoder floatMatrix:&rows fromDoubleMatrix:data];
+	return simd_transpose(rows);
 }
 
 @implementation FxGripSpaceEffect

@@ -183,11 +183,87 @@
 	simd_float4x4 projection = matrix_identity_float4x4;
 	XCTAssertTrue([self.effect decodeProjectionMatrix:&projection fromCoder:decoder]);
 
-	// Row 0 of the host matrix becomes column 0 in simd.
+	// Row 0 of the host matrix becomes row 0 in simd, which spreads it across the columns.
 	XCTAssertEqual(projection.columns[0].x, 1.0f);
-	XCTAssertEqual(projection.columns[0].y, 2.0f);
+	XCTAssertEqual(projection.columns[1].x, 2.0f);
+	XCTAssertEqual(projection.columns[3].x, 4.0f);
+	XCTAssertEqual(projection.columns[0].y, 5.0f);
 	XCTAssertEqual(projection.columns[3].w, 16.0f);
-	XCTAssertEqual(projection.columns[1].x, 5.0f);
+}
+
+// Plugin state holding the matrices Motion 7.0 reports for a 1280x720 project: a camera moved by (300, 150, 0) and
+// turned, and a layer at (100, 50, -200) turned 0.4 radians about y.
+- (NSCoder *)decoderForMotionCameraScene
+{
+	Matrix44Data model = {
+		{  0.92106, 0.0, 0.38942,  100.0 },
+		{  0.0,     1.0, 0.0,       50.0 },
+		{ -0.38942, 0.0, 0.92106, -200.0 },
+		{  0.0,     0.0, 0.0,        1.0 }
+	};
+	Matrix44Data view = {
+		{  0.95534,  0.0,     -0.29552,  -286.6 },
+		{ -0.044162, 0.98877, -0.14276,  -135.07 },
+		{  0.2922,   0.14944,  0.94461, -1655.2 },
+		{  0.0,      0.0,      0.0,         1.0 }
+	};
+	Matrix44Data projection = {
+		{ 2.4142, 0.0,     0.0,      0.0 },
+		{ 0.0,    4.2919,  0.0,      0.0 },
+		{ 0.0,    0.0,    -1.0009, -10.009 },
+		{ 0.0,    0.0,    -1.0,      0.0 }
+	};
+	NSKeyedArchiver *archiver = [[NSKeyedArchiver alloc] initRequiringSecureCoding:NO];
+	[archiver encodeMatrix44Data:&model forKey:[FxGrip3DCoderCurrentTimeKey stringByAppendingString:FxGrip3DCoderModelMatrixKey]];
+	[archiver encodeMatrix44Data:&view forKey:[FxGrip3DCoderCurrentTimeKey stringByAppendingString:FxGrip3DCoderViewMatrixKey]];
+	[archiver encodeMatrix44Data:&projection forKey:[FxGrip3DCoderCurrentTimeKey stringByAppendingString:FxGrip3DCoderProjectionMatrixKey]];
+	[archiver finishEncoding];
+	NSKeyedUnarchiver *decoder = [[NSKeyedUnarchiver alloc] initForReadingFromData:archiver.encodedData error:nil];
+	decoder.requiresSecureCoding = NO;
+	return decoder;
+}
+
+/*! @abstract The layer transform carries the host's translation in its last column. */
+- (void)testLayerTransformPlacesTheLayerWhereMotionDoes
+{
+	simd_float4x4 layer = matrix_identity_float4x4;
+	XCTAssertTrue([self.effect decodeLayerTransform:&layer fromCoder:[self decoderForMotionCameraScene]]);
+
+	XCTAssertEqual(layer.columns[3].x, 100.0f);
+	XCTAssertEqual(layer.columns[3].y, 50.0f);
+	XCTAssertEqual(layer.columns[3].z, -200.0f);
+	XCTAssertEqual(layer.columns[3].w, 1.0f);
+}
+
+/*! @abstract The camera transform is a rigid camera-to-world transform at the position the host's view matrix maps to the origin. */
+- (void)testCameraTransformPlacesTheCameraWhereMotionDoes
+{
+	simd_float4x4 camera = matrix_identity_float4x4;
+	XCTAssertTrue([self.effect decodeCameraTransform:&camera fromCoder:[self decoderForMotionCameraScene]]);
+
+	XCTAssertEqualWithAccuracy(camera.columns[3].x, 751.5f, 0.5f);
+	XCTAssertEqualWithAccuracy(camera.columns[3].y, 380.9f, 0.5f);
+	XCTAssertEqualWithAccuracy(camera.columns[3].z, 1459.5f, 0.5f);
+	XCTAssertEqualWithAccuracy(camera.columns[0].w, 0.0f, 1e-6f);
+	XCTAssertEqualWithAccuracy(camera.columns[1].w, 0.0f, 1e-6f);
+	XCTAssertEqualWithAccuracy(camera.columns[2].w, 0.0f, 1e-6f);
+	XCTAssertEqualWithAccuracy(camera.columns[3].w, 1.0f, 1e-6f);
+}
+
+/*! @abstract The three decoded matrices project a layer corner onto the pixel where Motion shows it. */
+- (void)testDecodedMatricesProjectALayerCornerWhereMotionShowsIt
+{
+	NSCoder *decoder = [self decoderForMotionCameraScene];
+	simd_float4x4 camera, layer, projection;
+	XCTAssertTrue([self.effect decodeCameraTransform:&camera fromCoder:decoder]);
+	XCTAssertTrue([self.effect decodeLayerTransform:&layer fromCoder:decoder]);
+	XCTAssertTrue([self.effect decodeProjectionMatrix:&projection fromCoder:decoder]);
+
+	simd_float4x4 toClip = simd_mul(projection, simd_mul(simd_inverse(camera), layer));
+	simd_float4 clip = simd_mul(toClip, simd_make_float4(250.0f, 250.0f, 0.0f, 1.0f));
+
+	XCTAssertEqualWithAccuracy((clip.x / clip.w + 1.0f) * 640.0f, 740.5f, 0.5f);
+	XCTAssertEqualWithAccuracy((1.0f - clip.y / clip.w) * 360.0f, 196.9f, 0.5f);
 }
 
 /*! @abstract Without the view-matrix samples the camera motion is zero. */

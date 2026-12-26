@@ -200,7 +200,8 @@ extern NSString * _Nonnull const FxGrip3DCoderCurrentTimeKey;
 /*! Copies the FxLight at an index under a scene key prefix into light; NO when out of range. */
 - (BOOL)decodeFxLight:(nonnull struct FxLight *)light forKey:(NSString *_Null_unspecified)key index:(long)lightIndex;
 
-/*! Converts a 4x4 double matrix to a matrix_float4x4 through simd vector loads. */
+/*! Narrows a 4x4 double matrix to a matrix_float4x4 through simd vector loads, keeping the element order. The rows
+	of a host matrix land in the simd columns; `simd_transpose` turns the result into a column-vector transform. */
 + (void)floatMatrix:(nonnull matrix_float4x4*)outputMatrix fromDoubleMatrix:(nonnull Matrix44Data*)inputMatrix;
 
 

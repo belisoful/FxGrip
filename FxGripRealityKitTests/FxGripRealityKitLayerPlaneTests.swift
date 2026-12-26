@@ -74,10 +74,10 @@ final class FxGripRealityKitLayerPlaneTests: XCTestCase {
 	/// A decoder carrying a model matrix, which the effect reads as the layer transform.
 	private func decoderCarryingLayerTransform() throws -> NSCoder {
 		let archiver = NSKeyedArchiver(requiringSecureCoding: false)
-		var stored: Matrix44Data = ((2.0, 0.0, 0.0, 0.0),
-									(0.0, 3.0, 0.0, 0.0),
+		var stored: Matrix44Data = ((2.0, 0.0, 0.0, 5.0),
+									(0.0, 3.0, 0.0, 7.0),
 									(0.0, 0.0, 1.0, 0.0),
-									(5.0, 7.0, 0.0, 1.0))
+									(0.0, 0.0, 0.0, 1.0))
 		archiver.encodeMatrix44Data(&stored,
 									forKey: FxGrip3DCoderCurrentTimeKey + FxGrip3DCoderModelMatrixKey)
 		archiver.finishEncoding()

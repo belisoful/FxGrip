@@ -53,8 +53,9 @@ NS_ASSUME_NONNULL_BEGIN
 	- A plugin subclasses an engine subclass and overrides
 	  `encodeSceneParametersIntoCoder:atTime:error:` plus the engine's apply hook.
 
-	The host reports matrices as `FxMatrix44` (double, row-major). The decode helpers
-	return them in the simd column-vector convention `FxGripSpaceMotion` documents, and
+	The host reports matrices as `FxMatrix44` (double, row-major, with the translation in
+	the last column). The decode helpers transpose them into the simd column-vector
+	convention `FxGripSpaceMotion` documents, and
 	`decodeCameraTransform:fromCoder:` already inverts the host view matrix into the
 	camera-to-world transform an engine places its camera with.
 */
