@@ -17,6 +17,7 @@
 #import "NSCoder+FxPlug.h"
 #import "FxGripMTLDeviceCache.h"
 #import "FxTileImage+FxGrip.h"
+#import "FxGripRect.h"
 #import "FxGripErrors.h"
 #import "FxGrip_ARC.h"
 #import <FxPlug/Fx3DAPI.h>
@@ -160,11 +161,18 @@ static simd_float4x4 FxGripMatrixFromCoderData(Matrix44Data *data)
 		return NO;
 	}
 
-	return [self renderSceneFromCoder:pluginCoder
-						   sourceTile:sourceImages.firstObject
-							toTexture:destinationTexture
-							   atTime:renderTime
-								error:outError];
+	if (![self renderSceneFromCoder:pluginCoder
+						 sourceTile:sourceImages.firstObject
+						  toTexture:destinationTexture
+							 atTime:renderTime
+							  error:outError]) {
+		return NO;
+	}
+	// The render hook leaves the bottom row first.
+	if (destinationImage.imageOrigin == kFxImageOrigin_TOP_LEFT) {
+		return [self flipTextureVertically:destinationTexture error:outError];
+	}
+	return YES;
 }
 
 /*! @abstract The base owns no render engine, so no store is installed. */
@@ -183,7 +191,13 @@ static simd_float4x4 FxGripMatrixFromCoderData(Matrix44Data *data)
 	if (sourceTile == nil) {
 		return YES;
 	}
-	return [self blitTile:sourceTile toTexture:texture error:error];
+	if (![self blitTile:sourceTile toTexture:texture error:error]) {
+		return NO;
+	}
+	if (sourceTile.imageOrigin == kFxImageOrigin_TOP_LEFT) {
+		return [self flipTextureVertically:texture error:error];
+	}
+	return YES;
 }
 
 #pragma mark Decoding the host state
@@ -298,6 +312,111 @@ static simd_float4x4 FxGripMatrixFromCoderData(Matrix44Data *data)
 		[deviceCache returnCommandQueueToCache:commandQueue];
 	}
 	return YES;
+}
+
+/*! @abstract The pipeline that draws a texture upside down, built once for each device and pixel format. */
+- (nullable id<MTLRenderPipelineState>)flipPipelineForTexture:(id<MTLTexture>)texture
+{
+	static NSMutableDictionary<NSString *, id<MTLRenderPipelineState>> *pipelines = nil;
+	static dispatch_once_t onceToken;
+	dispatch_once(&onceToken, ^{
+		pipelines = NARC_RETAIN(NSMutableDictionary.new);
+	});
+
+	NSString *key = [NSString stringWithFormat:@"%llu:%lu", texture.device.registryID, (unsigned long)texture.pixelFormat];
+	@synchronized (pipelines) {
+		id<MTLRenderPipelineState> pipeline = pipelines[key];
+		if (pipeline != nil) {
+			return NARC_RETAIN_AUTORELEASE(pipeline);
+		}
+
+		NSError *error = nil;
+		id<MTLLibrary> library = NARC_AUTORELEASE([texture.device newDefaultLibraryWithBundle:[NSBundle bundleForClass:FxGripSpaceEffect.class]
+																						error:&error]);
+		if (library != nil) {
+			MTLRenderPipelineDescriptor *descriptor = NARC_AUTORELEASE([[MTLRenderPipelineDescriptor alloc] init]);
+			descriptor.label = @"FxGrip space flip";
+			descriptor.vertexFunction = NARC_AUTORELEASE([library newFunctionWithName:@"fxGripSpaceFlipVertexShader"]);
+			descriptor.fragmentFunction = NARC_AUTORELEASE([library newFunctionWithName:@"fxGripSpaceFlipFragmentShader"]);
+			descriptor.colorAttachments[0].pixelFormat = texture.pixelFormat;
+			pipeline = NARC_AUTORELEASE([texture.device newRenderPipelineStateWithDescriptor:descriptor error:&error]);
+		}
+		if (pipeline == nil) {
+			NSLog(@"%s Error: %@", __func__, error);
+			return nil;
+		}
+		pipelines[key] = pipeline;
+		return pipeline;
+	}
+}
+
+- (BOOL)flipTextureVertically:(id<MTLTexture>)texture error:(NSError * _Nullable *)outError
+{
+	id<MTLDevice> device = texture.device;
+	id<MTLRenderPipelineState> pipeline = [self flipPipelineForTexture:texture];
+
+	MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:texture.pixelFormat
+																						  width:texture.width
+																						 height:texture.height
+																					  mipmapped:NO];
+	descriptor.usage = MTLTextureUsageShaderRead;
+	descriptor.storageMode = MTLStorageModePrivate;
+	id<MTLTexture> copy = NARC_AUTORELEASE([device newTextureWithDescriptor:descriptor]);
+
+	FxGripMTLDeviceCache *deviceCache = FxGripMTLDeviceCache.deviceCache;
+	FxGripMTLDeviceCacheItem *item = [deviceCache deviceWithRegistryID:device.registryID];
+	id<MTLCommandQueue> commandQueue = item != nil ? [item getNextFreeCommandQueue] : NARC_AUTORELEASE([device newCommandQueue]);
+	if (pipeline == nil || copy == nil || commandQueue == nil) {
+		if (item != nil) {
+			[deviceCache returnCommandQueueToCache:commandQueue];
+		}
+		if (outError != NULL) {
+			*outError = [self spaceErrorWithReason:@"the rendered frame could not be turned the right way up"];
+		}
+		return NO;
+	}
+
+	id<MTLCommandBuffer> commandBuffer = [commandQueue commandBuffer];
+	id<MTLBlitCommandEncoder> blit = [commandBuffer blitCommandEncoder];
+	[blit copyFromTexture:texture
+			  sourceSlice:0
+			  sourceLevel:0
+			 sourceOrigin:MTLOriginMake(0, 0, 0)
+			   sourceSize:MTLSizeMake(texture.width, texture.height, 1)
+				toTexture:copy
+		 destinationSlice:0
+		 destinationLevel:0
+		destinationOrigin:MTLOriginMake(0, 0, 0)];
+	[blit endEncoding];
+
+	MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
+	pass.colorAttachments[0].texture = texture;
+	pass.colorAttachments[0].loadAction = MTLLoadActionDontCare;
+	pass.colorAttachments[0].storeAction = MTLStoreActionStore;
+	id<MTLRenderCommandEncoder> encoder = [commandBuffer renderCommandEncoderWithDescriptor:pass];
+	[encoder setRenderPipelineState:pipeline];
+	[encoder setFragmentTexture:copy atIndex:0];
+	[encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+	[encoder endEncoding];
+	[commandBuffer commit];
+	[commandBuffer waitUntilCompleted];
+
+	if (item != nil) {
+		[deviceCache returnCommandQueueToCache:commandQueue];
+	}
+	if (commandBuffer.status == MTLCommandBufferStatusError) {
+		if (outError != NULL) {
+			*outError = [self spaceErrorWithReason:commandBuffer.error.localizedDescription ?: @"the GPU failed to turn the rendered frame"];
+		}
+		return NO;
+	}
+	return YES;
+}
+
+- (CGRect)layerRectForSourceTile:(FxImageTile *)sourceTile
+{
+	CGRect rect = [sourceTile imageRectForPixelBounds:sourceTile.tilePixelBounds];
+	return CGRectIsEmpty(rect) ? FxGripRectToCGRect(sourceTile.tilePixelBounds) : rect;
 }
 
 - (NSError *)spaceErrorWithReason:(NSString *)reason

@@ -134,15 +134,34 @@ extension Entity {
 
 	/// A plane carrying the source tile at the host layer transform.
 	///
-	/// Introduced in FxGrip 0.1.0. The plane is one unit square and unlit, so the image reaches the
-	/// tile with the host's own values and the layer transform supplies the scale. The counterpart in
-	/// the SceneKit engine is the constant-lit `SCNPlane` the layer node carries.
-	public static func fxgLayerPlane(texture: TextureResource, transform: simd_float4x4?) -> ModelEntity {
+	/// Introduced in FxGrip 0.1.0. The plane is unlit, so the image reaches the tile with the host's
+	/// own values. The counterpart in the SceneKit engine is the constant-lit `SCNPlane` the layer
+	/// node carries.
+	///
+	/// - Parameters:
+	///   - texture: The image to show.
+	///   - transform: The host layer transform. Nil leaves the plane at the origin.
+	///   - rect: The rectangle the image covers in the layer's own units. The host's transform holds
+	///     no image size, so the effect passes `layerRect(forSourceTile:)`. The default is one unit
+	///     square, centered.
+	///   - bottomRowFirst: Whether the texture stores its bottom row first, as a host tile does.
+	@MainActor
+	public static func fxgLayerPlane(texture: TextureResource,
+									 transform: simd_float4x4?,
+									 rect: CGRect = CGRect(x: -0.5, y: -0.5, width: 1.0, height: 1.0),
+									 bottomRowFirst: Bool = false) throws -> ModelEntity {
 		var material = UnlitMaterial()
 		material.color = UnlitMaterial.BaseColor(tint: fxgRenderableColor(.white), texture: .init(texture))
 		material.opacityThreshold = nil
 
-		let plane = ModelEntity(mesh: .generatePlane(width: 1.0, height: 1.0), materials: [material])
+		let left = Float(rect.minX), right = Float(rect.maxX), bottom = Float(rect.minY), top = Float(rect.maxY)
+		let below: Float = bottomRowFirst ? 1.0 : 0.0
+		var corners = MeshDescriptor(name: FxGripRealityKitEntityName.layerPlane)
+		corners.positions = MeshBuffers.Positions([[left, bottom, 0.0], [right, bottom, 0.0], [right, top, 0.0], [left, top, 0.0]])
+		corners.normals = MeshBuffers.Normals([SIMD3<Float>](repeating: [0.0, 0.0, 1.0], count: 4))
+		corners.textureCoordinates = MeshBuffers.TextureCoordinates([[0.0, below], [1.0, below], [1.0, 1.0 - below], [0.0, 1.0 - below]])
+		corners.primitives = .triangles([0, 1, 2, 0, 2, 3])
+		let plane = ModelEntity(mesh: try .generate(from: [corners]), materials: [material])
 		plane.name = FxGripRealityKitEntityName.layerPlane
 		if let transform {
 			plane.transform = Transform(matrix: transform)

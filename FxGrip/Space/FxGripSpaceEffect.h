@@ -61,8 +61,8 @@ NS_ASSUME_NONNULL_BEGIN
 */
 @interface FxGripSpaceEffect : FxGripTileableEffect <FxGripTileableEffectCoderState>
 
-/*! Places the source tile on a plane at the host layer transform. Defaults to YES. The engine
-	subclass honors the flag when it builds the frame. */
+/*! Places the source tile on a plane of the layer's own size at the host layer transform. Defaults
+	to YES. The engine subclass honors the flag when it builds the frame. */
 @property (nonatomic, assign) BOOL rendersSourceLayerPlane;
 
 /*!
@@ -147,6 +147,11 @@ NS_ASSUME_NONNULL_BEGIN
 				overrides it to build and draw its scene, and calls the base when its renderer cannot
 				run so the source shows unchanged. `renderTime` is the effect's clip time. The
 				destination texture is already resolved and non-nil.
+
+	The hook leaves the frame's bottom row first in `texture`, which is how the host stores
+	an image. A Metal renderer writes the top row first, so an engine finishes its frame with
+	`flipTextureVertically:error:`. The base turns the frame again for a destination tile
+	whose `imageOrigin` is top-left.
 */
 - (BOOL)renderSceneFromCoder:(NSCoder *)coder
 				  sourceTile:(nullable FxImageTile *)sourceTile
@@ -211,6 +216,26 @@ NS_ASSUME_NONNULL_BEGIN
 				error when no command queue is available.
 */
 - (BOOL)blitTile:(FxImageTile *)sourceTile toTexture:(id<MTLTexture>)texture error:(NSError * _Nullable *)error;
+
+/*!
+	@method     flipTextureVertically:error:
+	@abstract   Reverses the order of a texture's rows in place, and waits for the GPU.
+	@discussion Introduced in FxGrip 0.1.0. An engine calls this on its finished frame, because Metal
+				renders the top row first and the host stores the bottom row first. Pixel values are
+				read and written unchanged. The texture needs render-target usage. Returns NO with an
+				error when the GPU resources are unavailable.
+*/
+- (BOOL)flipTextureVertically:(id<MTLTexture>)texture error:(NSError * _Nullable *)error;
+
+/*!
+	@method     layerRectForSourceTile:
+	@abstract   The rectangle the source tile covers in the host layer's own units.
+	@discussion Introduced in FxGrip 0.1.0. The host's layer transform is in project pixels and holds no
+				image size, so a plane that shows the tile takes its size and center from here. The
+				rectangle is the same at every render resolution, up to the rounding of the tile's
+				pixel bounds. A tile without an inverse pixel transform gives its pixel bounds.
+*/
+- (CGRect)layerRectForSourceTile:(FxImageTile *)sourceTile;
 
 /*! An `FxGripPlugErrorDomain` error with the `kFxGripError_SpaceRenderFailure` code and `reason`
 	as its localized description. */

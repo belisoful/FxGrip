@@ -191,7 +191,7 @@ static NSString * const FxGripSceneKitCoderTemplateKey = @"_fxspace_template";
 	@abstract	Builds the per-render scene from plugin state and draws it through the backend.
 	@discussion	Introduced in FxGrip 0.1.0. When the backend is not ready the base passthrough copies
 				the source unchanged. Otherwise the scene is built and drawn through the backend at
-				the render time in seconds. */
+				the render time in seconds, and the frame is turned to the host's row order. */
 - (BOOL)renderSceneFromCoder:(NSCoder *)coder
 				  sourceTile:(nullable FxImageTile *)sourceTile
 				   toTexture:(id<MTLTexture>)texture
@@ -210,11 +210,14 @@ static NSString * const FxGripSceneKitCoderTemplateKey = @"_fxspace_template";
 									pointOfView:&pointOfView];
 
 	CFTimeInterval seconds = CMTIME_IS_VALID(renderTime) ? CMTimeGetSeconds(renderTime) : 0.0;
-	return [backend renderScene:scene
-					pointOfView:pointOfView
-					  toTexture:texture
-						 atTime:seconds
-						  error:outError];
+	if (![backend renderScene:scene
+				  pointOfView:pointOfView
+					toTexture:texture
+					   atTime:seconds
+						error:outError]) {
+		return NO;
+	}
+	return [self flipTextureVertically:texture error:outError];
 }
 
 #pragma mark Per-render scene construction
@@ -314,19 +317,25 @@ static NSString * const FxGripSceneKitCoderTemplateKey = @"_fxspace_template";
 	}
 }
 
-/*! @abstract Builds a unit plane textured with the source tile at the host layer transform, or nil when no source is present. */
+/*! @abstract Builds a plane of the source tile's size, textured with it, at the host layer transform, or nil when no source is present. */
 - (nullable SCNNode *)layerPlaneNodeWithCoder:(NSCoder *)coder sourceTile:(nullable FxImageTile *)sourceTile
 {
 	if (sourceTile == nil) {
 		return nil;
 	}
 
-	SCNPlane *plane = [SCNPlane planeWithWidth:1.0 height:1.0];
+	CGRect rect = [self layerRectForSourceTile:sourceTile];
+	SCNPlane *plane = [SCNPlane planeWithWidth:rect.size.width height:rect.size.height];
 	plane.firstMaterial.lightingModelName = SCNLightingModelConstant; // show the image as-is
 	plane.firstMaterial.doubleSided = YES;
 	plane.firstMaterial.diffuse.contents = [sourceTile metalTextureForDevice:sourceTile.device];
+	if (sourceTile.imageOrigin != kFxImageOrigin_TOP_LEFT) {
+		// SceneKit shows a texture's first row at the top, and the tile stores its bottom row first.
+		plane.firstMaterial.diffuse.contentsTransform = SCNMatrix4Translate(SCNMatrix4MakeScale(1.0, -1.0, 1.0), 0.0, 1.0, 0.0);
+	}
 
 	SCNNode *node = [SCNNode nodeWithGeometry:plane];
+	node.pivot = SCNMatrix4MakeTranslation(-CGRectGetMidX(rect), -CGRectGetMidY(rect), 0.0);
 	simd_float4x4 layerTransform;
 	if ([self decodeLayerTransform:&layerTransform fromCoder:coder]) {
 		node.simdTransform = layerTransform;

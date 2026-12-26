@@ -429,9 +429,9 @@ final class FxGripRealityKitPostPassTests: XCTestCase {
 
 		XCTAssertNotEqual(pixels(of: blurredTile), pixels(of: plainTile), "the box is far from the focus and blurs")
 		// The blur radius reaches past the box's edge, so the center gathers some background.
-		let center = pixel(blurredTile, 32, 32)
+		let center = pixel(blurredTile, 32, 31)
 		XCTAssertGreaterThan(center[1], 200, "the box interior stays mostly green: \(center)")
-		XCTAssertLessThan(center[1], pixel(plainTile, 32, 32)[1], "and is no longer solid")
+		XCTAssertLessThan(center[1], pixel(plainTile, 32, 31)[1], "and is no longer solid")
 	}
 
 	func testDepthOfFieldThroughTheEffectIsDeterministic() throws {

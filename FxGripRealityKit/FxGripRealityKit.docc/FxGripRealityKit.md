@@ -86,7 +86,8 @@ the way a SceneKit plugin expects.
 
 - the host camera, which becomes the frame's active camera
 - one entity for each host light
-- the source tile on a plane at the host layer transform, when `rendersSourceLayerPlane` is set
+- the source tile on a plane of its own size at the host layer transform, when
+  `rendersSourceLayerPlane` is set
 - an independent copy of the plugin's authored template
 - the plugin's own entities, added through the apply hook
 - the particle pass, which steps every FxGrip particle carrier to the frame's time and gives it its

@@ -18,6 +18,7 @@
 #import <FxGrip/SCNParticleSystem+FxGripInteraction.h>
 #import <FxGrip/SCNScene+FxGripInteraction.h>
 #import <FxGrip/SCNPhysicsField+FxGripInteraction.h>
+#import <FxGrip/NSCoder+FxPlug.h>
 #import <CoreVideo/CoreVideo.h>
 #import <Metal/Metal.h>
 #import "FxPlugStub.h"
@@ -579,6 +580,163 @@
 	XCTAssertNotNil(first);
 	XCTAssertNotNil(second);
 	XCTAssertNotEqual(first, second);
+}
+
+@end
+
+#pragma mark - The rendered pixels
+
+/*! Adds a green square to the frame: 16 units wide, 24 units above the center of the view. */
+@interface FxGripSceneKitSquareEffect : FxGripSceneKitEffect
+@end
+
+@implementation FxGripSceneKitSquareEffect
+
+- (void)updateSceneContents:(SCNScene *)scene cameraNode:(SCNNode *)cameraNode fromCoder:(NSCoder *)coder
+					 atTime:(CMTime)renderTime cameraMotion:(FxGripCameraMotion)cameraMotion
+{
+	SCNPlane *plane = [SCNPlane planeWithWidth:16.0 height:16.0];
+	plane.firstMaterial.lightingModelName = SCNLightingModelConstant;
+	plane.firstMaterial.diffuse.contents = NSColor.greenColor;
+	SCNNode *node = [SCNNode nodeWithGeometry:plane];
+	node.position = SCNVector3Make(0.0, 24.0, 0.0);
+	[scene.rootNode addChildNode:node];
+}
+
+@end
+
+/*!
+	Draws through the shipped backend and reads the tile back. The camera looks straight at the
+	layer from the distance where one project pixel covers one texel, as Motion's default camera does.
+*/
+@interface FxGripSceneKitEffectPixelTests : XCTestCase
+@property (nonatomic, strong) id<MTLDevice> device;
+@end
+
+@implementation FxGripSceneKitEffectPixelTests
+
+- (void)setUp
+{
+	[super setUp];
+	self.device = MTLCreateSystemDefaultDevice();
+}
+
+- (NSCoder *)straightCameraWithLayerAtX:(double)x y:(double)y
+{
+	const double scale = 2.4142, near = 1.0, far = 1000.0;
+	Matrix44Data model = { { 1, 0, 0, x }, { 0, 1, 0, y }, { 0, 0, 1, 0 }, { 0, 0, 0, 1 } };
+	Matrix44Data view = { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, -32.0 * scale }, { 0, 0, 0, 1 } };
+	NSKeyedArchiver *archiver = [[NSKeyedArchiver alloc] initRequiringSecureCoding:NO];
+	NSString *(^key)(NSString *) = ^(NSString *name) { return [FxGrip3DCoderCurrentTimeKey stringByAppendingString:name]; };
+	[archiver encodeMatrix44Data:&model forKey:key(FxGrip3DCoderModelMatrixKey)];
+	[archiver encodeMatrix44Data:&view forKey:key(FxGrip3DCoderViewMatrixKey)];
+	[archiver encodeDouble:43.456 forKey:key(FxGrip3DCoderFocalLengthKey)];
+	[archiver encodeDouble:-near / scale forKey:key(FxGrip3DCoderFrustumLeftKey)];
+	[archiver encodeDouble:near / scale forKey:key(FxGrip3DCoderFrustumRightKey)];
+	[archiver encodeDouble:-near / scale forKey:key(FxGrip3DCoderFrustumBottomKey)];
+	[archiver encodeDouble:near / scale forKey:key(FxGrip3DCoderFrustumTopKey)];
+	[archiver encodeDouble:near forKey:key(FxGrip3DCoderFrustumNearKey)];
+	[archiver encodeDouble:far forKey:key(FxGrip3DCoderFrustumFarKey)];
+	[archiver finishEncoding];
+	NSKeyedUnarchiver *decoder = [[NSKeyedUnarchiver alloc] initForReadingFromData:archiver.encodedData error:nil];
+	decoder.requiresSecureCoding = NO;
+	return decoder;
+}
+
+- (FxImageTile *)tile
+{
+	return [FxImageTile stubTileWithPixelBounds:((FxRect){ -32, -32, 32, 32 })
+									pixelFormat:kCVPixelFormatType_64RGBAHalf
+										 device:self.device];
+}
+
+/*! @abstract Fills the tile with four quarters: red, green, blue and white in texture order. */
+- (void)fillQuartersOf:(FxImageTile *)tile
+{
+	id<MTLTexture> texture = [tile metalTextureForDevice:self.device];
+	for (NSUInteger row = 0; row < 64; row++) {
+		for (NSUInteger column = 0; column < 64; column++) {
+			NSUInteger quarter = (row / 32) * 2 + column / 32;
+			const __fp16 texel[4] = { quarter == 0 || quarter == 3, quarter == 1 || quarter == 3, quarter >= 2, 1.0 };
+			[texture replaceRegion:MTLRegionMake2D(column, row, 1, 1) mipmapLevel:0 withBytes:texel bytesPerRow:sizeof(texel)];
+		}
+	}
+}
+
+- (simd_float4)texelOf:(FxImageTile *)tile column:(NSUInteger)column row:(NSUInteger)row
+{
+	__fp16 texel[4] = { 0, 0, 0, 0 };
+	[[tile metalTextureForDevice:self.device] getBytes:texel bytesPerRow:sizeof(texel)
+											fromRegion:MTLRegionMake2D(column, row, 1, 1) mipmapLevel:0];
+	return simd_make_float4(texel[0], texel[1], texel[2], texel[3]);
+}
+
+- (void)assertTexelOf:(FxImageTile *)tile column:(NSUInteger)column row:(NSUInteger)row is:(simd_float4)expected
+{
+	simd_float4 texel = [self texelOf:tile column:column row:row];
+	XCTAssertLessThan(simd_reduce_max(simd_abs(texel - expected)), 0.01f, @"column %lu row %lu holds %.3f %.3f %.3f %.3f",
+					  column, row, texel.x, texel.y, texel.z, texel.w);
+}
+
+/*! @abstract A square above the view's center lands in the rows the host stores for the top, which are the last ones. */
+- (void)testContentAboveTheCenterLandsInTheHostsTopRows
+{
+	XCTSkipIf(self.device == nil, @"No Metal device.");
+	FxGripSceneKitEffect *effect = [FxGripSceneKitSquareEffect.alloc initWithAPIManager:(id _Nonnull)nil];
+	for (NSNumber *origin in @[ @(kFxImageOrigin_BOTTOM_LEFT), @(kFxImageOrigin_TOP_LEFT) ]) {
+		FxImageTile *destination = [self tile];
+		destination.imageOrigin = origin.unsignedIntegerValue;
+		NSError *error = nil;
+
+		XCTAssertTrue([effect renderDestinationImage:destination sourceImages:@[]
+										 pluginCoder:[self straightCameraWithLayerAtX:0 y:0]
+											  atTime:kCMTimeZero error:&error], @"%@", error);
+
+		BOOL topFirst = origin.unsignedIntegerValue == kFxImageOrigin_TOP_LEFT;
+		XCTAssertGreaterThan([self texelOf:destination column:32 row:topFirst ? 8 : 55].y, 0.5f, @"origin %@", origin);
+		XCTAssertEqual([self texelOf:destination column:32 row:topFirst ? 55 : 8].y, 0.0f, @"origin %@", origin);
+	}
+}
+
+/*! @abstract The layer plane covers the clip's own pixels: seen straight on, the clip comes back unchanged. */
+- (void)testTheLayerPlaneSeenStraightOnReturnsTheClip
+{
+	XCTSkipIf(self.device == nil, @"No Metal device.");
+	FxGripSceneKitEffect *effect = [FxGripSceneKitEffect.alloc initWithAPIManager:(id _Nonnull)nil];
+	FxImageTile *source = [self tile];
+	FxImageTile *destination = [self tile];
+	[self fillQuartersOf:source];
+	NSError *error = nil;
+
+	XCTAssertTrue([effect renderDestinationImage:destination sourceImages:@[source]
+									 pluginCoder:[self straightCameraWithLayerAtX:0 y:0]
+										  atTime:kCMTimeZero error:&error], @"%@", error);
+
+	for (NSNumber *row in @[ @2, @29, @34, @61 ]) {
+		for (NSNumber *column in @[ @2, @29, @34, @61 ]) {
+			NSUInteger c = column.unsignedIntegerValue, r = row.unsignedIntegerValue;
+			[self assertTexelOf:destination column:c row:r is:[self texelOf:source column:c row:r]];
+		}
+	}
+}
+
+/*! @abstract A layer moved right and up moves the clip right and up, and the uncovered part stays clear. */
+- (void)testAMovedLayerMovesTheClip
+{
+	XCTSkipIf(self.device == nil, @"No Metal device.");
+	FxGripSceneKitEffect *effect = [FxGripSceneKitEffect.alloc initWithAPIManager:(id _Nonnull)nil];
+	FxImageTile *source = [self tile];
+	FxImageTile *destination = [self tile];
+	[self fillQuartersOf:source];
+
+	XCTAssertTrue([effect renderDestinationImage:destination sourceImages:@[source]
+									 pluginCoder:[self straightCameraWithLayerAtX:16 y:16]
+										  atTime:kCMTimeZero error:NULL]);
+
+	[self assertTexelOf:destination column:20 row:20 is:[self texelOf:source column:4 row:4]];
+	[self assertTexelOf:destination column:60 row:60 is:[self texelOf:source column:44 row:44]];
+	[self assertTexelOf:destination column:8 row:40 is:simd_make_float4(0, 0, 0, 0)];
+	[self assertTexelOf:destination column:40 row:8 is:simd_make_float4(0, 0, 0, 0)];
 }
 
 @end

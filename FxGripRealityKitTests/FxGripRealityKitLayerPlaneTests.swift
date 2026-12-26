@@ -34,6 +34,27 @@ private func runOnMainActor<T>(_ body: @MainActor () throws -> T) rethrows -> T 
 	}
 }
 
+/// Adds a green square to the frame, 16 units wide and 24 units above the center of the view, and a
+/// wider red one behind it.
+private final class SquareEffect: FxGripRealityKitEffect {
+
+	override func updateSceneContents(_ renderer: RealityRenderer,
+									  root: Entity,
+									  camera: Entity,
+									  from coder: NSCoder,
+									  at renderTime: CMTime,
+									  cameraMotion: FxGripCameraMotion) {
+		let square = ModelEntity(mesh: .generatePlane(width: 16.0, height: 16.0),
+								 materials: [UnlitMaterial(color: NSColor(srgbRed: 0.0, green: 1.0, blue: 0.0, alpha: 1.0))])
+		square.position = SIMD3<Float>(0.0, 24.0, 0.0)
+		root.addChild(square)
+		let behind = ModelEntity(mesh: .generatePlane(width: 40.0, height: 16.0),
+								 materials: [UnlitMaterial(color: NSColor(srgbRed: 1.0, green: 0.0, blue: 0.0, alpha: 1.0))])
+		behind.position = SIMD3<Float>(0.0, 24.0, -2.0)
+		root.addChild(behind)
+	}
+}
+
 final class FxGripRealityKitLayerPlaneTests: XCTestCase {
 
 	// MARK: - Helpers
@@ -126,7 +147,7 @@ final class FxGripRealityKitLayerPlaneTests: XCTestCase {
 		XCTAssertNil(layerPlane(in: backend.root))
 	}
 
-	/// A source tile becomes an unlit one-unit plane hanging off the frame root.
+	/// A source tile becomes an unlit plane of the tile's own size, hanging off the frame root.
 	func testASourceTileBecomesTheLayerPlane() throws {
 		let device = try metalDevice()
 		let effect = try XCTUnwrap(FxGripRealityKitEffect(apiManager: nil))
@@ -138,7 +159,9 @@ final class FxGripRealityKitLayerPlaneTests: XCTestCase {
 
 		let plane = try XCTUnwrap(layerPlane(in: backend.root), "the source tile builds a layer plane")
 		XCTAssertTrue(plane.parent === backend.root)
-		XCTAssertTrue(plane is ModelEntity)
+		let bounds = try XCTUnwrap(plane as? ModelEntity).model?.mesh.bounds
+		XCTAssertEqual(bounds?.min, SIMD3<Float>(0.0, 0.0, 0.0))
+		XCTAssertEqual(bounds?.max, SIMD3<Float>(32.0, 32.0, 0.0))
 		XCTAssertFalse(tile.stubRequestedDevices.isEmpty, "the plane reads the tile's Metal texture")
 	}
 
@@ -209,6 +232,125 @@ final class FxGripRealityKitLayerPlaneTests: XCTestCase {
 		XCTAssertFalse(first === second)
 	}
 
+	// MARK: - The rendered pixels
+
+	/// A camera that looks straight at the layer from the distance where one project pixel covers
+	/// one texel, as Motion's default camera does.
+	private func straightCamera(layerX: Double = 0.0, layerY: Double = 0.0) throws -> NSCoder {
+		let scale = 2.4142
+		let archiver = NSKeyedArchiver(requiringSecureCoding: false)
+		var model: Matrix44Data = ((1.0, 0.0, 0.0, layerX), (0.0, 1.0, 0.0, layerY), (0.0, 0.0, 1.0, 0.0), (0.0, 0.0, 0.0, 1.0))
+		var view: Matrix44Data = ((1.0, 0.0, 0.0, 0.0), (0.0, 1.0, 0.0, 0.0), (0.0, 0.0, 1.0, -32.0 * scale), (0.0, 0.0, 0.0, 1.0))
+		var projection: Matrix44Data = ((scale, 0.0, 0.0, 0.0), (0.0, scale, 0.0, 0.0), (0.0, 0.0, -1.001001, -1.001001), (0.0, 0.0, -1.0, 0.0))
+		archiver.encodeMatrix44Data(&model, forKey: FxGrip3DCoderCurrentTimeKey + FxGrip3DCoderModelMatrixKey)
+		archiver.encodeMatrix44Data(&view, forKey: FxGrip3DCoderCurrentTimeKey + FxGrip3DCoderViewMatrixKey)
+		archiver.encodeMatrix44Data(&projection, forKey: FxGrip3DCoderCurrentTimeKey + FxGrip3DCoderProjectionMatrixKey)
+		archiver.finishEncoding()
+		let decoder = try NSKeyedUnarchiver(forReadingFrom: archiver.encodedData)
+		decoder.requiresSecureCoding = false
+		return decoder
+	}
+
+	private func makeCenteredTile(_ device: any MTLDevice) throws -> FxImageTile {
+		return try XCTUnwrap(FxImageTile.stubTile(withPixelBounds: FxRect(left: -32, bottom: -32, right: 32, top: 32),
+												  pixelFormat: OSType(kCVPixelFormatType_64RGBAHalf),
+												  device: device))
+	}
+
+	/// Four quarters: red, green, blue and white in texture order.
+	private func fillQuarters(_ texture: any MTLTexture) {
+		for row in 0 ..< 64 {
+			for column in 0 ..< 64 {
+				let quarter = (row / 32) * 2 + column / 32
+				var texel = SIMD4<UInt16>(0, 0, 0, 0x3C00)
+				texel.x = quarter == 0 || quarter == 3 ? 0x3C00 : 0
+				texel.y = quarter == 1 || quarter == 3 ? 0x3C00 : 0
+				texel.z = quarter >= 2 ? 0x3C00 : 0
+				texture.replace(region: MTLRegionMake2D(column, row, 1, 1), mipmapLevel: 0, withBytes: &texel, bytesPerRow: 8)
+			}
+		}
+	}
+
+	private func bytes(_ texture: any MTLTexture, _ column: Int, _ row: Int) -> SIMD4<Int> {
+		var texel = SIMD4<UInt8>()
+		texture.getBytes(&texel, bytesPerRow: 4, from: MTLRegionMake2D(column, row, 1, 1), mipmapLevel: 0)
+		return SIMD4<Int>(truncatingIfNeeded: texel)
+	}
+
+	private func assertQuarter(_ texture: any MTLTexture, _ column: Int, _ row: Int, _ expected: SIMD4<Int>, line: UInt = #line) {
+		let texel = bytes(texture, column, row)
+		let difference = texel &- expected
+		XCTAssertLessThanOrEqual((0 ..< 4).map { abs(difference[$0]) }.max() ?? 255, 3, "column \(column) row \(row) holds \(texel)", line: line)
+	}
+
+	/// A square above the view's center lands in the rows the host stores for the top, the last ones.
+	func testContentAboveTheCenterLandsInTheHostsTopRows() throws {
+		let device = try metalDevice()
+		let effect = try XCTUnwrap(SquareEffect(apiManager: nil))
+		let texture = try makeTexture(device)
+
+		try renderOffMain(effect, coder: try straightCamera(), into: texture)
+
+		XCTAssertGreaterThan(bytes(texture, 32, 55).y, 200)
+		XCTAssertEqual(bytes(texture, 32, 8).y, 0)
+		XCTAssertLessThan(bytes(texture, 32, 55).x, 60, "the nearer square covers the farther one")
+		XCTAssertGreaterThan(bytes(texture, 18, 55).x, 200, "which shows beside it")
+	}
+
+	/// Contents the frame draws over keep their own row order.
+	func testContentsTheFrameDrawsOverStayInPlace() throws {
+		let device = try metalDevice()
+		let effect = try XCTUnwrap(SquareEffect(apiManager: nil))
+		let backend = FxGripRealityKitMetalBackend()
+		backend.preservesDestinationContents = true
+		effect.realityBackend = backend
+		let texture = try makeTexture(device)
+		var red = [SIMD4<UInt8>](repeating: SIMD4(255, 0, 0, 255), count: 64 * 32)
+		texture.replace(region: MTLRegionMake2D(0, 0, 64, 32), mipmapLevel: 0, withBytes: &red, bytesPerRow: 64 * 4)
+		var blue = [SIMD4<UInt8>](repeating: SIMD4(0, 0, 255, 255), count: 64 * 32)
+		texture.replace(region: MTLRegionMake2D(0, 32, 64, 32), mipmapLevel: 0, withBytes: &blue, bytesPerRow: 64 * 4)
+
+		try renderOffMain(effect, coder: try straightCamera(), into: texture)
+
+		assertQuarter(texture, 4, 4, SIMD4(255, 0, 0, 255))
+		assertQuarter(texture, 4, 60, SIMD4(0, 0, 255, 255))
+		XCTAssertGreaterThan(bytes(texture, 32, 55).y, 200)
+	}
+
+	/// The plane covers the clip's own pixels: seen straight on, the clip comes back unchanged.
+	func testTheLayerPlaneSeenStraightOnReturnsTheClip() throws {
+		let device = try metalDevice()
+		let effect = try XCTUnwrap(FxGripRealityKitEffect(apiManager: nil))
+		let source = try makeCenteredTile(device)
+		fillQuarters(try XCTUnwrap(source.metalTexture(for: device)))
+		let texture = try makeTexture(device)
+
+		try renderOffMain(effect, coder: try straightCamera(), sourceTile: source, into: texture)
+
+		for (column, row, expected) in [(2, 2, SIMD4(255, 0, 0, 255)), (29, 29, SIMD4(255, 0, 0, 255)),
+										(34, 29, SIMD4(0, 255, 0, 255)), (61, 2, SIMD4(0, 255, 0, 255)),
+										(29, 34, SIMD4(0, 0, 255, 255)), (2, 61, SIMD4(0, 0, 255, 255)),
+										(34, 34, SIMD4(255, 255, 255, 255)), (61, 61, SIMD4(255, 255, 255, 255))] {
+			assertQuarter(texture, column, row, expected)
+		}
+	}
+
+	/// A layer moved right and up moves the clip right and up, and the uncovered part stays clear.
+	func testAMovedLayerMovesTheClip() throws {
+		let device = try metalDevice()
+		let effect = try XCTUnwrap(FxGripRealityKitEffect(apiManager: nil))
+		let source = try makeCenteredTile(device)
+		fillQuarters(try XCTUnwrap(source.metalTexture(for: device)))
+		let texture = try makeTexture(device)
+
+		try renderOffMain(effect, coder: try straightCamera(layerX: 16.0, layerY: 16.0), sourceTile: source, into: texture)
+
+		assertQuarter(texture, 20, 20, SIMD4(255, 0, 0, 255))
+		assertQuarter(texture, 60, 60, SIMD4(255, 255, 255, 255))
+		assertQuarter(texture, 8, 40, SIMD4(0, 0, 0, 0))
+		assertQuarter(texture, 40, 8, SIMD4(0, 0, 0, 0))
+	}
+
 	// MARK: - The plane factory
 
 	/// fxgLayerPlane names the plane, carries one material, and applies a transform when given one.
@@ -218,8 +360,8 @@ final class FxGripRealityKitLayerPlaneTests: XCTestCase {
 		var transform = matrix_identity_float4x4
 		transform.columns.3 = SIMD4<Float>(1.0, 2.0, 3.0, 1.0)
 
-		let plane = try runOnMainActor { Entity.fxgLayerPlane(texture: resource, transform: transform) }
-		let untransformed = try runOnMainActor { Entity.fxgLayerPlane(texture: resource, transform: nil) }
+		let plane = try runOnMainActor { try Entity.fxgLayerPlane(texture: resource, transform: transform) }
+		let untransformed = try runOnMainActor { try Entity.fxgLayerPlane(texture: resource, transform: nil) }
 
 		XCTAssertEqual(plane.name, FxGripRealityKitEntityName.layerPlane)
 		XCTAssertEqual(plane.model?.materials.count, 1)

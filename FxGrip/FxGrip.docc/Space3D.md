@@ -46,11 +46,16 @@ render from the decoded state:
 - a camera node, configured from the host focal length, frustum, and view matrix, returned as the
   point of view
 - a lights container, one SceneKit light for each host light
-- the built-in layer plane, the source tile on a plane at the host layer transform, when
-  `rendersSourceLayerPlane` is set
+- the built-in layer plane, the source tile on a plane of its own size at the host layer transform,
+  when `rendersSourceLayerPlane` is set
 - the plugin's own nodes, added through the apply seam
 
 Each call returns an independent scene. Concurrent renders share no scene state.
+
+World units are project pixels, with y pointing up. The host's layer transform holds no image size,
+so the layer plane takes its size from the source tile, through `layerRectForSourceTile:`. A Metal
+renderer writes the top row first and the host stores the bottom row first. The engine turns its
+finished frame with `flipTextureVertically:error:`, so a plugin's scene needs no correction.
 
 ### The two seams
 

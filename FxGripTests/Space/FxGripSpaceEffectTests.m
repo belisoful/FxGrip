@@ -493,4 +493,79 @@
 	XCTAssertNil(error);
 }
 
+/*! @abstract Fills a half-float tile so that each texel's red is its row, and its green its column. */
+- (void)numberTheTexelsOf:(id<MTLTexture>)texture
+{
+	for (NSUInteger row = 0; row < texture.height; row++) {
+		for (NSUInteger column = 0; column < texture.width; column++) {
+			const __fp16 texel[4] = { (__fp16)row, (__fp16)column, 0.25, 1.0 };
+			[texture replaceRegion:MTLRegionMake2D(column, row, 1, 1) mipmapLevel:0 withBytes:texel bytesPerRow:sizeof(texel)];
+		}
+	}
+}
+
+- (simd_float4)texelOf:(id<MTLTexture>)texture column:(NSUInteger)column row:(NSUInteger)row
+{
+	__fp16 texel[4] = { 0, 0, 0, 0 };
+	[texture getBytes:texel bytesPerRow:sizeof(texel) fromRegion:MTLRegionMake2D(column, row, 1, 1) mipmapLevel:0];
+	return simd_make_float4(texel[0], texel[1], texel[2], texel[3]);
+}
+
+/*! @abstract Flipping reverses the rows, for an odd height too, and leaves every value and column as it was. */
+- (void)testFlippingATextureReversesItsRowsAndKeepsItsValues
+{
+	XCTSkipIf(self.device == nil, @"No Metal device.");
+	id<MTLTexture> texture = [[self tileWithBounds:((FxRect){ 0, 0, 6, 5 })] metalTextureForDevice:self.device];
+	[self numberTheTexelsOf:texture];
+	NSError *error = nil;
+
+	XCTAssertTrue([self.effect flipTextureVertically:texture error:&error], @"%@", error);
+
+	for (NSUInteger row = 0; row < 5; row++) {
+		for (NSUInteger column = 0; column < 6; column++) {
+			simd_float4 texel = [self texelOf:texture column:column row:row];
+			XCTAssertTrue(simd_equal(texel, simd_make_float4(4 - row, column, 0.25f, 1.0f)), @"row %lu column %lu", row, column);
+		}
+	}
+}
+
+/*! @abstract The passthrough keeps the picture upright for every pairing of the two tiles' row orders. */
+- (void)testThePassthroughFollowsTheRowOrderOfBothTiles
+{
+	XCTSkipIf(self.device == nil, @"No Metal device.");
+	const FxImageOrigin origins[2] = { kFxImageOrigin_BOTTOM_LEFT, kFxImageOrigin_TOP_LEFT };
+	for (NSUInteger pairing = 0; pairing < 4; pairing++) {
+		FxImageTile *source = [self tileWithBounds:((FxRect){ 0, 0, 4, 4 })];
+		FxImageTile *destination = [self tileWithBounds:((FxRect){ 0, 0, 4, 4 })];
+		source.imageOrigin = origins[pairing & 1];
+		destination.imageOrigin = origins[pairing >> 1];
+		[self numberTheTexelsOf:[source metalTextureForDevice:self.device]];
+
+		XCTAssertTrue([self.effect renderDestinationImage:destination
+											 sourceImages:@[source]
+											  pluginCoder:[self emptyCoder]
+												   atTime:kCMTimeZero
+													error:NULL]);
+
+		float expected = source.imageOrigin == destination.imageOrigin ? 0.0f : 3.0f;
+		XCTAssertEqual([self texelOf:[destination metalTextureForDevice:self.device] column:0 row:0].x, expected, @"pairing %lu", pairing);
+	}
+}
+
+/*! @abstract The layer rectangle is in project pixels: a half-resolution tile covers the same rectangle as the full one. */
+- (void)testTheLayerRectIsTheSameAtEveryRenderResolution
+{
+	FxImageTile *full = [FxImageTile stubTileWithPixelBounds:((FxRect){ -640, -360, 640, 360 })];
+	FxImageTile *half = [FxImageTile stubTileWithPixelBounds:((FxRect){ -320, -180, 320, 180 })];
+	Matrix44Data doubled = { { 2, 0, 0, 0 }, { 0, 2, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, 0, 1 } };
+	half.inversePixelTransform = [[FxMatrix44 alloc] initWithMatrix44Data:doubled];
+
+	XCTAssertTrue(CGRectEqualToRect([self.effect layerRectForSourceTile:full], CGRectMake(-640, -360, 1280, 720)));
+	XCTAssertTrue(CGRectEqualToRect([self.effect layerRectForSourceTile:half], CGRectMake(-640, -360, 1280, 720)));
+
+	full.inversePixelTransform = nil;
+	XCTAssertTrue(CGRectEqualToRect([self.effect layerRectForSourceTile:full], CGRectMake(-640, -360, 1280, 720)),
+				  @"without a transform the pixel bounds stand in");
+}
+
 @end

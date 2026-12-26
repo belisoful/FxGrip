@@ -163,12 +163,18 @@ open class FxGripRealityKitEffect: FxGripSpaceEffect {
 		let motion = cameraMotion(from: coder)
 		let effects = cameraEffects(from: coder, at: renderTime, cameraMotion: motion)
 		do {
+			// The engine and its camera effects work with the top row first, and the host stores the
+			// bottom row first. Contents the frame draws over are turned with it.
+			if let metal = backend as? FxGripRealityKitMetalBackend, metal.preservesDestinationContents {
+				try flipTextureVertically(texture)
+			}
 			try backend.render(into: texture, atTime: seconds) { renderer in
 				try self.buildFrame(renderer, from: coder, sourceTile: sourceTile, at: renderTime)
 			}
 			if !effects.isEmpty {
 				try applyCameraEffects(effects, to: texture, from: coder, at: renderTime, cameraMotion: motion)
 			}
+			try flipTextureVertically(texture)
 		} catch {
 			throw self.spaceError(withReason: error.localizedDescription)
 		}
@@ -573,7 +579,10 @@ open class FxGripRealityKitEffect: FxGripSpaceEffect {
 		guard let resource = try textureResource(from: source, tile: sourceTile) else {
 			return nil
 		}
-		return Entity.fxgLayerPlane(texture: resource, transform: decodedLayerTransform(from: coder))
+		return try Entity.fxgLayerPlane(texture: resource,
+										transform: decodedLayerTransform(from: coder),
+										rect: layerRect(forSourceTile: sourceTile),
+										bottomRowFirst: sourceTile.imageOrigin != FxImageOrigin(kFxImageOrigin_TOP_LEFT))
 	}
 
 	@MainActor
