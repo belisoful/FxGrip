@@ -36,6 +36,7 @@ static NSString *const kVideoTestLocalMedia = @"/System/Library/Sounds/Ping.aiff
 @interface FxGripVideoView (FxGripVideoViewParameterTests)
 - (void)applyContent;
 - (BOOL)isDirectMediaURL:(NSURL *)url;
++ (NSURLRequest *)requestForWebURL:(NSURL *)url bundleIdentifier:(nullable NSString *)bundleIdentifier;
 @end
 
 /*! Carries a request to the navigation-policy delegate method, which reads nothing else. */
@@ -149,6 +150,21 @@ static NSString *const kVideoTestLocalMedia = @"/System/Library/Sounds/Ping.aiff
 {
 	AVPlayerView *playerView = (AVPlayerView *)[self subviewOfClassNamed:@"AVPlayerView" in:view];
 	return playerView.player;
+}
+
+#pragma mark Hosted players
+
+/*! @abstract The request for a hosted player names the plugin, and a process without an identifier sends no header. */
+- (void)testTheHostedPlayerRequestNamesThePlugin
+{
+	NSURL *url = [NSURL URLWithString:@"https://www.youtube.com/embed/x"];
+
+	NSURLRequest *named = [FxGripVideoView requestForWebURL:url bundleIdentifier:@"com.Example.Glow"];
+	XCTAssertEqualObjects(named.URL, url);
+	XCTAssertEqualObjects([named valueForHTTPHeaderField:@"Referer"], @"https://com.example.glow");
+
+	NSURLRequest *unnamed = [FxGripVideoView requestForWebURL:url bundleIdentifier:nil];
+	XCTAssertNil([unnamed valueForHTTPHeaderField:@"Referer"]);
 }
 
 #pragma mark Type identity

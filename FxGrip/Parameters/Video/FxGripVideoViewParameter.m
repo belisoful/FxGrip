@@ -196,11 +196,26 @@ static NSSet<NSString *> *FxGripDirectMediaExtensions(void)
 	return _webView;
 }
 
+/*!
+	@method		requestForWebURL:bundleIdentifier:
+	@abstract	The request that opens a hosted player, naming the plugin in its Referer header.
+	@discussion	Introduced in FxGrip 0.1.0. The header is https:// and the lowercase bundle
+				identifier. YouTube's embedded player answers error 153 without it. */
++ (NSURLRequest *)requestForWebURL:(NSURL *)url bundleIdentifier:(nullable NSString *)bundleIdentifier
+{
+	NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
+	if (bundleIdentifier.length) {
+		[request setValue:[@"https://" stringByAppendingString:bundleIdentifier.lowercaseString] forHTTPHeaderField:@"Referer"];
+	}
+	return request;
+}
+
 - (void)loadWebURL:(NSURL *)url
 {
 	[self teardownPlayer];
 	_placeholder.hidden = YES;
-	[[self ensureWebView] loadRequest:[NSURLRequest requestWithURL:url]];
+	[[self ensureWebView] loadRequest:[self.class requestForWebURL:url
+												  bundleIdentifier:NSBundle.mainBundle.bundleIdentifier]];
 }
 
 - (void)teardownWebView

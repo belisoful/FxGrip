@@ -27,6 +27,9 @@
 				hosted player page embeds. A remote URL that is off the whitelist is blocked
 				with a placeholder.
 
+	A hosted player page is requested with a Referer header of https:// and the plugin's
+	bundle identifier, which YouTube requires of an app that embeds its player.
+
 	The player is created only when the view enters a window, so no media session
 	or web content process starts until the control is shown.
 
