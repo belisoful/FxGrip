@@ -139,11 +139,17 @@ xcodebuild -project FxGrip.xcodeproj -scheme FxGrip -configuration Debug -destin
 - `Information/` — reference material (design documents, FCP preset XML samples)
 - `Scripts/` — developer tooling (`make-fxfactory-stub.sh`, `make-fcpxml-schema.py`, `fxgrip-slang.sh`, `pluginkit-manager.sh`), documented in `Scripts/README.md`
 - `agents/` — `FxPlug_ChangeLog.md`, the symbol-level change log of the FxPlug SDK
+- `Apple FxPlug Bugs.md` — the bugs found in Apple's FxPlug, its hosts, headers, and examples, each with the version it is found in and the version that fixes it
+- `Apple FxPlug Requests.md` — features FxPlug does not have
 - `.github/` — CI and dependency-watch workflows, the `setup-fxgrip` composite action, issue and pull request templates, Dependabot
 
 ### Vendored: BEFoundation.framework
 
 `Frameworks/BEFoundation.framework` is a vendored **binary** build of the standalone upstream repo (`github.com/belisoful/BEFoundation`). Do not edit files inside the vendored framework. To change BEFoundation behavior, edit the upstream repo, build its Release framework, and replace the vendored copy.
+
+## Apple FxPlug Bugs
+
+A session that finds a bug in FxPlug, in the way Final Cut Pro or Motion hosts a plug-in, in Apple's headers, or in Apple's examples adds it to `Apple FxPlug Bugs.md`. When a new FxPlug SDK, Final Cut Pro, or Motion version arrives, test the open entries again and record the version that fixes each one. The file's Maintenance section has the procedure.
 
 ## Code Conventions
 

@@ -272,3 +272,4 @@ Update this file whenever Apple ships a new FxPlug SDK, before FxGrip adopts it.
 5. Add a `## FxPlug <version> (<date>)` section after the latest version section with the same subsections: Requirements and binaries; Headers added; Headers removed; Headers changed; Compatibility; Examples and Xcode template; Apple release notes. Record every added, removed, and changed declaration, and list copyright-only headers separately.
 6. Update the Version summary table, the Availability line, and the FxGrip impact section. Replace the release-notes PDF in `Local/` with the one from the new installer.
 7. Update FxGrip (`FxGripAPIAccessing` wrappers and any affected subsystem) per the task list.
+8. Test the open entries of [Apple FxPlug Bugs](../Apple%20FxPlug%20Bugs.md) against the new version, and record there which ones it fixes.
