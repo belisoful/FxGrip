@@ -138,7 +138,8 @@ FxGripFinalCutSequence *sequence = libraries.firstObject.projects.firstObject.se
 
 Library inspection is one Apple Event round trip, so run it off the main thread or on a user
 action. Importing writes the document to a temporary `.fcpxml` file and opens it in Final Cut
-Pro, which imports it into the open library. To drop a document into the timeline instead, start a
+Pro, which imports it into the open library. Final Cut Pro 13.0.1 drops a filter whose `FxPlug:`
+uid names a plug-in without a Motion template. To drop a document into the timeline instead, start a
 drag with ``FxGripWorkflowViewController/draggingItemForDocument:inView:image:``.
 
 ## The timeline

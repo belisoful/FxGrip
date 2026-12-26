@@ -20,7 +20,7 @@ FxGrip wraps the FxPlug host API protocols and adds its own APIs, a parameter mo
 - **Extensions.** About and debug menus, internationalization, instance tracking, metadata, and regression support.
 - **Inference.** Pluggable inference backends and an ML image-effect template.
 - **3D space.** An engine-neutral scene base with a SceneKit engine and a Swift-only RealityKit engine (`FxGripRealityKit`, macOS 15+).
-- **FCPXML.** A model of Final Cut Pro's interchange format, versions 1.0 through 1.14, with schema and DTD validation, `.fcpxml` and `.fcpxmld` files, the pasteboard types, and conversion between an effect's parameters and a `filter-video`.
+- **FCPXML.** A model of Final Cut Pro's interchange format, versions 1.0 through 1.15, with schema and DTD validation, `.fcpxml` and `.fcpxmld` files, the pasteboard types, and conversion between an effect's parameters and a `filter-video`.
 - **Workflow extensions.** A mailbox between a plug-in's instances and a Final Cut Pro workflow extension, the plug-in-side relay, and the `FxGripWorkflow` companion framework the extension links.
 
 FxGrip is adoptable in layers. A plug-in links one utility, wraps the host API, adopts the parameter subsystem through a host, or subclasses the effect base for the whole framework. The DocC catalog's *Adoption* article maps the levels.

@@ -269,6 +269,20 @@ static NSAppleEventDescriptor *FxGripTestLibraries(void)
 	XCTAssertTrue([error.localizedDescription containsString:@"not running"]);
 }
 
+- (void)testInspectionScriptFetchesEveryElementListWithGet
+{
+	// Final Cut Pro 13.0.1 answers a sandboxed extension with -10004 when a script iterates
+	// `libraries` in place, because that sends `count` and the access group covers `get` alone.
+	NSString *script = FxGripFinalCutHost.libraryInspectionScript;
+	for (NSString *fetch in @[@"(get libraries)", @"(get events of aLibrary)",
+							  @"(get projects of anEvent)", @"(get sequence of aProject)"]) {
+		XCTAssertTrue([script containsString:fetch], @"%@", fetch);
+	}
+	for (NSString *counted in @[@" in libraries\n", @" in events of ", @" in projects of "]) {
+		XCTAssertFalse([script containsString:counted], @"%@", counted);
+	}
+}
+
 - (void)testEntitlementGateInAnUnsandboxedProcess
 {
 	// The test process is not sandboxed, so inspection is allowed without scripting targets.

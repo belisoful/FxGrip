@@ -48,11 +48,11 @@
 	XCTAssertTrue(FxGripFCPXMLVersionEqual(FxGripFCPXMLVersionEarliest, FxGripFCPXMLVersionMake(1, 0)));
 }
 
-- (void)testLatestVersionIsOneFourteen
+- (void)testLatestVersionIsOneFifteen
 {
 	FxGripFCPXMLVersion latest = FxGripFCPXMLVersionLatest();
 	XCTAssertEqual(latest.major, 1);
-	XCTAssertEqual(latest.minor, 14, @"regenerate the schema with Scripts/make-fcpxml-schema.py and update this pin after a Final Cut Pro update");
+	XCTAssertEqual(latest.minor, 15, @"regenerate the schema with Scripts/make-fcpxml-schema.py and update this pin after a Final Cut Pro update");
 	XCTAssertTrue(FxGripFCPXMLVersionEqual(FxGripFCPXMLSchema.sharedSchema.latestVersion, latest));
 	XCTAssertTrue(FxGripFCPXMLVersionEqual(FxGripFCPXMLSchema.sharedSchema.earliestVersion, FxGripFCPXMLVersionEarliest));
 }
@@ -69,11 +69,12 @@
 							 @"live-drawing", @"filter-video", @"filter-video-mask", @"filter-audio", @"param",
 							 @"keyframeAnimation", @"keyframe", @"fadeIn", @"fadeOut", @"marker", @"chapter-marker",
 							 @"keyword", @"rating", @"metadata", @"md", @"text", @"text-style", @"text-style-def",
-							 @"match-analysis-type", @"adjust-stereo-3D", @"object-tracker"]) {
-		XCTAssertTrue([available containsObject:name], @"%@ is in FCPXML 1.14", name);
+							 @"match-analysis-type", @"adjust-stereo-3D", @"object-tracker", @"adjust-natural-motion-blur",
+							 @"mask-semantic"]) {
+		XCTAssertTrue([available containsObject:name], @"%@ is in FCPXML 1.15", name);
 	}
 	XCTAssertFalse([available containsObject:@"filter"], @"the generic filter left in 1.3");
-	XCTAssertEqual(schema.elementNames.count, (NSUInteger)128);
+	XCTAssertEqual(schema.elementNames.count, (NSUInteger)130);
 }
 
 - (void)testElementLifetimes
@@ -91,6 +92,7 @@
 	XCTAssertTrue([filter isAvailableInVersion:FxGripFCPXMLVersionMake(1, 2)]);
 	XCTAssertFalse([filter isAvailableInVersion:FxGripFCPXMLVersionMake(1, 3)]);
 
+	XCTAssertEqualObjects([schema elementNamesIntroducedInVersion:FxGripFCPXMLVersionMake(1, 15)], (@[@"adjust-natural-motion-blur", @"mask-semantic"]));
 	XCTAssertEqualObjects([schema elementNamesIntroducedInVersion:FxGripFCPXMLVersionMake(1, 14)], @[@"match-analysis-type"]);
 	XCTAssertEqualObjects([schema elementNamesIntroducedInVersion:FxGripFCPXMLVersionMake(1, 13)], (@[@"adjust-stereo-3D", @"hidden-clip-marker"]));
 	XCTAssertTrue([[schema elementNamesRemovedInVersion:FxGripFCPXMLVersionMake(1, 5)] containsObject:@"adjust-color"]);
@@ -139,6 +141,9 @@
 	XCTAssertTrue([name acceptsValue:nil], @"an optional attribute accepts absence");
 	XCTAssertEqual([[schema elementNamed:@"filter-video"] attributeNamed:@"nameOverride"].introducedIn.minor, 12);
 	XCTAssertEqual([[schema elementNamed:@"effect"] attributeNamed:@"src"].introducedIn.minor, 6);
+	FxGripFCPXMLSchemaAttribute *flags = [[schema elementNamed:@"video"] attributeNamed:@"flags"];
+	XCTAssertEqual(flags.introducedIn.minor, 15);
+	XCTAssertFalse([flags isAvailableInVersion:FxGripFCPXMLVersionMake(1, 14)]);
 }
 
 - (void)testMinimumVersionLookup
@@ -146,6 +151,7 @@
 	FxGripFCPXMLSchema *schema = FxGripFCPXMLSchema.sharedSchema;
 	XCTAssertEqual([schema minimumVersionForElementNamed:@"caption" attributeNamed:nil].minor, 8);
 	XCTAssertEqual([schema minimumVersionForElementNamed:@"keyframe" attributeNamed:@"auxValue"].minor, 11);
+	XCTAssertEqual([schema minimumVersionForElementNamed:@"mask-semantic" attributeNamed:@"type"].minor, 15);
 	XCTAssertFalse(FxGripFCPXMLVersionIsValid([schema minimumVersionForElementNamed:@"keyframe" attributeNamed:@"nope"]));
 	XCTAssertFalse(FxGripFCPXMLVersionIsValid([schema minimumVersionForElementNamed:@"nope" attributeNamed:nil]));
 }

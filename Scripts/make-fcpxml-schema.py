@@ -13,7 +13,7 @@ Usage:
 
 The default DTD directory is the installed Final Cut Pro's
 Contents/Frameworks/Interchange.framework/Resources. Run the script after a Final Cut Pro
-update adds a DTD version, then run the FCPXML tests; FxGripFCPXMLVersionTests pins the
+update adds a DTD version, then run the FCPXML tests; FxGripFCPXMLSchemaTests pins the
 latest version the table knows.
 """
 

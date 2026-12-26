@@ -5,10 +5,12 @@ Read and write Final Cut Pro's interchange format, capture an effect as an FCPXM
 ## Overview
 
 FCPXML is the XML format Final Cut Pro exports and imports: a `.fcpxml` file, or a `.fcpxmld`
-package whose `Info.fcpxml` holds the document. The format is versioned from 1.0 through 1.14, each
-version with its own DTD inside the Final Cut Pro application. An FxPlug effect appears in a
-project as a `filter-video` element whose `effect` resource carries the uid `FxPlug:` followed by
-the plug-in's UUID, with one `param` per parameter.
+package whose `Info.fcpxml` holds the document. The format is versioned from 1.0 through 1.15, each
+version with its own DTD inside the Final Cut Pro application. FxGrip writes an FxPlug effect as a
+`filter-video` element whose `effect` resource carries the uid `FxPlug:` followed by the plug-in's
+UUID, with one `param` per parameter. Final Cut Pro 13.0.1 lists an FxPlug effect only through a
+Motion template. On import it drops a filter whose uid names a plug-in that has no template, with
+the warning "The effect ID is invalid".
 
 FxGrip models the whole format and connects it to the parameter subsystem:
 

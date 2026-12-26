@@ -258,7 +258,7 @@ static NSString *const kFxGripFCPXMLSampleProject =
 	XCTAssertEqualObjects([document.rootElement.children valueForKey:@"name"], (@[@"resources", @"library"]));
 	XCTAssertEqualObjects(filter.effect, effect);
 	XCTAssertEqualObjects(document.library.events.firstObject, event);
-	XCTAssertTrue([document.description containsString:@"1.14"]);
+	XCTAssertTrue([document.description containsString:FxGripFCPXMLVersionString(FxGripFCPXMLVersionLatest())]);
 }
 
 - (void)testTopLevelEventsWithoutLibrary

@@ -180,7 +180,9 @@ typedef NS_ENUM(NSInteger, FxGripFinalCutTimecodeFormat) {
 	@abstract   The open libraries with their events, projects, and sequences.
 	@discussion Runs one Apple Event script against the running host. Fails when Final Cut Pro
 				is not running, the process lacks the entitlements, or the user declined the
-				automation prompt.
+				automation prompt. Final Cut Pro grants the inspection access group to the `get`
+				command alone, so the script fetches each element list with `get` and iterates
+				the fetched list.
 */
 - (nullable NSArray<FxGripFinalCutLibrary *> *)librariesWithError:(NSError * _Nullable * _Nullable)error;
 

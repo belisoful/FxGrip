@@ -6,7 +6,7 @@
 	@header     FxGripFCPXMLVersion
 	@abstract   The FCPXML format version value and its string form.
 	@discussion Introduced in FxGrip 0.1.0. Final Cut Pro versions the interchange format as
-	            `major.minor`, from 1.0 (Final Cut Pro 10.0) through 1.14. The `fcpxml` root
+	            `major.minor`, from 1.0 (Final Cut Pro 10.0) through 1.15. The `fcpxml` root
 	            element carries the version attribute, and each version has its own DTD. The
 	            functions here compare and convert versions; ``FxGripFCPXMLSchema`` answers which
 	            elements and attributes a version supports.

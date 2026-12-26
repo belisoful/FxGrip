@@ -229,14 +229,22 @@ static NSError *FxGripFinalCutError(NSInteger code, NSString *description)
 
 + (NSString *)libraryInspectionScript
 {
+	// Final Cut Pro grants the inspection access group to `get` alone. `repeat with x in <elements>`
+	// sends `count`, which a sandboxed client is refused, so each list is fetched with `get` first.
 	return @"tell application id \"com.apple.FinalCut\"\n"
 	@"	set libraryList to {}\n"
-	@"	repeat with aLibrary in libraries\n"
+	@"	set theLibraries to (get libraries)\n"
+	@"	repeat with libraryReference in theLibraries\n"
+	@"		set aLibrary to contents of libraryReference\n"
 	@"		set eventList to {}\n"
-	@"		repeat with anEvent in events of aLibrary\n"
+	@"		set theEvents to (get events of aLibrary)\n"
+	@"		repeat with eventReference in theEvents\n"
+	@"			set anEvent to contents of eventReference\n"
 	@"			set projectList to {}\n"
-	@"			repeat with aProject in projects of anEvent\n"
-	@"				set aSequence to sequence of aProject\n"
+	@"			set theProjects to (get projects of anEvent)\n"
+	@"			repeat with projectReference in theProjects\n"
+	@"				set aProject to contents of projectReference\n"
+	@"				set aSequence to (get sequence of aProject)\n"
 	@"				set end of projectList to {name of aProject, id of aProject, name of aSequence, id of aSequence, start time of aSequence, duration of aSequence, frame duration of aSequence, timecode format of aSequence}\n"
 	@"			end repeat\n"
 	@"			set end of eventList to {name of anEvent, id of anEvent, projectList}\n"
