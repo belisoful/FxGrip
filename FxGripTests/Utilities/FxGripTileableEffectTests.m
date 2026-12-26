@@ -39,6 +39,7 @@
 #import <FxGrip/FxGripFloatParameter.h>
 #import "FxGripParameterClassTestSupport.h"
 #import "FxGripMainBundleTestSupport.h"
+#import "FxGripShaderTestSupport.h"
 
 /*! Implemented on FxGripTileableEffect but absent from the installed headers. */
 @interface FxGripTileableEffect (FxGripTileableEffectTests)
@@ -1566,6 +1567,26 @@ static NSData *FxGripEffectTestState(void)
 	XCTAssertEqualObjects(seen.userInfo[FxGripTileableEffectRenderDestinationImageKey], destination);
 	XCTAssertEqualObjects(seen.userInfo[FxGripTileableEffectRenderSourceImagesKey], (@[source]));
 	XCTAssertNotNil(seen.userInfo[FxGripTileableEffectRenderAtTimeKey]);
+}
+
+/*! @abstract An enlarged passthrough keeps the color and the opacity of the source to its edges and corners. */
+- (void)testAnEnlargedPassthroughKeepsItsEdgesOpaque
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	FxGripEffectTestEffect *effect = [self makeEffect];
+	simd_float4 fill = simd_make_float4(0.75f, 0.5f, 0.25f, 1.0f);
+	FxImageTile *source = FxGripShaderTestFloatTile((FxRect){ 0, 0, 4, 4 }, fill);
+	FxImageTile *destination = FxGripShaderTestFloatTile((FxRect){ 0, 0, 16, 16 }, simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f));
+	NSError *error = nil;
+
+	XCTAssertTrue([effect renderPassthroughDestinationImage:destination sourceImages:@[source] error:&error], @"%@", error);
+
+	for (NSUInteger row = 0; row < 16; row++) {
+		for (NSUInteger column = 0; column < 16; column++) {
+			simd_float4 difference = simd_abs(FxGripShaderTestPixel(destination, column, row) - fill);
+			XCTAssertLessThan(simd_reduce_max(difference), 1e-4f, @"column %lu, row %lu", (unsigned long)column, (unsigned long)row);
+		}
+	}
 }
 
 /*! @abstract The passthrough blit is refused when there is no source tile with a surface. */

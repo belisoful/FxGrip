@@ -1650,6 +1650,8 @@ static void FxGripParameterClickTrampoline(id self, SEL _cmd)
 /*!
 	The default filter render: a bilinear blit of the first source tile into the
 	destination, so a filter without a coder-state render passes its input through.
+	A sample past the source's edge reads the edge pixel, so an enlarged image keeps
+	its border opaque.
 */
 - (BOOL)renderPassthroughDestinationImage:(FxImageTile *)destinationImage
 							 sourceImages:(NSArray<FxImageTile *> *)sourceImages
@@ -1682,6 +1684,7 @@ static void FxGripParameterClickTrampoline(id self, SEL _cmd)
 	}
 
 	MPSImageBilinearScale *scaleEncoder = NARC_AUTORELEASE([MPSImageBilinearScale.alloc initWithDevice:srcDevice.gpuDevice]);
+	scaleEncoder.edgeMode = MPSImageEdgeModeClamp;
 	id<MTLCommandBuffer> commandBuffer = [commandQueue commandBuffer];
 	commandBuffer.label = @"FxGripTileableEffect Passthrough Blit";
 	[commandBuffer enqueue];
