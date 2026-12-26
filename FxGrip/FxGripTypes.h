@@ -131,6 +131,9 @@ typedef UInt32	FxParameterId;
 // YES, or a dictionary of workflow relay settings, to link the plug-in with a Final Cut Pro
 // workflow extension through the App Group mailbox. Default none.
 #define kProPlugPlugInX_WorkflowProperty		@"workflow"
+// The Motion templates that wrap the plug-in for Final Cut Pro: one entry or an array of entries,
+// each a template uid string or a dictionary with the kFxGripTemplateProperty_* keys. Default none.
+#define kProPlugPlugInX_TemplatesProperty		@"templates"
 
 // FxPlug ProtocolNames
 #define kProPlugPlugIn_ProtocolFxBaseEffect		@"FxBaseEffect"

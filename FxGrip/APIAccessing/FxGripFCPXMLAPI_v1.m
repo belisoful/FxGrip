@@ -26,6 +26,11 @@
 #import <FxGrip/NSDictionary+FxGripTileableEffect.h>
 #import "FxGrip_ARC.h"
 
+/*! The custom value class lookup an effect answers for the host. No header declares it. */
+@protocol FxGripFCPXMLCustomValueClassSource
+- (NSSet<Class> *)classesForCustomParameterID:(UInt32)parameterID;
+@end
+
 /*! A display name from the plist is a string or a per-language dictionary; take the
 	string, or the "English" entry, or any entry. */
 static NSString *FxGripFCPXMLDisplayNameString(id displayName)
@@ -115,6 +120,37 @@ static NSString *FxGripFCPXMLDisplayNameString(id displayName)
 	return NO;
 }
 
+- (NSArray<FxGripFCPXMLTemplateReference *> *)templateReferences
+{
+	return [FxGripFCPXMLTemplateReference referencesWithPropertyList:
+			FxGripHostPluginProperties(self.effect)[kProPlugPlugInX_TemplatesProperty]];
+}
+
+/*! The declared template with a uid, or nil. */
+- (FxGripFCPXMLTemplateReference *)declaredTemplateWithUID:(NSString *)uid
+{
+	if (uid.length == 0) {
+		return nil;
+	}
+	for (FxGripFCPXMLTemplateReference *reference in self.templateReferences) {
+		if ([reference.uid isEqualToString:uid]) {
+			return reference;
+		}
+	}
+	return nil;
+}
+
+- (FxGripFCPXMLTemplateReference *)templateReferenceForFilter:(FxGripFCPXMLFilter *)filter
+{
+	return [[self declaredTemplateWithUID:filter.effect.uid] referenceCompletedFromFilter:filter];
+}
+
+/*! YES when an effect resource names this plug-in, a supported plug-in, or a declared template. */
+- (BOOL)isCompatibleEffect:(FxGripFCPXMLEffect *)effect
+{
+	return [self isCompatiblePluginUUID:effect.fxPlugUUID] || [self declaredTemplateWithUID:effect.uid] != nil;
+}
+
 - (BOOL)isCompatibleFilter:(FxGripFCPXMLFilter *)filter
 {
 	FxGripFCPXMLEffect *effect = filter.effect;
@@ -123,14 +159,15 @@ static NSString *FxGripFCPXMLDisplayNameString(id displayName)
 		// identity to check.
 		return YES;
 	}
-	return [self isCompatiblePluginUUID:effect.fxPlugUUID];
+	return [self isCompatibleEffect:effect];
 }
 
 - (NSArray<FxGripFCPXMLFilter *> *)compatibleFiltersInDocument:(FxGripFCPXMLDocument *)document
 {
 	NSMutableArray *filters = [NSMutableArray array];
 	for (FxGripFCPXMLFilter *filter in [document elementsNamed:@"filter-video"]) {
-		if ([self isCompatiblePluginUUID:filter.effect.fxPlugUUID]) {
+		FxGripFCPXMLEffect *effect = filter.effect;
+		if (effect != nil && [self isCompatibleEffect:effect]) {
 			[filters addObject:filter];
 		}
 	}
@@ -175,6 +212,24 @@ static NSString *FxGripFCPXMLDisplayNameString(id displayName)
 	return self.effect.effectBase.parameters[@(parameterID)] != nil ? @(parameterID) : nil;
 }
 
+/*! The parameter ID a param key names, in either key form. A key path in Final Cut Pro's
+	template form names the parameter in its last component. `foreign` reports a key path under
+	another prefix than the declared template's, which belongs to another node of the template. */
+- (NSNumber *)parameterIDForKey:(NSString *)key template:(FxGripFCPXMLTemplateReference *)templateReference foreign:(BOOL *)foreign
+{
+	*foreign = NO;
+	NSString *prefix = [FxGripFCPXMLParam templateKeyPrefixForKey:key];
+	if (prefix == nil) {
+		return [self parameterIDForKey:key];
+	}
+	if (templateReference.keyPrefix != nil && ![templateReference.keyPrefix isEqualToString:prefix]) {
+		*foreign = YES;
+		return nil;
+	}
+	NSNumber *parameterID = [FxGripFCPXMLParam parameterIDForKey:key];
+	return (parameterID != nil && self.effect.effectBase.parameters[parameterID] != nil) ? parameterID : nil;
+}
+
 - (NSNumber *)parameterIDForName:(NSString *)name
 {
 	if (name.length == 0) {
@@ -188,14 +243,107 @@ static NSString *FxGripFCPXMLDisplayNameString(id displayName)
 	return nil;
 }
 
+#pragma mark - Values in the two forms
+
+/*! YES when the plug-in asks the host for gamma-encoded processing, so the colors it holds are
+	gamma-encoded already. */
+- (BOOL)holdsGammaColors
+{
+	FxGripTileableEffect *base = self.effect.effectBase;
+	return [base respondsToSelector:@selector(isGammaColorParameters)] && base.isGammaColorParameters;
+}
+
+static BOOL FxGripFCPXMLIsColorType(FxParameterType type)
+{
+	return type == FxParameterType_RGB || type == FxParameterType_RGBA;
+}
+
+/*! The string for a value in a form. In Final Cut Pro's form a color is sRGB-encoded from the
+	linear value a plug-in holds; a plug-in that holds gamma-encoded colors writes its three
+	components as they are. */
+- (NSString *)stringForValue:(id)value type:(FxParameterType)type form:(FxGripFCPXMLValueForm)form
+{
+	if (form == FxGripFCPXMLValueFormFinalCutPro && FxGripFCPXMLIsColorType(type)
+		&& [value isKindOfClass:NSDictionary.class] && self.holdsGammaColors) {
+		NSDictionary *color = value;
+		return [FxGripFCPXMLValue stringForRed:[color[kFxParameterProperty_Red] doubleValue]
+										 green:[color[kFxParameterProperty_Green] doubleValue]
+										  blue:[color[kFxParameterProperty_Blue] doubleValue]
+										 alpha:NAN];
+	}
+	return [FxGripFCPXMLValue stringForValue:value type:type form:form];
+}
+
+/*! The value a string carries in a form; the inverse of `stringForValue:type:form:`. */
+- (id)valueForString:(NSString *)string type:(FxParameterType)type form:(FxGripFCPXMLValueForm)form
+{
+	if (form == FxGripFCPXMLValueFormFinalCutPro && FxGripFCPXMLIsColorType(type) && self.holdsGammaColors) {
+		NSArray<NSNumber *> *numbers = [FxGripFCPXMLValue numbersForString:string];
+		if (numbers.count < 3) {
+			return nil;
+		}
+		NSMutableDictionary *color = [NSMutableDictionary dictionaryWithDictionary:@{
+			kFxParameterProperty_Red: numbers[0], kFxParameterProperty_Green: numbers[1],
+			kFxParameterProperty_Blue: numbers[2]}];
+		if (numbers.count > 3) {
+			color[kFxParameterProperty_Alpha] = numbers[3];
+		}
+		return color;
+	}
+	return [FxGripFCPXMLValue valueForString:string type:type form:form];
+}
+
+/*! The classes a custom parameter's value may contain: the parameter class's, else the ones
+	the effect names for the host. */
+- (NSSet<Class> *)customValueClassesOfParameter:(NSNumber *)pid
+{
+	FxGripTileableEffect *base = self.effect.effectBase;
+	Class parameterClass = [base.parameters[pid] class];
+	NSSet<Class> *classes = [parameterClass respondsToSelector:@selector(customValueClasses)]
+		? [(id)parameterClass customValueClasses] : nil;
+	if (classes == nil && [base respondsToSelector:@selector(classesForCustomParameterID:)]) {
+		classes = [(id<FxGripFCPXMLCustomValueClassSource>)base classesForCustomParameterID:pid.unsignedIntValue];
+	}
+	return classes;
+}
+
+/*! A custom value as Final Cut Pro writes it for a template, or nil when the value cannot be
+	archived. Motion's channel flags and the default come from the value Final Cut Pro exported
+	for the parameter, where the reference holds one. */
+- (NSString *)motionStringForCustomValue:(id)value
+							 ofParameter:(NSNumber *)pid
+									name:(NSString *)name
+								template:(FxGripFCPXMLTemplateReference *)templateReference
+{
+	if (![value conformsToProtocol:@protocol(NSSecureCoding)]) {
+		return nil;
+	}
+	FxGripFCPXMLMotionValue *motion = [templateReference.exportedCustomValues[pid] copy];
+	if (motion == nil) {
+		motion = [FxGripFCPXMLMotionValue motionValueWithParameterName:name parameterID:pid.unsignedIntegerValue];
+	}
+	motion.parameterName = name;
+	return [motion setObject:value] ? motion.string : nil;
+}
+
 #pragma mark - Capture
 
 - (NSError *)captureFilter:(FxGripFCPXMLFilter **)filter atTime:(CMTime)time options:(FxGripFCPXMLCaptureOptions)options
+{
+	return [self captureFilter:filter template:nil atTime:time options:options];
+}
+
+/*! The capture in either form: FxGrip's own without a template, Final Cut Pro's with one. */
+- (NSError *)captureFilter:(FxGripFCPXMLFilter **)filter
+				  template:(FxGripFCPXMLTemplateReference *)templateReference
+					atTime:(CMTime)time
+				   options:(FxGripFCPXMLCaptureOptions)options
 {
 	if (filter == NULL) {
 		return [self errorWithCode:kFxGripError_FCPXML description:@"No filter out-parameter."];
 	}
 	*filter = nil;
+	FxGripFCPXMLValueForm form = templateReference != nil ? FxGripFCPXMLValueFormFinalCutPro : FxGripFCPXMLValueFormFxGrip;
 	id<FxGripEffectHost> effect = self.effect;
 	id<FxParameterSettingAPI_v5> setterAPI = effect.apiManager.paramSetAPIv5;
 	id<FxParameterRetrievalAPI_v6> getterAPI = effect.apiManager.paramGetAPIv6;
@@ -223,16 +371,27 @@ static NSString *FxGripFCPXMLDisplayNameString(id displayName)
 		if (![FxGripPreset getParameterValue:&value toParameter:parameterID atTime:time withAPI:setterAPI] || value == nil) {
 			continue;
 		}
-		FxGripFCPXMLParam *param = [FxGripFCPXMLParam paramWithName:[self nameOfParameter:parameterID]
-																key:pid.stringValue value:nil];
-		NSString *string = [FxGripFCPXMLValue stringForValue:value type:type];
-		if (string != nil) {
-			param.value = string;
+		NSString *name = [self nameOfParameter:parameterID];
+		NSString *key = templateReference != nil ? [templateReference keyForParameterID:parameterID] : pid.stringValue;
+		FxGripFCPXMLParam *param = [FxGripFCPXMLParam paramWithName:name key:key value:nil];
+		NSString *string = nil;
+		if (type == FxParameterType_Custom && form == FxGripFCPXMLValueFormFinalCutPro) {
+			// Final Cut Pro's form holds a custom value as a Motion fragment in the value itself.
+			NSString *fragment = [self motionStringForCustomValue:value ofParameter:pid name:name template:templateReference];
+			if (fragment == nil) {
+				continue;
+			}
+			param.value = fragment;
 		} else {
-			[FxGripPreset writeValue:value toParam:param];
+			string = [self stringForValue:value type:type form:form];
+			if (string != nil) {
+				param.value = string;
+			} else {
+				[FxGripPreset writeValue:value toParam:param];
+			}
 		}
 		if (keyframeAPI != nil && string != nil) {
-			[self captureKeyframesOfParameter:parameterID type:type intoParam:param
+			[self captureKeyframesOfParameter:parameterID type:type form:form intoParam:param
 								  keyframeAPI:keyframeAPI setterAPI:setterAPI];
 		}
 		[captured addParam:param];
@@ -259,6 +418,7 @@ static NSString *FxGripFCPXMLDisplayNameString(id displayName)
 
 - (void)captureKeyframesOfParameter:(FxParameterId)parameterID
 							   type:(FxParameterType)type
+							   form:(FxGripFCPXMLValueForm)form
 						  intoParam:(FxGripFCPXMLParam *)param
 						keyframeAPI:(id<FxKeyframeAPI_v3>)keyframeAPI
 						  setterAPI:(id<FxParameterSettingAPI_v5>)setterAPI
@@ -302,7 +462,7 @@ static NSString *FxGripFCPXMLDisplayNameString(id displayName)
 		if (![FxGripPreset getParameterValue:&value toParameter:parameterID atTime:time withAPI:setterAPI]) {
 			continue;
 		}
-		NSString *string = [FxGripFCPXMLValue stringForValue:value type:type];
+		NSString *string = [self stringForValue:value type:type form:form];
 		if (string == nil) {
 			continue;
 		}
@@ -338,13 +498,81 @@ static NSString *FxGripFCPXMLDisplayNameString(id displayName)
 	if (error != nil) {
 		return error;
 	}
+	*document = [self documentCarryingFilter:filter template:nil];
+	return nil;
+}
+
+/*! A document whose one clip carries the filter. The effect resource is the template's when a
+	template is given, else the plug-in's `FxPlug:` resource. */
+- (FxGripFCPXMLDocument *)documentCarryingFilter:(FxGripFCPXMLFilter *)filter template:(FxGripFCPXMLTemplateReference *)templateReference
+{
 	FxGripFCPXMLDocument *captured = [[FxGripFCPXMLDocument alloc] init];
-	FxGripFCPXMLEffect *effect = [captured.resources effectForFxPlugUUID:self.pluginUUID name:self.pluginDisplayName];
+	FxGripFCPXMLEffect *effect = templateReference != nil
+		? [templateReference effectInResources:captured.resources]
+		: [captured.resources effectForFxPlugUUID:self.pluginUUID name:self.pluginDisplayName];
 	filter.effectIdentifier = effect.identifier;
 	FxGripFCPXMLStoryElement *clip = [FxGripFCPXMLStoryElement clipWithName:self.pluginDisplayName duration:self.effectDuration];
 	[clip addVideoFilter:filter];
 	[[captured.libraryCreatingIfNeeded firstEventCreatingIfNeeded] addItem:clip];
-	*document = captured;
+	return captured;
+}
+
+#pragma mark - Capture in Final Cut Pro's form
+
+- (NSError *)captureFilter:(FxGripFCPXMLFilter **)filter
+			   forTemplate:(FxGripFCPXMLTemplateReference *)templateReference
+					atTime:(CMTime)time
+				   options:(FxGripFCPXMLCaptureOptions)options
+{
+	if (filter == NULL) {
+		return [self errorWithCode:kFxGripError_FCPXML description:@"No filter out-parameter."];
+	}
+	*filter = nil;
+	if (templateReference.keyPrefix == nil) {
+		return [self errorWithCode:kFxGripError_FCPXML
+					   description:@"A capture in Final Cut Pro's form needs a template with a key prefix."];
+	}
+	FxGripFCPXMLFilter *captured = nil;
+	NSError *error = [self captureFilter:&captured template:templateReference atTime:time options:options];
+	if (error != nil) {
+		return error;
+	}
+	// Final Cut Pro names the filter after the template.
+	NSString *name = templateReference.name ?: [FxGripFCPXMLEffect effectWithTemplateUID:templateReference.uid name:nil].templateName;
+	if (name.length > 0) {
+		captured.filterName = name;
+	}
+	*filter = captured;
+	return nil;
+}
+
+- (NSError *)captureDocument:(FxGripFCPXMLDocument **)document
+				 forTemplate:(FxGripFCPXMLTemplateReference *)templateReference
+					  atTime:(CMTime)time
+					 options:(FxGripFCPXMLCaptureOptions)options
+{
+	if (document == NULL) {
+		return [self errorWithCode:kFxGripError_FCPXML description:@"No document out-parameter."];
+	}
+	*document = nil;
+	if (templateReference == nil) {
+		for (FxGripFCPXMLTemplateReference *declared in self.templateReferences) {
+			if (declared.keyPrefix != nil) {
+				templateReference = declared;
+				break;
+			}
+		}
+		if (templateReference == nil) {
+			return [self errorWithCode:kFxGripError_FCPXML
+						   description:@"The plug-in declares no Motion template with a key prefix."];
+		}
+	}
+	FxGripFCPXMLFilter *filter = nil;
+	NSError *error = [self captureFilter:&filter forTemplate:templateReference atTime:time options:options];
+	if (error != nil) {
+		return error;
+	}
+	*document = [self documentCarryingFilter:filter template:templateReference];
 	return nil;
 }
 
@@ -370,27 +598,40 @@ static NSString *FxGripFCPXMLDisplayNameString(id displayName)
 	NSMutableDictionary<NSString *, id> *staticValues = [NSMutableDictionary dictionary];
 	NSMutableDictionary<NSValue *, NSMutableDictionary *> *valuesByTime = [NSMutableDictionary dictionary];
 	NSMutableDictionary<NSString *, FxGripFCPXMLParam *> *animatedParams = [NSMutableDictionary dictionary];
+	FxGripFCPXMLTemplateReference *templateReference = [self declaredTemplateWithUID:filter.effect.uid];
+	id<FxParameterRetrievalAPI_v6> getterAPI = effect.apiManager.paramGetAPIv6;
 	for (FxGripFCPXMLParam *param in filter.params) {
-		NSNumber *pid = [self parameterIDForKey:param.key];
+		BOOL foreign = NO;
+		NSNumber *pid = [self parameterIDForKey:param.key template:templateReference foreign:&foreign];
+		if (foreign) {
+			continue;
+		}
 		if (pid == nil && ((options & FxGripFCPXMLApplyMatchNames) || param.key.length == 0)) {
 			pid = [self parameterIDForName:param.paramName];
 		}
 		if (pid == nil) {
 			continue;
 		}
+		// A parameter that gives no value to a capture takes none from a document. Final Cut
+		// Pro exports every parameter, FxGrip's hidden instance data among them.
+		FxParameterFlags parameterFlags = 0;
+		if (getterAPI != nil && [getterAPI getParameterFlags:&parameterFlags fromParameter:pid.unsignedIntValue]
+			&& flagNoValue(parameterFlags)) {
+			continue;
+		}
 		FxParameterType type = [self typeOfParameter:pid.unsignedIntValue];
-		NSSet<Class> *classes = [self.effect.effectBase.parameters[pid].class respondsToSelector:@selector(customValueClasses)]
-			? [(id)self.effect.effectBase.parameters[pid].class customValueClasses] : nil;
+		// The encoding follows the form the document is in.
+		FxGripFCPXMLValueForm form = param.valueForm;
 		id value = (type == FxParameterType_Custom)
-			? [FxGripPreset valueFromParam:param archiveClasses:classes]
-			: [FxGripFCPXMLValue valueForString:param.value type:type];
+			? [FxGripPreset valueFromParam:param type:type form:form archiveClasses:[self customValueClassesOfParameter:pid]]
+			: [self valueForString:param.value type:type form:form];
 		if (value != nil) {
 			staticValues[pid.stringValue] = value;
 		}
 		if (param.isAnimated && !(options & FxGripFCPXMLApplyIgnoreKeyframes) && type != FxParameterType_Custom) {
 			animatedParams[pid.stringValue] = param;
 			for (FxGripFCPXMLKeyframe *keyframe in param.keyframeAnimation.keyframes) {
-				id keyframeValue = [FxGripFCPXMLValue valueForString:keyframe.value type:type];
+				id keyframeValue = [self valueForString:keyframe.value type:type form:form];
 				if (keyframeValue == nil || !CMTIME_IS_NUMERIC(keyframe.time)) {
 					continue;
 				}
@@ -510,6 +751,36 @@ static NSString *FxGripFCPXMLDisplayNameString(id displayName)
 - (FxGripPreset *)presetFromFilter:(FxGripFCPXMLFilter *)filter label:(NSString *)label
 {
 	FxGripPreset *preset = [FxGripPreset presetWithFCPXMLFilter:filter];
+	// The conversion has no host, so it reads a value in Final Cut Pro's form by its shape.
+	// With the plug-in at hand those values read with the parameter's type and custom value
+	// classes, and a parameter that gives no value to a capture gives none to the preset.
+	NSMutableDictionary *values = [NSMutableDictionary dictionaryWithDictionary:preset.parameterValues ?: @{}];
+	id<FxParameterRetrievalAPI_v6> getterAPI = self.effect.apiManager.paramGetAPIv6;
+	for (FxGripFCPXMLParam *param in filter.params) {
+		NSNumber *pid = param.keyParameterID;
+		if (param.valueForm != FxGripFCPXMLValueFormFinalCutPro || pid == nil || self.effect.effectBase.parameters[pid] == nil) {
+			continue;
+		}
+		FxParameterFlags parameterFlags = 0;
+		BOOL givesNoValue = getterAPI != nil && [getterAPI getParameterFlags:&parameterFlags fromParameter:pid.unsignedIntValue]
+			&& flagNoValue(parameterFlags);
+		FxParameterType type = [self typeOfParameter:pid.unsignedIntValue];
+		id value = nil;
+		if (givesNoValue) {
+			value = nil;
+		} else if (type == FxParameterType_Custom) {
+			value = [FxGripPreset valueFromParam:param type:type form:FxGripFCPXMLValueFormFinalCutPro
+								  archiveClasses:[self customValueClassesOfParameter:pid]];
+		} else {
+			value = [self valueForString:param.value type:type form:FxGripFCPXMLValueFormFinalCutPro];
+		}
+		if (value != nil) {
+			values[pid.stringValue] = value;
+		} else {
+			[values removeObjectForKey:pid.stringValue];
+		}
+	}
+	preset.parameterValues = values;
 	if (label != nil) {
 		preset.name = label;
 	}

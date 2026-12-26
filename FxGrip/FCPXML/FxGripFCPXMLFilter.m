@@ -11,6 +11,7 @@
 #import <FxGrip/FxGripFCPXMLFilter.h>
 #import <FxGrip/FxGripFCPXMLResources.h>
 #import <FxGrip/FxGripFCPXMLDocument.h>
+#import <FxGrip/FxGripFCPXMLValue.h>
 
 NSString *const FxGripFCPXMLDataKeyEffectData = @"effectData";
 NSString *const FxGripFCPXMLDataKeyEffectConfig = @"effectConfig";
@@ -187,6 +188,206 @@ NSString *const FxGripFCPXMLDataKeyEffectConfig = @"effectConfig";
 	}
 	FxGripFCPXMLResource *resource = [document.resources resourceWithIdentifier:self.effectIdentifier];
 	return [resource isKindOfClass:FxGripFCPXMLEffect.class] ? (FxGripFCPXMLEffect *)resource : nil;
+}
+
+- (NSString *)templateKeyPrefix
+{
+	NSString *shared = nil;
+	for (FxGripFCPXMLParam *param in self.params) {
+		NSString *prefix = param.templateKeyPrefix;
+		if (prefix == nil) {
+			continue;
+		}
+		if (shared != nil && ![shared isEqualToString:prefix]) {
+			return nil;
+		}
+		shared = prefix;
+	}
+	return shared;
+}
+
+@end
+
+#pragma mark - Template reference
+
+@interface FxGripFCPXMLTemplateReference ()
+@property (readwrite, copy) NSString *uid;
+@property (readwrite, copy, nullable) NSString *name;
+@property (readwrite, copy, nullable) NSString *source;
+@property (readwrite, copy, nullable) NSString *keyPrefix;
+@property (readwrite, copy) NSDictionary<NSNumber *, FxGripFCPXMLMotionValue *> *exportedCustomValues;
+@end
+
+@implementation FxGripFCPXMLTemplateReference
+
+- (instancetype)init
+{
+	self = [super init];
+	if (self) {
+		_exportedCustomValues = @{};
+	}
+	return self;
+}
+
+/*! The custom values among a filter's params, by parameter ID. A reference with a key prefix
+	takes the params under that prefix alone. */
+- (NSDictionary<NSNumber *, FxGripFCPXMLMotionValue *> *)customValuesOfFilter:(FxGripFCPXMLFilter *)filter
+{
+	NSMutableDictionary<NSNumber *, FxGripFCPXMLMotionValue *> *values = [NSMutableDictionary dictionary];
+	for (FxGripFCPXMLParam *param in filter.params) {
+		NSNumber *parameterID = [self parameterIDForKey:param.key];
+		if (parameterID == nil || param.templateKeyPrefix == nil) {
+			continue;
+		}
+		FxGripFCPXMLMotionValue *value = [FxGripFCPXMLMotionValue motionValueWithString:param.value];
+		if (value != nil) {
+			values[parameterID] = value;
+		}
+	}
+	return values;
+}
+
++ (instancetype)referenceWithUID:(NSString *)uid name:(NSString *)name source:(NSString *)source keyPrefix:(NSString *)keyPrefix
+{
+	if (![uid isKindOfClass:NSString.class] || ![FxGripFCPXMLEffect isTemplateUID:uid]) {
+		return nil;
+	}
+	if (keyPrefix != nil) {
+		// A prefix is valid when a parameter ID appended to it gives a template key path back.
+		NSString *key = [keyPrefix isKindOfClass:NSString.class] ? [FxGripFCPXMLParam keyWithTemplateKeyPrefix:keyPrefix parameterID:0] : nil;
+		if (keyPrefix.length == 0 || ![[FxGripFCPXMLParam templateKeyPrefixForKey:key] isEqualToString:keyPrefix]) {
+			return nil;
+		}
+	}
+	FxGripFCPXMLTemplateReference *reference = [[self alloc] init];
+	reference.uid = uid;
+	reference.name = name.length > 0 ? name : nil;
+	reference.source = source.length > 0 ? source : nil;
+	reference.keyPrefix = keyPrefix;
+	return reference;
+}
+
++ (instancetype)referenceWithPropertyListEntry:(id)entry
+{
+	if ([entry isKindOfClass:NSString.class]) {
+		return [self referenceWithUID:entry name:nil source:nil keyPrefix:nil];
+	}
+	if (![entry isKindOfClass:NSDictionary.class]) {
+		return nil;
+	}
+	NSDictionary *dictionary = entry;
+	id uid = dictionary[kFxGripTemplateProperty_UID];
+	id name = dictionary[kFxGripTemplateProperty_Name];
+	id keyPrefix = dictionary[kFxGripTemplateProperty_KeyPrefix];
+	if (![uid isKindOfClass:NSString.class]
+		|| (name != nil && ![name isKindOfClass:NSString.class])
+		|| (keyPrefix != nil && ![keyPrefix isKindOfClass:NSString.class])) {
+		return nil;
+	}
+	return [self referenceWithUID:uid name:name source:nil keyPrefix:keyPrefix];
+}
+
++ (NSArray<FxGripFCPXMLTemplateReference *> *)referencesWithPropertyList:(id)propertyList
+{
+	NSArray *entries = nil;
+	if ([propertyList isKindOfClass:NSArray.class]) {
+		entries = propertyList;
+	} else if (propertyList != nil) {
+		entries = @[propertyList];
+	}
+	NSMutableArray<FxGripFCPXMLTemplateReference *> *references = [NSMutableArray array];
+	for (id entry in entries) {
+		FxGripFCPXMLTemplateReference *reference = [self referenceWithPropertyListEntry:entry];
+		if (reference != nil) {
+			[references addObject:reference];
+		}
+	}
+	return references;
+}
+
++ (instancetype)referenceWithFilter:(FxGripFCPXMLFilter *)filter
+{
+	FxGripFCPXMLEffect *effect = filter.effect;
+	if (!effect.isMotionTemplate) {
+		return nil;
+	}
+	FxGripFCPXMLTemplateReference *reference = [self referenceWithUID:effect.uid name:effect.resourceName
+																 source:effect.source keyPrefix:filter.templateKeyPrefix];
+	reference.exportedCustomValues = [reference customValuesOfFilter:filter];
+	return reference;
+}
+
+- (instancetype)referenceCompletedFromFilter:(FxGripFCPXMLFilter *)filter
+{
+	FxGripFCPXMLEffect *effect = filter.effect;
+	if (effect == nil || ![effect.uid isEqualToString:self.uid]) {
+		return self;
+	}
+	FxGripFCPXMLTemplateReference *completed = [self.class referenceWithUID:self.uid
+																		name:self.name ?: effect.resourceName
+																	  source:self.source ?: effect.source
+																   keyPrefix:self.keyPrefix ?: filter.templateKeyPrefix];
+	if (completed == nil) {
+		return self;
+	}
+	// The filter's custom values fill in for the parameters this reference has none for.
+	NSMutableDictionary<NSNumber *, FxGripFCPXMLMotionValue *> *values = [[completed customValuesOfFilter:filter] mutableCopy];
+	[values addEntriesFromDictionary:self.exportedCustomValues];
+	completed.exportedCustomValues = values;
+	return completed;
+}
+
+- (NSString *)keyForParameterID:(NSUInteger)parameterID
+{
+	return [FxGripFCPXMLParam keyWithTemplateKeyPrefix:self.keyPrefix ?: @"" parameterID:parameterID];
+}
+
+- (NSNumber *)parameterIDForKey:(NSString *)key
+{
+	NSString *prefix = [FxGripFCPXMLParam templateKeyPrefixForKey:key];
+	if (prefix != nil && self.keyPrefix != nil && ![prefix isEqualToString:self.keyPrefix]) {
+		return nil;
+	}
+	return [FxGripFCPXMLParam parameterIDForKey:key];
+}
+
+- (FxGripFCPXMLEffect *)effectInResources:(FxGripFCPXMLResources *)resources
+{
+	FxGripFCPXMLEffect *effect = [resources effectForTemplateUID:self.uid name:self.name];
+	if (self.source != nil && effect.source == nil) {
+		effect.source = self.source;
+	}
+	return effect;
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+	return self;
+}
+
+- (BOOL)isEqual:(id)object
+{
+	if (object == self) {
+		return YES;
+	}
+	if (![object isKindOfClass:FxGripFCPXMLTemplateReference.class]) {
+		return NO;
+	}
+	FxGripFCPXMLTemplateReference *other = object;
+	return [self.uid isEqualToString:other.uid]
+		&& (self.name == other.name || [self.name isEqualToString:other.name])
+		&& (self.source == other.source || [self.source isEqualToString:other.source])
+		&& (self.keyPrefix == other.keyPrefix || [self.keyPrefix isEqualToString:other.keyPrefix]);
+}
+
+- (NSUInteger)hash
+{
+	return self.uid.hash ^ self.keyPrefix.hash;
+}
+
+- (NSString *)description
+{
+	return [NSString stringWithFormat:@"<%@ %@ keyPrefix=%@>", self.className, self.uid, self.keyPrefix ?: @"none"];
 }
 
 @end

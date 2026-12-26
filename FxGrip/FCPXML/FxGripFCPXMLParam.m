@@ -10,6 +10,8 @@
 
 #import <FxGrip/FxGripFCPXMLParam.h>
 #import <FxGrip/FxGripFCPXMLValue.h>
+#import <FxGrip/FxGripFCPXMLDocument.h>
+#import <FxGrip/FxGripFCPXMLResources.h>
 
 NSString *const FxGripFCPXMLKeyframeInterpolationLinear = @"linear";
 NSString *const FxGripFCPXMLKeyframeInterpolationEase = @"ease";
@@ -17,6 +19,27 @@ NSString *const FxGripFCPXMLKeyframeInterpolationEaseIn = @"easeIn";
 NSString *const FxGripFCPXMLKeyframeInterpolationEaseOut = @"easeOut";
 NSString *const FxGripFCPXMLKeyframeCurveLinear = @"linear";
 NSString *const FxGripFCPXMLKeyframeCurveSmooth = @"smooth";
+NSString *const FxGripFCPXMLParamTemplateKeyRoot = @"9999";
+
+/*! The components of a key in the template path form, or nil for a key in another form. The
+	path holds the root and at least one more component, and every component is a whole number. */
+static NSArray<NSString *> *FxGripFCPXMLTemplateKeyComponents(NSString *key)
+{
+	if (key.length == 0) {
+		return nil;
+	}
+	NSArray<NSString *> *components = [key componentsSeparatedByString:@"/"];
+	if (components.count < 2 || ![components.firstObject isEqualToString:FxGripFCPXMLParamTemplateKeyRoot]) {
+		return nil;
+	}
+	NSCharacterSet *nonDigits = [NSCharacterSet characterSetWithCharactersInString:@"0123456789"].invertedSet;
+	for (NSString *component in components) {
+		if (component.length == 0 || [component rangeOfCharacterFromSet:nonDigits].location != NSNotFound) {
+			return nil;
+		}
+	}
+	return components;
+}
 
 #pragma mark - Keyframe
 
@@ -303,6 +326,62 @@ NSString *const FxGripFCPXMLKeyframeCurveSmooth = @"smooth";
 		[mixed addObject:@(a + (b - a) * fraction)];
 	}
 	return [FxGripFCPXMLValue stringForNumbers:mixed];
+}
+
+#pragma mark Key forms
+
++ (NSNumber *)parameterIDForKey:(NSString *)key
+{
+	if (key.length == 0) {
+		return nil;
+	}
+	NSArray<NSString *> *components = FxGripFCPXMLTemplateKeyComponents(key);
+	NSScanner *scanner = [NSScanner scannerWithString:components != nil ? components.lastObject : key];
+	NSInteger parameterID = 0;
+	if (![scanner scanInteger:&parameterID] || !scanner.isAtEnd || parameterID < 0) {
+		return nil;
+	}
+	return @(parameterID);
+}
+
++ (NSString *)templateKeyPrefixForKey:(NSString *)key
+{
+	NSArray<NSString *> *components = FxGripFCPXMLTemplateKeyComponents(key);
+	if (components == nil) {
+		return nil;
+	}
+	return [[components subarrayWithRange:NSMakeRange(0, components.count - 1)] componentsJoinedByString:@"/"];
+}
+
++ (NSString *)keyWithTemplateKeyPrefix:(NSString *)prefix parameterID:(NSUInteger)parameterID
+{
+	if (prefix.length == 0) {
+		return [NSString stringWithFormat:@"%lu", (unsigned long)parameterID];
+	}
+	return [NSString stringWithFormat:@"%@/%lu", prefix, (unsigned long)parameterID];
+}
+
+- (NSNumber *)keyParameterID { return [self.class parameterIDForKey:self.key]; }
+- (NSString *)templateKeyPrefix { return [self.class templateKeyPrefixForKey:self.key]; }
+
+- (FxGripFCPXMLValueForm)valueForm
+{
+	if (self.templateKeyPrefix != nil) {
+		return FxGripFCPXMLValueFormFinalCutPro;
+	}
+	// Another key takes the form of the nearest enclosing element with a reference: the filter,
+	// or the generator or title clip the param sits in.
+	for (NSXMLNode *node = self.xmlElement.parent; node != nil && node.kind == NSXMLElementKind; node = node.parent) {
+		NSString *reference = [(NSXMLElement *)node attributeForName:@"ref"].stringValue;
+		if (reference.length == 0) {
+			continue;
+		}
+		FxGripFCPXMLDocument *document = self.document;
+		FxGripFCPXMLResource *resource = document.hasResources ? [document.resources resourceWithIdentifier:reference] : nil;
+		BOOL underTemplate = [resource isKindOfClass:FxGripFCPXMLEffect.class] && ((FxGripFCPXMLEffect *)resource).isMotionTemplate;
+		return underTemplate ? FxGripFCPXMLValueFormFinalCutPro : FxGripFCPXMLValueFormFxGrip;
+	}
+	return FxGripFCPXMLValueFormFxGrip;
 }
 
 @end

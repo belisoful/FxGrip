@@ -18,7 +18,7 @@
 #import <FxGrip/FxGripFCPXMLElement.h>
 #import <FxGrip/FxGripFCPXMLParam.h>
 
-@class FxGripFCPXMLEffect;
+@class FxGripFCPXMLEffect, FxGripFCPXMLResources, FxGripFCPXMLMotionValue;
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -26,6 +26,17 @@ NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT NSString *const FxGripFCPXMLDataKeyEffectData;
 /*! The `data` key Final Cut Pro uses for an effect's configuration. */
 FOUNDATION_EXPORT NSString *const FxGripFCPXMLDataKeyEffectConfig;
+
+// Entry keys of the `templates` plugin property (`kProPlugPlugInX_TemplatesProperty`), for an
+// entry that is a dictionary. An entry that is a string is the uid alone.
+
+/*! String: the template's effect uid, such as `~/Effects.localized/My Effects/Glow/Glow.moef`. */
+#define kFxGripTemplateProperty_UID			@"uid"
+/*! String: the key path prefix of the plug-in's parameters inside the template, such as
+	`9999/10003/10007/3/1504710273`. */
+#define kFxGripTemplateProperty_KeyPrefix	@"keyPrefix"
+/*! String: the effect's name in Final Cut Pro. Default: the template's name. */
+#define kFxGripTemplateProperty_Name		@"name"
 
 /*!
 	@class      FxGripFCPXMLData
@@ -97,6 +108,88 @@ FOUNDATION_EXPORT NSString *const FxGripFCPXMLDataKeyEffectConfig;
 
 /*! The effect resource the filter references, resolved through the document, or nil. */
 @property (readonly, nullable) FxGripFCPXMLEffect *effect;
+
+/*! The template key prefix the filter's params share: nil when no param key is in the template
+	path form, and nil when the params carry different prefixes, which is the case for a template
+	that wraps several plug-in nodes. Introduced in FxGrip 0.1.0. */
+@property (readonly, nullable) NSString *templateKeyPrefix;
+
+@end
+
+/*!
+	@class      FxGripFCPXMLTemplateReference
+	@abstract   How Final Cut Pro names a Motion template that wraps an FxPlug plug-in.
+	@discussion Introduced in FxGrip 0.1.0. Final Cut Pro 13.0.1 lists an FxPlug effect through a
+				Motion template. It names the effect by the template's uid, and it keys each
+				parameter by the path of the plug-in's node inside the template followed by the
+				parameter ID. The node ids differ from template to template, so they come from one
+				of two places: the plug-in declares them in its `templates` plugin property, or
+				they are read from a filter Final Cut Pro exported. A reference is immutable.
+				Two references are equal when their uid, name, source, and key prefix are.
+*/
+@interface FxGripFCPXMLTemplateReference : NSObject <NSCopying>
+
+/*! The template's effect uid. */
+@property (readonly, copy) NSString *uid;
+/*! The effect's name, or nil to use the template's name. */
+@property (readonly, copy, nullable) NSString *name;
+/*! The template file's URL string (`src`), where Final Cut Pro wrote one. It names a path on one
+	machine, so a declaration carries none. */
+@property (readonly, copy, nullable) NSString *source;
+/*! The key path prefix of the plug-in's parameters inside the template, or nil when unknown. */
+@property (readonly, copy, nullable) NSString *keyPrefix;
+/*! The custom values of the filter the reference was read from or completed with, by parameter
+	ID. A capture for the template takes Motion's channel flags and the default of a custom
+	parameter from here, and writes its own where the parameter has no entry. Empty for a
+	reference that comes from a declaration alone. */
+@property (readonly, copy) NSDictionary<NSNumber *, FxGripFCPXMLMotionValue *> *exportedCustomValues;
+
+/*!
+	@method     referenceWithUID:name:source:keyPrefix:
+	@abstract   A reference from its parts.
+	@return     The reference, or nil when the uid is not a template's path or the key prefix is
+				not a template key prefix.
+*/
++ (nullable instancetype)referenceWithUID:(NSString *)uid
+									 name:(nullable NSString *)name
+								   source:(nullable NSString *)source
+								keyPrefix:(nullable NSString *)keyPrefix;
+
+/*! A reference from one entry of the `templates` plugin property: a uid string, or a dictionary
+	with the `kFxGripTemplateProperty_*` keys. nil for a malformed entry. */
++ (nullable instancetype)referenceWithPropertyListEntry:(nullable id)entry;
+
+/*! The references a `templates` plugin property declares, in order. The value is one entry or an
+	array of entries; malformed entries are left out. */
++ (NSArray<FxGripFCPXMLTemplateReference *> *)referencesWithPropertyList:(nullable id)propertyList;
+
+/*!
+	@method     referenceWithFilter:
+	@abstract   A reference read from a filter Final Cut Pro exported.
+	@discussion The uid, name, and source come from the filter's effect resource, the key
+				prefix from the filter's params, and the exported custom values from the params
+				whose value is a Motion fragment.
+	@return     The reference, or nil when the filter's effect is not a Motion template.
+*/
++ (nullable instancetype)referenceWithFilter:(FxGripFCPXMLFilter *)filter;
+
+/*! A reference with the name, source, key prefix, and exported custom values this one lacks
+	taken from a filter Final Cut Pro exported. The filter's effect must carry the same uid;
+	otherwise the result is this reference. */
+- (instancetype)referenceCompletedFromFilter:(FxGripFCPXMLFilter *)filter;
+
+/*! The key Final Cut Pro writes for a parameter: the key prefix, a slash, and the parameter ID.
+	The parameter ID alone when the reference has no key prefix. */
+- (NSString *)keyForParameterID:(NSUInteger)parameterID;
+
+/*! The parameter ID a key names for this template's plug-in node: a whole-number key, or a
+	template key path under the reference's key prefix. A template key path under another prefix
+	belongs to another node and yields nil; a reference without a key prefix accepts any prefix. */
+- (nullable NSNumber *)parameterIDForKey:(nullable NSString *)key;
+
+/*! The effect resource for this template in a `resources` element, added when absent, with the
+	reference's name and source. */
+- (FxGripFCPXMLEffect *)effectInResources:(FxGripFCPXMLResources *)resources;
 
 @end
 

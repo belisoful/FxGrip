@@ -139,8 +139,13 @@ FxGripFinalCutSequence *sequence = libraries.firstObject.projects.firstObject.se
 Library inspection is one Apple Event round trip, so run it off the main thread or on a user
 action. Importing writes the document to a temporary `.fcpxml` file and opens it in Final Cut
 Pro, which imports it into the open library. Final Cut Pro 13.0.1 drops a filter whose `FxPlug:`
-uid names a plug-in without a Motion template. To drop a document into the timeline instead, start a
-drag with ``FxGripWorkflowViewController/draggingItemForDocument:inView:image:``.
+uid names a plug-in without a Motion template. Its own documents name the template that wraps the
+plug-in, key each param by a path inside the template, and encode colors and custom values in
+their own way. The plug-in writes that form with FxGrip's
+`captureDocument:forTemplate:atTime:options:`, for a template it declares or one read from an
+exported filter with `FxGripFCPXMLTemplateReference`. Final Cut Pro's import of such a document
+is not verified. To drop a document into the timeline instead, start a drag with
+``FxGripWorkflowViewController/draggingItemForDocument:inView:image:``.
 
 ## The timeline
 

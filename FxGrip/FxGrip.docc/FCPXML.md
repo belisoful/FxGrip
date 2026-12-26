@@ -10,7 +10,9 @@ version with its own DTD inside the Final Cut Pro application. FxGrip writes an 
 `filter-video` element whose `effect` resource carries the uid `FxPlug:` followed by the plug-in's
 UUID, with one `param` per parameter. Final Cut Pro 13.0.1 lists an FxPlug effect only through a
 Motion template. On import it drops a filter whose uid names a plug-in that has no template, with
-the warning "The effect ID is invalid".
+the warning "The effect ID is invalid". Its own documents name the template, key each param by a
+path inside the template, and encode colors and custom values in their own way. FxGrip reads that
+form and writes it on request, as <doc:FCPXML#The-template-form> describes.
 
 FxGrip models the whole format and connects it to the parameter subsystem:
 
@@ -108,6 +110,111 @@ A preset converts to a filter and back without a host through `FxGripPreset (FCP
 API's `presetFromFilter:label:` and `filterFromPreset:inDocument:` add the plug-in identity and
 the parameter names.
 
+## The template form
+
+Final Cut Pro 13.0.1 lists an FxPlug effect through the Motion template that wraps it, and its
+documents name that template:
+
+```xml
+<effect id="r3" name="Glow" uid="~/Effects.localized/My Effects/Glow/Glow.moef"/>
+
+<filter-video ref="r3" name="Glow">
+    <param name="Amount" key="9999/10003/10007/3/1504710273/1" value="1"/>
+</filter-video>
+```
+
+- The effect uid is the template's path: a root, `~` for the user's Motion Templates folder or
+  `...` for the templates Final Cut Pro ships, then the kind folder, the category, the template's
+  folder, and the template file. ``FxGripFCPXMLEffect`` answers `isMotionTemplate`,
+  `templateKindFolder`, `templateCategory`, and `templateName`.
+- A param key is `9999`, the ids of the template's objects down to the plug-in's node, and the
+  FxPlug parameter ID. ``FxGripFCPXMLParam`` answers the ID as `keyParameterID` and the path
+  before it as `templateKeyPrefix`.
+
+The ids differ from template to template, and a sandboxed plug-in cannot read the template file.
+The plug-in therefore declares the templates that wrap it in the `templates` plugin property
+(`kProPlugPlugInX_TemplatesProperty`). An entry is the uid string alone, or a dictionary:
+
+```objc
+kProPlugPlugInX_TemplatesProperty: @[
+    @{
+        @"uid":       @"~/Effects.localized/My Effects/Glow/Glow.moef",
+        @"keyPrefix": @"9999/10003/10007/3/1504710273",   // optional
+        @"name":      @"Glow",                            // optional; default: the template's name
+    },
+],
+```
+
+Both values come from a document Final Cut Pro exports with the effect on a clip (File > Export
+XML). ``FxGripFCPXMLTemplateReference`` holds one such template: it comes from the declaration
+(`templateReferences`), from an exported filter (`referenceWithFilter:`), or from both
+(`templateReferenceForFilter:`, where the filter supplies what the declaration lacks).
+
+**Reading.** A filter whose effect names a declared template is compatible, and a key path names
+its parameter by ID, so an exported filter applies with no name matching:
+
+```objc
+FxGripFCPXMLDocument *exported = [[FxGripFCPXMLDocument alloc] initWithContentsOfURL:url error:&error];
+[fcpxml applyDocument:exported atTime:time options:FxGripFCPXMLApplyDefault];
+```
+
+When the declaration carries a key prefix, a path under another prefix belongs to another node of
+the template and writes nothing. ``FxGripPreset`` reads the ID from a key path too.
+
+**Writing.** The `forTemplate:` captures write the template's uid, key paths, and value
+encodings. A nil template selects the first declared template that carries a key prefix:
+
+```objc
+FxGripFCPXMLDocument *document = nil;
+[fcpxml captureDocument:&document forTemplate:nil atTime:time options:FxGripFCPXMLCaptureKeyframes];
+```
+
+The `FxPlug:` form stays the default, because it is FxGrip's own exchange form between a workflow
+extension and the plug-in.
+
+### Value encodings
+
+Two kinds of value differ between the forms. The encoding follows the form the document is in,
+which `valueForm` of ``FxGripFCPXMLParam`` answers: a param keyed by a template key path, or
+sitting under a Motion template's effect, is in Final Cut Pro's form
+(`FxGripFCPXMLValueFormFinalCutPro` of ``FxGripFCPXMLValueForm``).
+
+| Value | FxGrip's form | Final Cut Pro's form |
+| --- | --- | --- |
+| Color | The components as the plug-in holds them: `r g b`, or `r g b a` for an RGBA parameter | Three sRGB-encoded components: a plug-in value of 0.25 is `0.537099` |
+| Custom value | A nested `archive` param with a base64 keyed archive | The base64 of a Motion `ozml` fragment in `value` |
+
+**Color.** An apply converts the three components from sRGB encoding to the linear value the
+plug-in holds. The form carries no alpha: an RGBA parameter keeps the alpha it has, and a capture
+for a template does not write it. A plug-in that asks the host for gamma-encoded processing
+(`isGammaColorParameters`) holds gamma-encoded colors, so its components pass as written in both
+directions. ``FxGripFCPXMLValue`` converts single values with `stringForValue:type:form:` and
+`valueForString:type:form:`.
+
+**Custom values.** ``FxGripFCPXMLMotionValue`` reads and writes the fragment. It names the
+parameter, carries Motion's flags for the parameter's channel, and holds the parameter's default
+and its value. Each of the two is the keyed archive an FxPlug host stores, with the plug-in's
+object under `Custom Data`, written in Motion's own text encoding of data. An apply decodes the
+value with the parameter's custom value classes. A capture for a template writes the fragment;
+it takes the flags and the default from the value Final Cut Pro exported for the parameter when
+the ``FxGripFCPXMLTemplateReference`` comes from an exported filter, and otherwise writes
+`FxGripFCPXMLMotionDefaultChannelFlags` and the value as its own default.
+
+```objc
+FxGripFCPXMLMotionValue *exported = [FxGripFCPXMLMotionValue motionValueWithString:param.value];
+id status = [exported objectWithClasses:[NSSet setWithObject:MyStatus.class]];
+```
+
+Final Cut Pro exports every parameter, including FxGrip's hidden instance data. A parameter
+flagged `kFxParameterFlag_PRESETNOVALUE` gives no value to a capture and takes none from a
+filter, so that data stays unapplied.
+
+The encodings are established against the document Final Cut Pro 13.0.1 exported for one plug-in:
+an RGB parameter, and two custom parameters whose fragments FxGrip reproduces byte for byte from
+their parts. The evidence does not cover an RGBA parameter, a color keyframe, a plug-in with
+gamma-encoded processing, a wide-gamut library, or the meaning of Motion's channel flags. Final
+Cut Pro's import of a document FxGrip writes in this form is not verified.
+
 ## Reaching Final Cut Pro
 
 ``FxGripFinalCutPro`` finds the installed application and its DTDs, and opens a document in it,
@@ -143,6 +250,7 @@ into the host, so the drag paths serve the workflow extension.
 - ``FxGripFCPXMLKeyframe``
 - ``FxGripFCPXMLFade``
 - ``FxGripFCPXMLFilter``
+- ``FxGripFCPXMLTemplateReference``
 - ``FxGripFCPXMLFilterMask``
 - ``FxGripFCPXMLData``
 - ``FxGripFCPXMLStoryElement``
@@ -157,6 +265,8 @@ into the host, so the drag paths serve the workflow extension.
 ### Parameter values
 
 - ``FxGripFCPXMLValue``
+- ``FxGripFCPXMLValueForm``
+- ``FxGripFCPXMLMotionValue``
 - ``FxGripFCPXMLAPI_v1-protocol``
 - ``FxGripFCPXMLAPI_v1-class``
 - ``FxGripFCPXMLCaptureOptions``

@@ -22,6 +22,12 @@ NS_ASSUME_NONNULL_BEGIN
 
 /*! The prefix Final Cut Pro writes before an FxPlug plug-in's UUID in an effect uid. */
 FOUNDATION_EXPORT NSString *const FxGripFCPXMLEffectFxPlugUIDPrefix;
+/*! The uid prefix of a Motion template in the user's Motion Templates folder: `~/`. Introduced
+	in FxGrip 0.1.0. */
+FOUNDATION_EXPORT NSString *const FxGripFCPXMLEffectUserTemplateUIDPrefix;
+/*! The uid prefix of a Motion template that ships with Final Cut Pro: `.../`. Introduced in
+	FxGrip 0.1.0. */
+FOUNDATION_EXPORT NSString *const FxGripFCPXMLEffectBuiltInTemplateUIDPrefix;
 
 /*!
 	@class      FxGripFCPXMLResource
@@ -125,7 +131,13 @@ FOUNDATION_EXPORT NSString *const FxGripFCPXMLEffectFxPlugUIDPrefix;
 	@abstract   An `effect`: a Motion template, an FxPlug plug-in, an audio bundle, or an audio unit.
 	@discussion Introduced in FxGrip 0.1.0. An FxPlug plug-in's uid is `FxPlug:` followed by the
 				plug-in's UUID; a Motion template's uid is the template's path under the Motion
-				Templates folder.
+				Templates folder. A template uid starts with a root, `~` for the user's Motion
+				Templates folder or `...` for the templates Final Cut Pro ships, and continues
+				with the kind folder, the category, the template's folder, and the template file:
+				`~/Effects.localized/My Effects/Glow/Glow.moef`. The file's extension tells the
+				kind: `moef` an effect, `moti` a title, `motn` a generator, `motr` a transition.
+				Final Cut Pro 13.0.1 names an FxPlug effect by the uid of the template that wraps
+				it, and drops an `FxPlug:` uid on import when the plug-in has no template.
 */
 @interface FxGripFCPXMLEffect : FxGripFCPXMLResource
 
@@ -142,6 +154,31 @@ FOUNDATION_EXPORT NSString *const FxGripFCPXMLEffectFxPlugUIDPrefix;
 + (NSString *)uidForFxPlugUUID:(NSString *)pluginUUID;
 /*! The plug-in UUID an FxPlug uid names, or nil for another kind. */
 + (nullable NSString *)fxPlugUUIDForUID:(nullable NSString *)uid;
+
+/*! YES when the uid is a Motion template's path. Introduced in FxGrip 0.1.0. */
+@property (readonly) BOOL isMotionTemplate;
+/*! YES when the uid names a template in the user's Motion Templates folder. Introduced in
+	FxGrip 0.1.0. */
+@property (readonly) BOOL isUserTemplate;
+/*! A template uid's components after its root, as written, ending with the template file; nil
+	for another kind of uid. Introduced in FxGrip 0.1.0. */
+@property (readonly, copy, nullable) NSArray<NSString *> *templatePathComponents;
+/*! The template's kind folder as written, such as `Effects.localized`; nil for another kind of
+	uid. Introduced in FxGrip 0.1.0. */
+@property (readonly, nullable) NSString *templateKindFolder;
+/*! The template's category without a `.localized` suffix; nil for another kind of uid, and for
+	a template directly in its kind folder. Introduced in FxGrip 0.1.0. */
+@property (readonly, nullable) NSString *templateCategory;
+/*! The template's name: its file name without the extension; nil for another kind of uid.
+	Introduced in FxGrip 0.1.0. */
+@property (readonly, nullable) NSString *templateName;
+
+/*! An effect for a Motion template uid. A nil name takes the template's name. Introduced in
+	FxGrip 0.1.0. */
++ (instancetype)effectWithTemplateUID:(NSString *)uid name:(nullable NSString *)name;
+/*! YES when a uid is a Motion template's path: it holds a root and a file whose extension is
+	`moef`, `moti`, `motn`, or `motr`. Introduced in FxGrip 0.1.0. */
++ (BOOL)isTemplateUID:(nullable NSString *)uid;
 
 @end
 
@@ -215,6 +252,10 @@ FOUNDATION_EXPORT NSString *const FxGripFCPXMLEffectFxPlugUIDPrefix;
 
 /*! The effect for an FxPlug plug-in, added when absent. */
 - (FxGripFCPXMLEffect *)effectForFxPlugUUID:(NSString *)pluginUUID name:(nullable NSString *)name;
+
+/*! The effect for a Motion template uid, added when absent. A nil name takes the template's
+	name. Introduced in FxGrip 0.1.0. */
+- (FxGripFCPXMLEffect *)effectForTemplateUID:(NSString *)uid name:(nullable NSString *)name;
 
 @end
 

@@ -8,7 +8,10 @@
 	@discussion Introduced in FxGrip 0.1.0. The tests parse a representative project the way Final Cut Pro
 	            exports it, round-trip it through bytes and through a `.fcpxmld` package, build a document
 	            from scratch, validate against the schema, and validate against the installed DTD when
-	            Final Cut Pro is present.
+	            Final Cut Pro is present. The template form tests read `Fixtures/TemplateExport.fcpxml`,
+	            cut from the document Final Cut Pro 13.0.1 exported for an FxGrip effect under a Motion
+	            template, with the home folder replaced. The value encoding tests read its color
+	            and its two custom values as Final Cut Pro wrote them.
 */
 
 #import <XCTest/XCTest.h>
@@ -19,6 +22,12 @@
 #import <FxGrip/FxGripFCPXMLStoryElement.h>
 #import <FxGrip/FxGripFinalCutPro.h>
 #import <FxGrip/FxGripErrors.h>
+#import <FxGrip/FxGripTypes.h>
+#import <FxGrip/FxGripFCPXMLResources.h>
+#import <FxGrip/FxGripFCPXMLValue.h>
+#import <FxGrip/FxGripPreset+FCPXML.h>
+#import <FxGrip/NSDictionary+FxGripTileableEffect.h>
+#import <FxGrip/FxGripDictionary.h>
 
 static NSString *const kFxGripFCPXMLSampleProject =
 @"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
@@ -368,6 +377,482 @@ static NSString *const kFxGripFCPXMLSampleProject =
 	[[built.libraryCreatingIfNeeded firstEventCreatingIfNeeded] addItem:clip];
 	XCTAssertTrue([built validateAgainstDTDAtURL:nil error:&error], @"a filter-only clip is DTD-valid: %@", error);
 	XCTAssertEqualObjects(built.validationProblems, @[]);
+}
+
+#pragma mark - Final Cut Pro's template forms
+
+/*! The document Final Cut Pro 13.0.1 exported for an FxGrip effect under a Motion template, with
+	a neutral home folder. */
+- (FxGripFCPXMLDocument *)exportedTemplateDocument
+{
+	NSURL *url = [[NSBundle bundleForClass:self.class] URLForResource:@"TemplateExport" withExtension:@"fcpxml"];
+	XCTAssertNotNil(url);
+	NSError *error = nil;
+	FxGripFCPXMLDocument *document = [[FxGripFCPXMLDocument alloc] initWithContentsOfURL:url error:&error];
+	XCTAssertNotNil(document, @"%@", error);
+	return document;
+}
+
+/*! @abstract A key names a parameter ID as a whole number or as the last component of a template key path. */
+- (void)testParamKeyForms
+{
+	XCTAssertEqualObjects(FxGripFCPXMLParamTemplateKeyRoot, @"9999");
+	XCTAssertEqualObjects([FxGripFCPXMLParam parameterIDForKey:@"3"], @3);
+	XCTAssertEqualObjects([FxGripFCPXMLParam parameterIDForKey:@"9999/10003/10007/3/1504710273/3"], @3);
+	XCTAssertEqualObjects([FxGripFCPXMLParam parameterIDForKey:@"9999/10003/10007/3/1504710273/9995"], @9995);
+	XCTAssertEqualObjects([FxGripFCPXMLParam templateKeyPrefixForKey:@"9999/10003/10007/3/1504710273/3"], @"9999/10003/10007/3/1504710273");
+	XCTAssertEqualObjects([FxGripFCPXMLParam templateKeyPrefixForKey:@"9999/7"], @"9999");
+	XCTAssertEqualObjects([FxGripFCPXMLParam parameterIDForKey:@"9999"], @9999, @"a lone number is a parameter ID");
+	XCTAssertNil([FxGripFCPXMLParam templateKeyPrefixForKey:@"9999"]);
+	for (NSString *key in @[@"", @"abc", @"-4", @"1.5", @"9998/10003/3", @"9999/abc/3", @"9999//3", @"9999/10003/", @"/9999/3", @"amount/3"]) {
+		XCTAssertNil([FxGripFCPXMLParam parameterIDForKey:key], @"%@", key);
+		XCTAssertNil([FxGripFCPXMLParam templateKeyPrefixForKey:key], @"%@", key);
+	}
+	XCTAssertNil([FxGripFCPXMLParam parameterIDForKey:nil]);
+	XCTAssertNil([FxGripFCPXMLParam templateKeyPrefixForKey:nil]);
+	XCTAssertEqualObjects([FxGripFCPXMLParam keyWithTemplateKeyPrefix:@"9999/10003/10007/3/1504710273" parameterID:3], @"9999/10003/10007/3/1504710273/3");
+	XCTAssertEqualObjects([FxGripFCPXMLParam keyWithTemplateKeyPrefix:@"" parameterID:3], @"3");
+
+	FxGripFCPXMLParam *param = [FxGripFCPXMLParam paramWithName:@"Mix" key:@"9999/10003/10007/3/1504710273/3" value:@"1"];
+	XCTAssertEqualObjects(param.keyParameterID, @3);
+	XCTAssertEqualObjects(param.templateKeyPrefix, @"9999/10003/10007/3/1504710273");
+	param.key = @"3";
+	XCTAssertEqualObjects(param.keyParameterID, @3);
+	XCTAssertNil(param.templateKeyPrefix);
+	param.key = nil;
+	XCTAssertNil(param.keyParameterID);
+}
+
+/*! @abstract An effect uid that is a Motion template's path gives up its kind folder, category, and name. */
+- (void)testEffectTemplateUIDParts
+{
+	FxGripFCPXMLDocument *document = self.exportedTemplateDocument;
+	FxGripFCPXMLEffect *wrapped = (FxGripFCPXMLEffect *)[document.resources resourceWithIdentifier:@"r3"];
+	XCTAssertTrue(wrapped.isMotionTemplate);
+	XCTAssertTrue(wrapped.isUserTemplate);
+	XCTAssertFalse(wrapped.isFxPlug);
+	XCTAssertNil(wrapped.fxPlugUUID);
+	XCTAssertEqualObjects(wrapped.templateKindFolder, @"Effects.localized");
+	XCTAssertEqualObjects(wrapped.templateCategory, @"WorkflowProbe");
+	XCTAssertEqualObjects(wrapped.templateName, @"WorkflowProbe Tint");
+	XCTAssertEqualObjects(wrapped.templatePathComponents, (@[@"Effects.localized", @"WorkflowProbe", @"WorkflowProbe Tint", @"WorkflowProbe Tint.moef"]));
+	XCTAssertTrue([wrapped.source hasPrefix:@"file:///Users/example/Library/Containers/com.apple.FinalCut/"]);
+
+	FxGripFCPXMLEffect *builtIn = (FxGripFCPXMLEffect *)[document.resources resourceWithIdentifier:@"r2"];
+	XCTAssertTrue(builtIn.isMotionTemplate);
+	XCTAssertFalse(builtIn.isUserTemplate, @"a template Final Cut Pro ships starts with three dots");
+	XCTAssertTrue([builtIn.uid hasPrefix:FxGripFCPXMLEffectBuiltInTemplateUIDPrefix]);
+	XCTAssertEqualObjects(builtIn.templateKindFolder, @"Generators.localized");
+	XCTAssertEqualObjects(builtIn.templateCategory, @"Solids", @"the category drops the .localized suffix");
+	XCTAssertEqualObjects(builtIn.templateName, @"Custom");
+
+	FxGripFCPXMLEffect *title = [FxGripFCPXMLEffect effectWithTemplateUID:@"~/Titles.localized/Bumper:Opener.localized/Basic Title.localized/Basic Title.moti" name:nil];
+	XCTAssertEqualObjects(title.resourceName, @"Basic Title", @"a nil name takes the template's name");
+	XCTAssertEqualObjects(title.templateCategory, @"Bumper:Opener");
+	FxGripFCPXMLEffect *bare = [FxGripFCPXMLEffect effectWithTemplateUID:@"~/Effects.localized/Glow.moef" name:@"Shine"];
+	XCTAssertEqualObjects(bare.resourceName, @"Shine");
+	XCTAssertEqualObjects(bare.templateKindFolder, @"Effects.localized");
+	XCTAssertNil(bare.templateCategory, @"a template directly in its kind folder has no category");
+	XCTAssertEqualObjects(bare.templateName, @"Glow");
+
+	FxGripFCPXMLEffect *plugIn = [FxGripFCPXMLEffect effectWithFxPlugUUID:@"11111111-2222-3333-4444-555555555555" name:@"Grip Glow"];
+	XCTAssertFalse(plugIn.isMotionTemplate);
+	XCTAssertFalse(plugIn.isUserTemplate);
+	XCTAssertNil(plugIn.templatePathComponents);
+	XCTAssertNil(plugIn.templateKindFolder);
+	XCTAssertNil(plugIn.templateCategory);
+	XCTAssertNil(plugIn.templateName);
+	XCTAssertTrue([FxGripFCPXMLEffect isTemplateUID:@".../Transitions.localized/Dissolves.localized/Fade.localized/Fade.MOTR"]);
+	for (NSString *uid in @[@"", @"Glow.moef", @"~/Effects.localized/Glow.txt", @"~/Effects.localized//Glow.moef", @"FxPlug:AAAA/Glow.moef", @"~/Effects.localized/Glow"]) {
+		XCTAssertFalse([FxGripFCPXMLEffect isTemplateUID:uid], @"%@", uid);
+	}
+	XCTAssertFalse([FxGripFCPXMLEffect isTemplateUID:nil]);
+
+	FxGripFCPXMLDocument *fresh = [[FxGripFCPXMLDocument alloc] init];
+	FxGripFCPXMLResources *resources = fresh.resources;
+	FxGripFCPXMLEffect *added = [resources effectForTemplateUID:wrapped.uid name:nil];
+	XCTAssertEqualObjects(added.resourceName, @"WorkflowProbe Tint");
+	XCTAssertEqualObjects(added.identifier, @"r1");
+	XCTAssertEqualObjects([resources effectForTemplateUID:wrapped.uid name:@"Other"].identifier, @"r1", @"the effect is added once");
+	XCTAssertEqual(resources.effects.count, (NSUInteger)1);
+}
+
+/*! @abstract A template reference comes from its parts, from the plugin property, or from an exported filter, and writes keys and the effect resource. */
+- (void)testTemplateReference
+{
+	NSString *uid = @"~/Effects.localized/WorkflowProbe/WorkflowProbe Tint/WorkflowProbe Tint.moef";
+	NSString *prefix = @"9999/10003/10007/3/1504710273";
+	FxGripFCPXMLTemplateReference *reference = [FxGripFCPXMLTemplateReference referenceWithUID:uid name:nil source:nil keyPrefix:prefix];
+	XCTAssertEqualObjects(reference.uid, uid);
+	XCTAssertEqualObjects(reference.keyPrefix, prefix);
+	XCTAssertNil(reference.name);
+	XCTAssertNil(reference.source);
+	XCTAssertEqualObjects([reference keyForParameterID:3], @"9999/10003/10007/3/1504710273/3");
+	XCTAssertEqualObjects([reference parameterIDForKey:@"9999/10003/10007/3/1504710273/3"], @3);
+	XCTAssertEqualObjects([reference parameterIDForKey:@"3"], @3);
+	XCTAssertNil([reference parameterIDForKey:@"9999/10003/10007/3/77/3"], @"another node of the template");
+	XCTAssertNil([reference parameterIDForKey:@"Mix"]);
+	XCTAssertTrue([reference.description containsString:prefix]);
+	XCTAssertEqual([reference copy], reference, @"a reference is immutable");
+
+	XCTAssertNil([FxGripFCPXMLTemplateReference referenceWithUID:@"FxPlug:AAAA" name:nil source:nil keyPrefix:nil]);
+	for (NSString *malformed in @[@"", @"10003/10007", @"9999/abc", @"9999/10003/"]) {
+		XCTAssertNil([FxGripFCPXMLTemplateReference referenceWithUID:uid name:nil source:nil keyPrefix:malformed], @"%@", malformed);
+	}
+	FxGripFCPXMLTemplateReference *loose = [FxGripFCPXMLTemplateReference referenceWithUID:uid name:@"" source:@"" keyPrefix:nil];
+	XCTAssertNil(loose.name);
+	XCTAssertNil(loose.source);
+	XCTAssertEqualObjects([loose keyForParameterID:3], @"3", @"no prefix, no path");
+	XCTAssertEqualObjects([loose parameterIDForKey:@"9999/1/2/3"], @3, @"a reference without a prefix accepts any");
+	XCTAssertNotEqualObjects(loose, reference);
+	XCTAssertEqualObjects(loose, [FxGripFCPXMLTemplateReference referenceWithPropertyListEntry:uid]);
+	XCTAssertNotEqualObjects(loose, uid);
+
+	// The plugin property: one entry or an array, each a uid string or a dictionary.
+	NSDictionary *entry = @{kFxGripTemplateProperty_UID: uid, kFxGripTemplateProperty_KeyPrefix: prefix, kFxGripTemplateProperty_Name: @"Tint"};
+	FxGripFCPXMLTemplateReference *declared = [FxGripFCPXMLTemplateReference referenceWithPropertyListEntry:entry];
+	XCTAssertEqualObjects(declared.keyPrefix, prefix);
+	XCTAssertEqualObjects(declared.name, @"Tint");
+	XCTAssertEqual(declared.hash, [FxGripFCPXMLTemplateReference referenceWithPropertyListEntry:entry].hash);
+	for (id malformed in @[@{}, @{kFxGripTemplateProperty_UID: @7}, @{kFxGripTemplateProperty_UID: uid, kFxGripTemplateProperty_KeyPrefix: @9999},
+						   @{kFxGripTemplateProperty_UID: uid, kFxGripTemplateProperty_Name: @1}, @{kFxGripTemplateProperty_UID: @"Glow.moef"}, @42, @"FxPlug:AAAA"]) {
+		XCTAssertNil([FxGripFCPXMLTemplateReference referenceWithPropertyListEntry:malformed], @"%@", malformed);
+	}
+	XCTAssertNil([FxGripFCPXMLTemplateReference referenceWithPropertyListEntry:nil]);
+	XCTAssertEqualObjects([FxGripFCPXMLTemplateReference referencesWithPropertyList:nil], @[]);
+	XCTAssertEqualObjects([FxGripFCPXMLTemplateReference referencesWithPropertyList:uid], @[loose]);
+	XCTAssertEqualObjects([FxGripFCPXMLTemplateReference referencesWithPropertyList:entry], @[declared]);
+	XCTAssertEqualObjects([FxGripFCPXMLTemplateReference referencesWithPropertyList:(@[entry, @42, uid])], (@[declared, loose]));
+	NSDictionary *plugIn = @{kProPlugPlugIn_UuidProperty: @"U", kProPlugPlugIn_ClassNameProperty: @"C", kProPlugPlugIn_GroupUUIDProperty: @"G",
+							 kProPlugPlugInX_TemplatesProperty: uid};
+	XCTAssertEqualObjects(plugIn.pluginTemplates, @[uid], @"a single entry is wrapped in an array");
+	NSMutableDictionary *other = [plugIn mutableCopy];
+	other[kProPlugPlugInX_TemplatesProperty] = @[entry, uid];
+	XCTAssertEqualObjects(other.pluginTemplates, (@[entry, uid]));
+	other[kProPlugPlugInX_TemplatesProperty] = @7;
+	XCTAssertNil(other.pluginTemplates);
+	XCTAssertNil(@{kProPlugPlugInX_TemplatesProperty: uid}.pluginTemplates, @"only a plug-in's dictionary answers");
+
+	// From the filter Final Cut Pro exported.
+	FxGripFCPXMLDocument *document = self.exportedTemplateDocument;
+	FxGripFCPXMLFilter *exported = [document elementsNamed:@"filter-video"].firstObject;
+	XCTAssertEqualObjects(exported.templateKeyPrefix, prefix);
+	FxGripFCPXMLTemplateReference *fromExport = [FxGripFCPXMLTemplateReference referenceWithFilter:exported];
+	XCTAssertEqualObjects(fromExport.uid, uid);
+	XCTAssertEqualObjects(fromExport.name, @"WorkflowProbe Tint");
+	XCTAssertEqualObjects(fromExport.keyPrefix, prefix);
+	XCTAssertTrue([fromExport.source hasSuffix:@"WorkflowProbe%20Tint.moef"]);
+	FxGripFCPXMLTemplateReference *completed = [loose referenceCompletedFromFilter:exported];
+	XCTAssertEqualObjects(completed, fromExport, @"the export supplies what the declaration lacks");
+	XCTAssertEqualObjects([declared referenceCompletedFromFilter:exported].name, @"Tint", @"the declaration's own parts stay");
+	FxGripFCPXMLTemplateReference *elsewhere = [FxGripFCPXMLTemplateReference referenceWithUID:@"~/Effects.localized/Glow.moef" name:nil source:nil keyPrefix:nil];
+	XCTAssertEqual([elsewhere referenceCompletedFromFilter:exported], elsewhere, @"another template's filter completes nothing");
+
+	// A second node's param under another prefix leaves the filter without a shared prefix.
+	[exported addParam:[FxGripFCPXMLParam paramWithName:@"Amount" key:@"9999/10003/10007/3/77/1" value:@"0"]];
+	XCTAssertNil(exported.templateKeyPrefix);
+	XCTAssertNil([FxGripFCPXMLTemplateReference referenceWithFilter:exported].keyPrefix);
+	FxGripFCPXMLFilter *detached = [FxGripFCPXMLFilter videoFilterWithEffectIdentifier:nil name:@"Loose"];
+	XCTAssertNil([FxGripFCPXMLTemplateReference referenceWithFilter:detached], @"no effect resource, no template");
+	XCTAssertNil(detached.templateKeyPrefix);
+
+	// The custom values Final Cut Pro exported come along, by parameter ID.
+	XCTAssertEqualObjects([fromExport.exportedCustomValues.allKeys sortedArrayUsingSelector:@selector(compare:)], (@[@100, @9995]));
+	XCTAssertEqualObjects(fromExport.exportedCustomValues[@100].parameterName, @"Workflow");
+	XCTAssertEqual(fromExport.exportedCustomValues[@9995].channelFlags, 12889161760ULL);
+	XCTAssertEqual(completed.exportedCustomValues.count, (NSUInteger)2);
+	XCTAssertEqual(loose.exportedCustomValues.count, (NSUInteger)0, @"a declaration carries none");
+	XCTAssertEqual(declared.exportedCustomValues.count, (NSUInteger)0);
+	XCTAssertEqual([declared referenceCompletedFromFilter:exported].exportedCustomValues.count, (NSUInteger)2);
+	XCTAssertEqualObjects([reference referenceCompletedFromFilter:exported].keyPrefix, prefix);
+
+	FxGripFCPXMLDocument *fresh = [[FxGripFCPXMLDocument alloc] init];
+	FxGripFCPXMLResources *resources = fresh.resources;
+	FxGripFCPXMLEffect *effect = [fromExport effectInResources:resources];
+	XCTAssertEqualObjects(effect.uid, uid);
+	XCTAssertEqualObjects(effect.resourceName, @"WorkflowProbe Tint");
+	XCTAssertEqualObjects(effect.source, fromExport.source);
+	XCTAssertEqualObjects([declared effectInResources:resources].identifier, effect.identifier);
+	FxGripFCPXMLDocument *another = [[FxGripFCPXMLDocument alloc] init];
+	XCTAssertEqualObjects([reference effectInResources:another.resources].resourceName, @"WorkflowProbe Tint", @"a reference without a name takes the template's");
+}
+
+/*! @abstract A custom value in Motion's own encoding is recognized. */
+- (void)testMotionEncodedCustomValues
+{
+	FxGripFCPXMLDocument *document = self.exportedTemplateDocument;
+	FxGripFCPXMLFilter *exported = [document elementsNamed:@"filter-video"].firstObject;
+	FxGripFCPXMLParam *custom = [exported paramNamed:@"Workflow"];
+	XCTAssertTrue([FxGripFCPXMLValue isMotionEncodedString:custom.value]);
+	XCTAssertTrue([FxGripFCPXMLValue isMotionEncodedString:[exported paramNamed:@"Plugin Data"].value]);
+	NSString *spaced = [NSString stringWithFormat:@"%@\n %@", [custom.value substringToIndex:10], [custom.value substringFromIndex:10]];
+	XCTAssertTrue([FxGripFCPXMLValue isMotionEncodedString:spaced]);
+	NSString *otherXML = [[@"<?xml version=\"1.0\"?>\n<plist version=\"1.0\"><dict/></plist>" dataUsingEncoding:NSUTF8StringEncoding] base64EncodedStringWithOptions:0];
+	for (NSString *plain in @[@"", @"0.5", @"0 0.537099 1", @"Hello", @"PD94bWwg", otherXML, [FxGripFCPXMLValue archiveStringForObject:@{@"a": @1}]]) {
+		XCTAssertFalse([FxGripFCPXMLValue isMotionEncodedString:plain], @"%@", plain);
+		XCTAssertNil([FxGripFCPXMLMotionValue motionValueWithString:plain], @"%@", plain);
+	}
+	XCTAssertFalse([FxGripFCPXMLValue isMotionEncodedString:nil]);
+	XCTAssertNil([FxGripFCPXMLMotionValue motionValueWithString:nil]);
+}
+
+/*! @abstract Motion's text encoding of data: a length, a marker byte, the data, and padding, six bits a character. */
+- (void)testMotionDataEncoding
+{
+	NSData *three = [@"abc" dataUsingEncoding:NSASCIIStringEncoding];
+	XCTAssertEqualObjects([FxGripFCPXMLValue motionStringForData:three], @"**********AeMK7X");
+	XCTAssertEqualObjects([FxGripFCPXMLValue motionStringForData:NSData.data], @"***********e");
+	const uint8_t high = 0xFF;
+	XCTAssertEqualObjects([FxGripFCPXMLValue motionStringForData:[NSData dataWithBytes:&high length:1]], @"**********2ezk**", @"zero bytes fill up to three");
+	XCTAssertNil([FxGripFCPXMLValue motionStringForData:nil]);
+
+	XCTAssertEqualObjects([FxGripFCPXMLValue dataForMotionString:@"**********AeMK7X"], three);
+	XCTAssertEqualObjects([FxGripFCPXMLValue dataForMotionString:@"****** ****\n\tAeMK 7X\r\n"], three, @"whitespace is skipped");
+	XCTAssertEqualObjects([FxGripFCPXMLValue dataForMotionString:@"***********e"], NSData.data);
+	XCTAssertNil([FxGripFCPXMLValue dataForMotionString:@"**********AfMK7X"], @"another byte where the marker belongs");
+	XCTAssertNil([FxGripFCPXMLValue dataForMotionString:@"**********Ae"], @"shorter than the stated length");
+	XCTAssertNil([FxGripFCPXMLValue dataForMotionString:@"**********AeMK7="], @"a character outside the alphabet");
+	XCTAssertNil([FxGripFCPXMLValue dataForMotionString:@"********"], @"shorter than the header");
+	XCTAssertNil([FxGripFCPXMLValue dataForMotionString:@""]);
+	XCTAssertNil([FxGripFCPXMLValue dataForMotionString:nil]);
+
+	// Every length and every byte value survives the round trip.
+	NSMutableData *bytes = [NSMutableData data];
+	for (NSUInteger length = 0; length < 300; length++) {
+		NSString *encoded = [FxGripFCPXMLValue motionStringForData:bytes];
+		XCTAssertEqual(encoded.length % 4, (NSUInteger)0);
+		XCTAssertEqual(encoded.length, (9 + length + 2) / 3 * 4);
+		XCTAssertEqualObjects([FxGripFCPXMLValue dataForMotionString:encoded], bytes, @"%lu", (unsigned long)length);
+		uint8_t next = (uint8_t)(length * 7 + 3);
+		[bytes appendBytes:&next length:1];
+	}
+}
+
+/*! @abstract The custom values of the recorded export read to their parts, and the parts write the same text. */
+- (void)testMotionValueReadsAndRewritesTheExportedFragment
+{
+	FxGripFCPXMLDocument *document = self.exportedTemplateDocument;
+	FxGripFCPXMLFilter *exported = [document elementsNamed:@"filter-video"].firstObject;
+	FxGripFCPXMLParam *workflow = [exported paramNamed:@"Workflow"];
+	FxGripFCPXMLMotionValue *value = [FxGripFCPXMLMotionValue motionValueWithString:workflow.value];
+	XCTAssertEqualObjects(value.parameterName, @"Workflow");
+	XCTAssertEqual(value.parameterID, (NSUInteger)100);
+	XCTAssertEqual(value.channelFlags, 12884901904ULL);
+	XCTAssertEqual(value.channelFlags, FxGripFCPXMLMotionDefaultChannelFlags);
+	XCTAssertEqualObjects(value.documentVersion, @"5.15");
+	XCTAssertEqualObjects(value.documentVersion, FxGripFCPXMLMotionDocumentVersion);
+	XCTAssertEqual(value.keypointCount, (NSUInteger)0);
+	XCTAssertEqual(value.data.length, (NSUInteger)566);
+	XCTAssertEqual(value.defaultData.length, (NSUInteger)630);
+	XCTAssertEqualObjects(value.string, workflow.value, @"the parts write Final Cut Pro's text byte for byte");
+	XCTAssertTrue([value.description containsString:@"Workflow"]);
+
+	FxGripFCPXMLParam *pluginDataParam = [exported paramNamed:@"Plugin Data"];
+	FxGripFCPXMLMotionValue *pluginData = [FxGripFCPXMLMotionValue motionValueWithString:pluginDataParam.value];
+	XCTAssertEqual(pluginData.parameterID, (NSUInteger)9995);
+	XCTAssertEqual(pluginData.channelFlags, 12889161760ULL);
+	XCTAssertEqual(pluginData.data.length, (NSUInteger)1105);
+	XCTAssertEqual(pluginData.defaultData.length, (NSUInteger)460);
+	XCTAssertEqualObjects(pluginData.string, pluginDataParam.value);
+
+	// The value is the plug-in's own class, which the caller allows.
+	NSSet<Class> *classes = [NSSet setWithObject:FxGripDictionary.class];
+	FxGripDictionary *status = [value objectWithClasses:classes];
+	XCTAssertTrue([status isKindOfClass:FxGripDictionary.class]);
+	XCTAssertEqualObjects(status.data, @{});
+	FxGripDictionary *defaultStatus = [value defaultObjectWithClasses:classes];
+	XCTAssertTrue([defaultStatus isKindOfClass:FxGripDictionary.class]);
+	XCTAssertEqualObjects(defaultStatus.data, (@{@"intValue": @0, @"stringValue": @"starting"}));
+	XCTAssertEqual(workflow.valueForm, FxGripFCPXMLValueFormFinalCutPro);
+	id read = [FxGripPreset valueFromParam:workflow type:FxParameterType_Custom form:workflow.valueForm archiveClasses:classes];
+	XCTAssertEqualObjects(read, status);
+	// FxGrip's instance data is a class of its own, outside the property-list classes.
+	XCTAssertNil([pluginData objectWithClasses:nil]);
+	XCTAssertNil([FxGripPreset valueFromParam:pluginDataParam archiveClasses:nil]);
+	XCTAssertNil([pluginData objectWithClasses:classes]);
+
+	// A value of property-list classes archives to the bytes Final Cut Pro stored.
+	id emptyDefault = [pluginData defaultObjectWithClasses:nil];
+	XCTAssertEqualObjects(emptyDefault, @{});
+	XCTAssertEqualObjects([FxGripFCPXMLValue customDataForObject:emptyDefault], pluginData.defaultData);
+	XCTAssertEqualObjects([FxGripFCPXMLValue objectForCustomData:[FxGripFCPXMLValue customDataForObject:defaultStatus] classes:classes], defaultStatus);
+
+	// A copy is independent.
+	FxGripFCPXMLMotionValue *copy = [value copy];
+	copy.parameterName = @"Other";
+	copy.channelFlags = 1;
+	XCTAssertEqualObjects(value.parameterName, @"Workflow");
+	XCTAssertEqual(value.channelFlags, 12884901904ULL);
+	XCTAssertEqualObjects(copy.data, value.data);
+	XCTAssertEqualObjects(copy.defaultData, value.defaultData);
+	XCTAssertEqualObjects(copy.documentVersion, @"5.15");
+}
+
+/*! @abstract A new custom value writes the recorded shape and reads back. */
+- (void)testMotionValueWritesANewValue
+{
+	FxGripFCPXMLMotionValue *fresh = [FxGripFCPXMLMotionValue motionValueWithParameterName:@"A \"quoted\" <name> & more" parameterID:7];
+	XCTAssertNil(fresh.string, @"no data, no string");
+	XCTAssertNil([fresh objectWithClasses:nil]);
+	XCTAssertFalse([fresh setObject:nil]);
+	XCTAssertFalse([fresh setObject:(id)[[NSObject alloc] init]], @"an object that cannot be archived");
+	XCTAssertNil(fresh.data);
+	XCTAssertTrue([fresh setObject:@{@"a": @1}]);
+	NSString *string = fresh.string;
+	XCTAssertTrue([FxGripFCPXMLValue isMotionEncodedString:string]);
+	NSString *text = [[NSString alloc] initWithData:[[NSData alloc] initWithBase64EncodedString:string options:0] encoding:NSUTF8StringEncoding];
+	XCTAssertTrue([text hasPrefix:@"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE ozxmlscene>\n<ozml version=\"5.15\">\n\n<factory id=\"1\" uuid=\"6f69a722e95c4b7a870bfb0345c9f167\">\n"]);
+	XCTAssertTrue([text containsString:@"<parameter name=\"A &quot;quoted&quot; &lt;name&gt; &amp; more\" id=\"7\" flags=\"12884901904\">\n\t<flags>12884901904</flags>\n\t<numberOfKeypoints>0</numberOfKeypoints>\n\t<defaultVal>"]);
+	XCTAssertTrue([text hasSuffix:@"</dataValue>\n</parameter>\n\n</ozml>\n"]);
+
+	FxGripFCPXMLMotionValue *reread = [FxGripFCPXMLMotionValue motionValueWithString:string];
+	XCTAssertEqualObjects(reread.parameterName, fresh.parameterName);
+	XCTAssertEqual(reread.parameterID, (NSUInteger)7);
+	XCTAssertEqual(reread.channelFlags, FxGripFCPXMLMotionDefaultChannelFlags);
+	XCTAssertEqualObjects([reread objectWithClasses:nil], @{@"a": @1});
+	XCTAssertEqualObjects(reread.defaultData, reread.data, @"without a default of its own the value stands in");
+	XCTAssertTrue([fresh setDefaultObject:@{@"a": @0}]);
+	XCTAssertFalse([fresh setDefaultObject:nil]);
+	fresh.channelFlags = 12889161760ULL;
+	reread = [FxGripFCPXMLMotionValue motionValueWithString:fresh.string];
+	XCTAssertEqualObjects([reread defaultObjectWithClasses:nil], @{@"a": @0});
+	XCTAssertEqualObjects([reread objectWithClasses:nil], @{@"a": @1});
+	XCTAssertEqual(reread.channelFlags, 12889161760ULL);
+
+	// The archive layer on its own.
+	NSData *customData = [FxGripFCPXMLValue customDataForObject:@[@"x", @2]];
+	XCTAssertEqualObjects([FxGripFCPXMLValue objectForCustomData:customData classes:nil], (@[@"x", @2]));
+	XCTAssertNil([FxGripFCPXMLValue objectForCustomData:customData classes:[NSSet setWithObject:NSString.class]], @"a class outside the allowed ones");
+	XCTAssertNil([FxGripFCPXMLValue objectForCustomData:[@"not an archive" dataUsingEncoding:NSUTF8StringEncoding] classes:nil]);
+	XCTAssertNil([FxGripFCPXMLValue objectForCustomData:[NSKeyedArchiver archivedDataWithRootObject:@{@"a": @1} requiringSecureCoding:YES error:NULL] classes:nil],
+				 @"a keyed archive without the host's entries");
+	XCTAssertNil([FxGripFCPXMLValue objectForCustomData:nil classes:nil]);
+	XCTAssertNil([FxGripFCPXMLValue customDataForObject:nil]);
+
+	// A fragment needs a parameter element with an id.
+	NSString *(^fragment)(NSString *) = ^NSString *(NSString *body) {
+		NSString *document = [NSString stringWithFormat:@"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE ozxmlscene>\n<ozml version=\"5.16\">\n%@</ozml>\n", body];
+		return [[document dataUsingEncoding:NSUTF8StringEncoding] base64EncodedStringWithOptions:0];
+	};
+	XCTAssertNil([FxGripFCPXMLMotionValue motionValueWithString:fragment(@"")]);
+	XCTAssertNil([FxGripFCPXMLMotionValue motionValueWithString:fragment(@"<parameter name=\"X\"></parameter>\n")]);
+	FxGripFCPXMLMotionValue *bare = [FxGripFCPXMLMotionValue motionValueWithString:fragment(@"<parameter name=\"X\" id=\"3\">\n\t<flags>16</flags>\n\t<numberOfKeypoints>2</numberOfKeypoints>\n</parameter>\n")];
+	XCTAssertEqual(bare.parameterID, (NSUInteger)3);
+	XCTAssertEqual(bare.channelFlags, 16ULL, @"the flags element stands in for the attribute");
+	XCTAssertEqual(bare.keypointCount, (NSUInteger)2);
+	XCTAssertEqualObjects(bare.documentVersion, @"5.16");
+	XCTAssertNil(bare.data);
+	XCTAssertNil(bare.string);
+	XCTAssertNil([bare objectWithClasses:nil]);
+}
+
+/*! @abstract A color in Final Cut Pro's form is three sRGB-encoded components. */
+- (void)testFinalCutProColorEncoding
+{
+	XCTAssertEqualWithAccuracy([FxGripFCPXMLValue sRGBEncodedValueForLinearValue:0.25], 0.537099, 5e-7, @"the value Final Cut Pro exported for 0.25");
+	XCTAssertEqual([FxGripFCPXMLValue sRGBEncodedValueForLinearValue:0], 0.0);
+	XCTAssertEqualWithAccuracy([FxGripFCPXMLValue sRGBEncodedValueForLinearValue:1], 1, 1e-12);
+	XCTAssertEqualWithAccuracy([FxGripFCPXMLValue sRGBEncodedValueForLinearValue:0.002], 0.02584, 1e-12, @"the linear segment near black");
+	XCTAssertEqualWithAccuracy([FxGripFCPXMLValue sRGBEncodedValueForLinearValue:-0.25], -0.537099, 5e-7, @"mirrored below zero");
+	XCTAssertEqualWithAccuracy([FxGripFCPXMLValue linearValueForSRGBEncodedValue:0.537099], 0.25, 1e-6);
+	XCTAssertEqual([FxGripFCPXMLValue linearValueForSRGBEncodedValue:0], 0.0);
+	XCTAssertEqualWithAccuracy([FxGripFCPXMLValue linearValueForSRGBEncodedValue:1], 1, 1e-12);
+	for (NSNumber *linear in @[@-0.5, @0, @0.001, @0.0031308, @0.18, @0.25, @1, @2.5]) {
+		double encoded = [FxGripFCPXMLValue sRGBEncodedValueForLinearValue:linear.doubleValue];
+		XCTAssertEqualWithAccuracy([FxGripFCPXMLValue linearValueForSRGBEncodedValue:encoded], linear.doubleValue, 1e-12, @"%@", linear);
+	}
+
+	// Writing: three components, no alpha.
+	NSDictionary *color = @{kFxParameterProperty_Red: @0, kFxParameterProperty_Green: @0.25, kFxParameterProperty_Blue: @1, kFxParameterProperty_Alpha: @0.5};
+	NSString *written = [FxGripFCPXMLValue stringForValue:color type:FxParameterType_RGBA form:FxGripFCPXMLValueFormFinalCutPro];
+	NSArray<NSNumber *> *components = [FxGripFCPXMLValue numbersForString:written];
+	XCTAssertEqual(components.count, (NSUInteger)3, @"the form carries no alpha");
+	XCTAssertEqualObjects(components[0], @0);
+	XCTAssertEqualWithAccuracy(components[1].doubleValue, 0.537099, 5e-7);
+	XCTAssertEqualObjects(components[2], @1);
+	XCTAssertEqualObjects([FxGripFCPXMLValue stringForValue:color type:FxParameterType_None form:FxGripFCPXMLValueFormFinalCutPro], written);
+	XCTAssertEqualObjects([FxGripFCPXMLValue stringForValue:color type:FxParameterType_RGB form:FxGripFCPXMLValueFormFinalCutPro], written);
+	XCTAssertEqualObjects([FxGripFCPXMLValue stringForValue:color type:FxParameterType_RGBA form:FxGripFCPXMLValueFormFxGrip], @"0 0.25 1 0.5",
+						  @"FxGrip's form keeps the components as held, with alpha");
+	XCTAssertNil([FxGripFCPXMLValue stringForValue:@"red" type:FxParameterType_RGB form:FxGripFCPXMLValueFormFinalCutPro]);
+	XCTAssertNil([FxGripFCPXMLValue stringForValue:nil type:FxParameterType_RGB form:FxGripFCPXMLValueFormFinalCutPro]);
+	XCTAssertNil([FxGripFCPXMLValue stringForValue:@{@"a": @1} type:FxParameterType_Custom form:FxGripFCPXMLValueFormFinalCutPro]);
+	XCTAssertEqualObjects([FxGripFCPXMLValue stringForValue:@0.5 type:FxParameterType_Float form:FxGripFCPXMLValueFormFinalCutPro], @"0.5");
+	XCTAssertEqualObjects([FxGripFCPXMLValue stringForValue:@YES type:FxParameterType_Toggle form:FxGripFCPXMLValueFormFinalCutPro], @"1");
+
+	// Reading: linear components, and no alpha entry, so an RGBA parameter keeps its own.
+	NSDictionary *read = [FxGripFCPXMLValue valueForString:@"0 0.537099 1" type:FxParameterType_RGBA form:FxGripFCPXMLValueFormFinalCutPro];
+	XCTAssertEqualObjects(read[kFxParameterProperty_Red], @0);
+	XCTAssertEqualWithAccuracy([read[kFxParameterProperty_Green] doubleValue], 0.25, 1e-6);
+	XCTAssertEqualWithAccuracy([read[kFxParameterProperty_Blue] doubleValue], 1, 1e-12);
+	XCTAssertNil(read[kFxParameterProperty_Alpha]);
+	NSDictionary *withAlpha = [FxGripFCPXMLValue valueForString:@"0 0.537099 1 0.5" type:FxParameterType_RGBA form:FxGripFCPXMLValueFormFinalCutPro];
+	XCTAssertEqualObjects(withAlpha[kFxParameterProperty_Alpha], @0.5, @"a fourth component reads as the alpha, as written");
+	XCTAssertEqualWithAccuracy([withAlpha[kFxParameterProperty_Green] doubleValue], 0.25, 1e-6);
+	NSDictionary *inferred = [FxGripFCPXMLValue valueForString:@"0 0.537099 1" type:FxParameterType_None form:FxGripFCPXMLValueFormFinalCutPro];
+	XCTAssertEqualWithAccuracy([inferred[kFxParameterProperty_Green] doubleValue], 0.25, 1e-6);
+	NSDictionary *held = [FxGripFCPXMLValue valueForString:@"0 0.537099 1" type:FxParameterType_RGBA form:FxGripFCPXMLValueFormFxGrip];
+	XCTAssertEqualObjects(held[kFxParameterProperty_Green], @0.537099);
+	XCTAssertEqualObjects(held[kFxParameterProperty_Alpha], @1);
+	XCTAssertNil([FxGripFCPXMLValue valueForString:@"0 1" type:FxParameterType_RGB form:FxGripFCPXMLValueFormFinalCutPro]);
+	XCTAssertNil([FxGripFCPXMLValue valueForString:@"" type:FxParameterType_RGB form:FxGripFCPXMLValueFormFinalCutPro]);
+	XCTAssertNil([FxGripFCPXMLValue valueForString:nil type:FxParameterType_RGB form:FxGripFCPXMLValueFormFinalCutPro]);
+	XCTAssertEqualObjects([FxGripFCPXMLValue valueForString:@"0.75" type:FxParameterType_None form:FxGripFCPXMLValueFormFinalCutPro], @0.75);
+	XCTAssertEqualObjects([FxGripFCPXMLValue valueForString:@"1 2" type:FxParameterType_Point form:FxGripFCPXMLValueFormFinalCutPro][kFxParameterProperty_Y], @2);
+	XCTAssertEqualObjects([FxGripFCPXMLValue valueForString:@"Hello" type:FxParameterType_String form:FxGripFCPXMLValueFormFinalCutPro], @"Hello");
+
+	// A round trip through the form returns the value the plug-in holds.
+	NSDictionary *back = [FxGripFCPXMLValue valueForString:written type:FxParameterType_RGB form:FxGripFCPXMLValueFormFinalCutPro];
+	XCTAssertEqualWithAccuracy([back[kFxParameterProperty_Green] doubleValue], 0.25, 1e-12);
+}
+
+/*! @abstract A param's value form follows the document: its key, then the effect it sits under. */
+- (void)testParamValueForm
+{
+	FxGripFCPXMLDocument *document = self.exportedTemplateDocument;
+	FxGripFCPXMLFilter *exported = [document elementsNamed:@"filter-video"].firstObject;
+	FxGripFCPXMLParam *tint = [exported paramNamed:@"Tint"];
+	XCTAssertEqual(tint.valueForm, FxGripFCPXMLValueFormFinalCutPro);
+	NSDictionary *color = [FxGripPreset valueFromParam:tint archiveClasses:nil];
+	XCTAssertEqualWithAccuracy([color[kFxParameterProperty_Green] doubleValue], 0.25, 1e-6);
+	XCTAssertNil(color[kFxParameterProperty_Alpha]);
+	NSDictionary *held = [FxGripPreset valueFromParam:tint type:FxParameterType_RGBA form:FxGripFCPXMLValueFormFxGrip archiveClasses:nil];
+	XCTAssertEqualObjects(held[kFxParameterProperty_Green], @0.537099);
+	XCTAssertEqualObjects([FxGripPreset valueFromParam:[exported paramNamed:@"Amount"] archiveClasses:nil], @1);
+
+	// A key in another form takes the form of the effect the param sits under.
+	FxGripFCPXMLParam *named = [FxGripFCPXMLParam paramWithName:@"Extra" key:nil value:@"0 0.537099 1"];
+	XCTAssertEqual(named.valueForm, FxGripFCPXMLValueFormFxGrip, @"a param outside a document");
+	[exported addParam:named];
+	XCTAssertEqual(named.valueForm, FxGripFCPXMLValueFormFinalCutPro);
+	FxGripFCPXMLParam *nested = [FxGripFCPXMLParam paramWithName:@"Inner" key:@"4" value:@"1"];
+	[named addSubparam:nested];
+	XCTAssertEqual(nested.valueForm, FxGripFCPXMLValueFormFinalCutPro);
+
+	// A document Final Cut Pro wrote carries template effects, which have no FxPlug UUID.
+	NSString *plugInUUID = @"11111111-2222-3333-4444-555555555555";
+	XCTAssertNil([document.resources effectWithFxPlugUUID:plugInUUID]);
+	FxGripFCPXMLEffect *own = [document.resources effectForFxPlugUUID:plugInUUID name:@"Grip"];
+	XCTAssertFalse(own.isMotionTemplate);
+	XCTAssertEqualObjects(own.fxPlugUUID, plugInUUID);
+	XCTAssertEqual(document.resources.effects.count, (NSUInteger)3);
+	XCTAssertEqualObjects([document.resources effectForFxPlugUUID:plugInUUID name:@"Grip"].identifier, own.identifier);
+	exported.effectIdentifier = own.identifier;
+	XCTAssertEqual(named.valueForm, FxGripFCPXMLValueFormFxGrip);
+	XCTAssertEqual(nested.valueForm, FxGripFCPXMLValueFormFxGrip);
+	XCTAssertEqual(tint.valueForm, FxGripFCPXMLValueFormFinalCutPro, @"a template key path decides by itself");
+	exported.effectIdentifier = @"r99";
+	XCTAssertEqual(named.valueForm, FxGripFCPXMLValueFormFxGrip, @"a reference that resolves to nothing");
+
+	FxGripFCPXMLParam *path = [FxGripFCPXMLParam paramWithName:@"Mix" key:@"9999/1/2/3" value:@"1"];
+	XCTAssertEqual(path.valueForm, FxGripFCPXMLValueFormFinalCutPro);
+	XCTAssertEqual([FxGripFCPXMLParam paramWithName:@"Mix" key:@"3" value:@"1"].valueForm, FxGripFCPXMLValueFormFxGrip);
+
+	// A custom parameter: Final Cut Pro's form holds a Motion fragment and nothing else.
+	XCTAssertNil([FxGripPreset valueFromParam:[FxGripFCPXMLParam paramWithName:@"C" key:@"9999/1/7" value:@"plain"]
+										 type:FxParameterType_Custom form:FxGripFCPXMLValueFormFinalCutPro archiveClasses:nil]);
+	XCTAssertEqualObjects([FxGripPreset valueFromParam:[FxGripFCPXMLParam paramWithName:@"C" key:@"7" value:@"plain"]
+												   type:FxParameterType_Custom form:FxGripFCPXMLValueFormFxGrip archiveClasses:nil], @"plain");
 }
 
 @end

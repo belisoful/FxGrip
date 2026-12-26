@@ -124,6 +124,9 @@
 - (nullable id) pluginLicensing;
 /*! The `workflow` plugin property: an `NSNumber` Boolean or a settings dictionary, else nil. */
 - (nullable id) pluginWorkflow;
+/*! The `templates` plugin property as an array of entries, each a template uid string or a
+	dictionary; a single entry is wrapped in an array. nil when absent. Introduced in FxGrip 0.1.0. */
+- (nullable NSArray *) pluginTemplates;
 
 
 /*! The parameter's factory object. */

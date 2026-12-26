@@ -335,6 +335,20 @@
 	return nil;
 }
 
+- (NSArray *)pluginTemplates
+{
+	isPluginDictionary(nil);
+
+	id value = self[kProPlugPlugInX_TemplatesProperty];
+	if ([value isKindOfClass:NSArray.class]) {
+		return value;
+	}
+	if ([value isKindOfClass:NSString.class] || [value isKindOfClass:NSDictionary.class]) {
+		return @[value];
+	}
+	return nil;
+}
+
 - (BOOL)pluginTrackInstances
 {
 	isPluginDictionary(NO);

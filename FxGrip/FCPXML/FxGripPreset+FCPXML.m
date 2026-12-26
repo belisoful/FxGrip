@@ -43,7 +43,12 @@
 		NSScanner *scanner = [NSScanner scannerWithString:key ?: @""];
 		NSInteger parameterID = 0;
 		if (key.length == 0 || ![scanner scanInteger:&parameterID] || !scanner.isAtEnd) {
-			continue;
+			// Final Cut Pro's key path for a template-wrapped parameter ends with the ID.
+			NSNumber *templateID = param.templateKeyPrefix != nil ? param.keyParameterID : nil;
+			if (templateID == nil) {
+				continue;
+			}
+			parameterID = templateID.integerValue;
 		}
 		id value = [self valueFromParam:param archiveClasses:nil];
 		if (value != nil) {
@@ -85,11 +90,31 @@
 
 + (id)valueFromParam:(FxGripFCPXMLParam *)param archiveClasses:(NSSet<Class> *)classes
 {
+	return [self valueFromParam:param type:FxParameterType_None form:param.valueForm archiveClasses:classes];
+}
+
++ (id)valueFromParam:(FxGripFCPXMLParam *)param
+				type:(FxParameterType)type
+				form:(FxGripFCPXMLValueForm)form
+	  archiveClasses:(NSSet<Class> *)classes
+{
 	FxGripFCPXMLParam *nested = [param subparamNamed:FxGripFCPXMLValueArchiveParamName];
 	if (nested != nil && [nested.auxValue isEqualToString:FxGripFCPXMLValueArchiveMarker]) {
 		return [FxGripFCPXMLValue objectForArchiveString:nested.value classes:classes];
 	}
-	return [FxGripFCPXMLValue valueForString:param.value type:FxParameterType_None];
+	NSString *string = param.value;
+	if ([FxGripFCPXMLValue isMotionEncodedString:string]) {
+		return [[FxGripFCPXMLMotionValue motionValueWithString:string] objectWithClasses:classes];
+	}
+	if (type == FxParameterType_Custom) {
+		// Final Cut Pro writes a custom value as a Motion fragment alone. In FxGrip's form a
+		// custom parameter without an archive reads by the shape of its string.
+		if (form == FxGripFCPXMLValueFormFinalCutPro) {
+			return nil;
+		}
+		type = FxParameterType_None;
+	}
+	return [FxGripFCPXMLValue valueForString:string type:type form:form];
 }
 
 @end

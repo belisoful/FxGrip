@@ -11,6 +11,11 @@
 #import <FxGrip/FxGripFCPXMLResources.h>
 
 NSString *const FxGripFCPXMLEffectFxPlugUIDPrefix = @"FxPlug:";
+NSString *const FxGripFCPXMLEffectUserTemplateUIDPrefix = @"~/";
+NSString *const FxGripFCPXMLEffectBuiltInTemplateUIDPrefix = @".../";
+
+/*! The `.localized` suffix Finder hides from a folder name. */
+static NSString *const FxGripFCPXMLLocalizedFolderSuffix = @".localized";
 
 #pragma mark - Resource
 
@@ -168,6 +173,72 @@ NSString *const FxGripFCPXMLEffectFxPlugUIDPrefix = @"FxPlug:";
 - (BOOL)isFxPlug { return [self.uid hasPrefix:FxGripFCPXMLEffectFxPlugUIDPrefix]; }
 - (NSString *)fxPlugUUID { return [self.class fxPlugUUIDForUID:self.uid]; }
 
+#pragma mark Motion template uid
+
+/*! A template uid's components after its root, or nil when the uid is not a template's path. */
++ (NSArray<NSString *> *)templatePathComponentsForUID:(NSString *)uid
+{
+	if (uid.length == 0 || [uid hasPrefix:FxGripFCPXMLEffectFxPlugUIDPrefix]) {
+		return nil;
+	}
+	NSArray<NSString *> *components = [uid componentsSeparatedByString:@"/"];
+	if (components.count < 2) {
+		return nil;
+	}
+	NSArray<NSString *> *path = [components subarrayWithRange:NSMakeRange(1, components.count - 1)];
+	for (NSString *component in path) {
+		if (component.length == 0) {
+			return nil;
+		}
+	}
+	NSString *extension = path.lastObject.pathExtension.lowercaseString;
+	if (![@[@"moef", @"moti", @"motn", @"motr"] containsObject:extension]) {
+		return nil;
+	}
+	return path;
+}
+
++ (BOOL)isTemplateUID:(NSString *)uid
+{
+	return [self templatePathComponentsForUID:uid] != nil;
+}
+
++ (instancetype)effectWithTemplateUID:(NSString *)uid name:(NSString *)name
+{
+	FxGripFCPXMLEffect *effect = [[self alloc] init];
+	effect.uid = uid;
+	effect.resourceName = name ?: effect.templateName;
+	return effect;
+}
+
+- (NSArray<NSString *> *)templatePathComponents { return [self.class templatePathComponentsForUID:self.uid]; }
+- (BOOL)isMotionTemplate { return self.templatePathComponents != nil; }
+- (BOOL)isUserTemplate { return self.isMotionTemplate && [self.uid hasPrefix:FxGripFCPXMLEffectUserTemplateUIDPrefix]; }
+
+- (NSString *)templateKindFolder
+{
+	NSArray<NSString *> *path = self.templatePathComponents;
+	return path.count >= 2 ? path.firstObject : nil;
+}
+
+- (NSString *)templateCategory
+{
+	NSArray<NSString *> *path = self.templatePathComponents;
+	if (path.count < 3) {
+		return nil;
+	}
+	NSString *category = path[1];
+	if ([category hasSuffix:FxGripFCPXMLLocalizedFolderSuffix] && category.length > FxGripFCPXMLLocalizedFolderSuffix.length) {
+		category = [category substringToIndex:category.length - FxGripFCPXMLLocalizedFolderSuffix.length];
+	}
+	return category;
+}
+
+- (NSString *)templateName
+{
+	return self.templatePathComponents.lastObject.stringByDeletingPathExtension;
+}
+
 @end
 
 #pragma mark - Media
@@ -254,7 +325,9 @@ NSString *const FxGripFCPXMLEffectFxPlugUIDPrefix = @"FxPlug:";
 		return nil;
 	}
 	for (FxGripFCPXMLEffect *effect in self.effects) {
-		if ([effect.fxPlugUUID caseInsensitiveCompare:pluginUUID] == NSOrderedSame) {
+		// A Motion template's effect has no FxPlug UUID; a nil receiver would compare as equal.
+		NSString *effectUUID = effect.fxPlugUUID;
+		if (effectUUID != nil && [effectUUID caseInsensitiveCompare:pluginUUID] == NSOrderedSame) {
 			return effect;
 		}
 	}
@@ -292,6 +365,16 @@ NSString *const FxGripFCPXMLEffectFxPlugUIDPrefix = @"FxPlug:";
 	FxGripFCPXMLEffect *effect = [self effectWithFxPlugUUID:pluginUUID];
 	if (effect == nil) {
 		effect = [FxGripFCPXMLEffect effectWithFxPlugUUID:pluginUUID name:name];
+		[self addResource:effect];
+	}
+	return effect;
+}
+
+- (FxGripFCPXMLEffect *)effectForTemplateUID:(NSString *)uid name:(NSString *)name
+{
+	FxGripFCPXMLEffect *effect = [self effectWithUID:uid];
+	if (effect == nil) {
+		effect = [FxGripFCPXMLEffect effectWithTemplateUID:uid name:name];
 		[self addResource:effect];
 	}
 	return effect;

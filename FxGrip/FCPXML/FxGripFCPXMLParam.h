@@ -16,6 +16,7 @@
 #define FxGripFCPXMLParam_h
 
 #import <FxGrip/FxGripFCPXMLElement.h>
+#import <FxGrip/FxGripFCPXMLValue.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -31,6 +32,9 @@ FOUNDATION_EXPORT NSString *const FxGripFCPXMLKeyframeInterpolationEaseOut;
 FOUNDATION_EXPORT NSString *const FxGripFCPXMLKeyframeCurveLinear;
 /*! The `curve` value for a value that changes smoothly through the keyframe. */
 FOUNDATION_EXPORT NSString *const FxGripFCPXMLKeyframeCurveSmooth;
+/*! The first component of the key path Final Cut Pro writes for a parameter inside a Motion
+	template: `9999`. Introduced in FxGrip 0.1.0. */
+FOUNDATION_EXPORT NSString *const FxGripFCPXMLParamTemplateKeyRoot;
 
 /*!
 	@class      FxGripFCPXMLKeyframe
@@ -107,7 +111,12 @@ FOUNDATION_EXPORT NSString *const FxGripFCPXMLKeyframeCurveSmooth;
 	@class      FxGripFCPXMLParam
 	@abstract   A `param`: one parameter's value over time.
 	@discussion Introduced in FxGrip 0.1.0. ``FxGripFCPXMLValue`` encodes and decodes the value
-				strings for FxPlug parameter types.
+				strings for FxPlug parameter types. A key takes one of two forms for an FxPlug
+				parameter. FxGrip writes the parameter ID as the whole key, such as `3`. Final Cut
+				Pro lists an FxPlug effect through a Motion template, and writes the key as the
+				path of the parameter inside that template: `9999`, the ids of the template's
+				objects down to the plug-in's node, then the parameter ID, such as
+				`9999/10003/10007/3/1504710273/3`.
 */
 @interface FxGripFCPXMLParam : FxGripFCPXMLElement
 
@@ -161,6 +170,46 @@ FOUNDATION_EXPORT NSString *const FxGripFCPXMLKeyframeCurveSmooth;
 
 /*! YES when the param carries a keyframe animation with at least one keyframe. */
 @property (readonly) BOOL isAnimated;
+
+/*!
+	@method     parameterIDForKey:
+	@abstract   The parameter ID a key names.
+	@discussion Introduced in FxGrip 0.1.0. A key that is a whole number names that parameter. A
+				key in the template path form names the parameter in its last component. Any
+				other key yields nil.
+*/
++ (nullable NSNumber *)parameterIDForKey:(nullable NSString *)key;
+
+/*!
+	@method     templateKeyPrefixForKey:
+	@abstract   The components of a template key path before the parameter ID.
+	@discussion Introduced in FxGrip 0.1.0. `9999/10003/10007/3/1504710273` for the key
+				`9999/10003/10007/3/1504710273/3`. The prefix names the plug-in's node inside the
+				template, so every parameter of that node shares it. A key in the template path
+				form starts with `9999` and holds whole numbers separated by slashes. A key in
+				another form yields nil.
+*/
++ (nullable NSString *)templateKeyPrefixForKey:(nullable NSString *)key;
+
+/*! A key in the template path form: the prefix, a slash, and the parameter ID. Introduced in
+	FxGrip 0.1.0. */
++ (NSString *)keyWithTemplateKeyPrefix:(NSString *)prefix parameterID:(NSUInteger)parameterID;
+
+/*! The parameter ID the key names, or nil; see `parameterIDForKey:`. Introduced in FxGrip 0.1.0. */
+@property (readonly, nullable) NSNumber *keyParameterID;
+/*! The key's template path prefix, or nil for a key in another form. Introduced in FxGrip 0.1.0. */
+@property (readonly, nullable) NSString *templateKeyPrefix;
+
+/*!
+	@property   valueForm
+	@abstract   The form the param's value is written in.
+	@discussion Introduced in FxGrip 0.1.0. The form follows the document. A param keyed by a
+				template key path is in Final Cut Pro's form. A param with another key takes the
+				form of the element it sits in: Final Cut Pro's when the nearest enclosing
+				element with a `ref` names an effect resource that is a Motion template, and
+				FxGrip's otherwise, which includes a param outside a document.
+*/
+@property (readonly) FxGripFCPXMLValueForm valueForm;
 
 @end
 
