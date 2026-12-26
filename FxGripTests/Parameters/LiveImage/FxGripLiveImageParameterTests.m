@@ -273,6 +273,15 @@ static const FxParameterId kLiveImageTestID = 93;
 	XCTAssertEqual(liveView.intrinsicContentSize.height, 72.0);
 }
 
+/*! @abstract The host sizes the row from the frame, so the frame has the declared height and a width that follows the row. */
+- (void)testTheVendedViewFramesTheRow
+{
+	NSView *view = [[self makeParameterWithDefault:@{kFxGripLiveImageKey_Height: @(96.0)}] newParameterView];
+
+	XCTAssertEqualWithAccuracy(NSHeight(view.frame), 96.0, 1e-9);
+	XCTAssertTrue(view.autoresizingMask & NSViewWidthSizable);
+}
+
 /*! @abstract A freshly initialized view has one empty slot and the default height. */
 - (void)testAViewDefaultsToOneSlotAndTheDefaultHeight
 {

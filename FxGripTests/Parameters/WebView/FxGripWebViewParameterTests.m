@@ -238,6 +238,15 @@ static const FxParameterId kWebViewTestParameter = 78;
 	XCTAssertEqualWithAccuracy(view.intrinsicContentSize.height, kFxGripWebViewDefaultHeight, 1e-9);
 }
 
+/*! @abstract The host sizes the row from the frame, so the frame has the declared height and a width that follows the row. */
+- (void)testTheVendedViewFramesTheRow
+{
+	NSView *view = [[self parameterWithDefault:@{kFxGripWebViewKey_Height: @(96.0)}] newParameterView];
+
+	XCTAssertEqualWithAccuracy(NSHeight(view.frame), 96.0, 1e-9);
+	XCTAssertTrue(view.autoresizingMask & NSViewWidthSizable);
+}
+
 #pragma mark View data
 
 /*! @abstract The web page view lays out top-down, as the inspector rows do. */

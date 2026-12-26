@@ -174,6 +174,27 @@ static const FxParameterId kSectionTestParameter = 79;
 	XCTAssertEqualObjects([self labelIn:[parameter newParameterView]].stringValue, @"");
 }
 
+/*! @abstract The record of a created parameter holds section data, and the vended view reads it. */
+- (void)testTheVendedViewCarriesTheTitleOfACreatedParameter
+{
+	NSMutableDictionary *record = [self configWithDefault:nil name:@"Geometry"];
+	record[kFxParameterProperty_Default] = [self valueWith:@{kFxGripSectionKey_Title: @"Shading"}];
+	FxGripSectionParameter *parameter = [FxGripSectionParameter.alloc initWithDictionary:record
+																				 effect:(id)self.effect];
+
+	XCTAssertEqualObjects([self labelIn:[parameter newParameterView]].stringValue, @"Shading");
+}
+
+/*! @abstract The vended view follows the width of the inspector row. */
+- (void)testTheVendedViewFollowsTheRowWidth
+{
+	FxGripSectionParameter *parameter =
+		[FxGripSectionParameter.alloc initWithDictionary:[self configWithDefault:nil name:@"Geometry"]
+												  effect:(id)self.effect];
+
+	XCTAssertTrue([parameter newParameterView].autoresizingMask & NSViewWidthSizable);
+}
+
 #pragma mark View geometry
 
 /*! @abstract The header lays out top-down and sizes its row to the label plus the two margins. */

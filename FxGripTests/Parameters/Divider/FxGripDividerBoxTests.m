@@ -13,6 +13,7 @@
 
 #import <XCTest/XCTest.h>
 #import <AppKit/AppKit.h>
+#import "FxGripParameterClassTestSupport.h"
 #import <FxGrip/FxGripTypes.h>
 #import <FxGrip/FxGripDividerParameter.h>
 #import <FxGrip/FxGripDividerData.h>
@@ -55,6 +56,25 @@
 	data.marginTop = top;
 	data.marginBottom = bottom;
 	return data;
+}
+
+#pragma mark The vended view
+
+/*! @abstract The record of a created parameter holds divider data, and the vended box reads it. */
+- (void)testTheVendedBoxReadsTheDataOfACreatedParameter
+{
+	FxGripParamClassTestEffect *effect = [FxGripParamClassTestEffect.alloc init];
+	NSDictionary *record = FxGripParamClassTestConfig(81, kFxParameterType_Divider, @"Line", @{
+		kFxParameterProperty_Default: [self dataWithPercentWidth:0.5 top:3 bottom:4]
+	});
+	FxGripDividerParameter *parameter = [FxGripDividerParameter.alloc initWithDictionary:record effect:(id)effect];
+
+	[parameter newParameterView];
+
+	FxGripDividerBox *box = (FxGripDividerBox *)parameter.customView;
+	XCTAssertEqualWithAccuracy(box.percentWidth, 0.5, 1e-6);
+	XCTAssertEqual(box.marginTop, 3);
+	XCTAssertEqual(box.marginBottom, 4);
 }
 
 #pragma mark Defaults

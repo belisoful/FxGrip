@@ -125,6 +125,10 @@ NS_ASSUME_NONNULL_BEGIN
 
 	Every method returns YES when the host accepted the parameter. Call during the
 	plug-in's -addParameters, like Apple's creation API.
+
+	An effect that inherits from ``FxGripTileableEffect-class`` declares its controls in its
+	configuration. The effect takes a control's class, and with it the view, from there. A control
+	added only through this API has no view in such an effect.
 */
 @interface FxGripCustomCreationAPI_v1 : NSObject <FxGripCustomCreationAPI_v1>
 

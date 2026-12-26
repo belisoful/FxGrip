@@ -251,10 +251,10 @@
 - (NSView *_Nullable)newParameterView
 {
 	FxGripSectionView *view = [FxGripSectionView.alloc initWithFrame:NSMakeRect(0, 0, 200, 22)];
-	id declared = _data.parameterDefaultValue;
-	if ([declared isKindOfClass:NSDictionary.class]) {
-		[view updateFromCustomData:[FxGripSectionData.alloc initWithDictionary:declared]];
-	}
+	// The host gives the row its full width through the view's resizing mask.
+	view.autoresizingMask = NSViewWidthSizable;
+	// The configuration declares a dictionary; the record of a created parameter holds the section data.
+	[view updateFromCustomData:_data.parameterDefaultValue];
 	return view;
 }
 

@@ -223,9 +223,13 @@
 - (NSView *_Nullable)newParameterView
 {
 	FxGripWebPageView *view = [FxGripWebPageView.alloc initWithFrame:NSMakeRect(0, 0, 200, kFxGripWebViewDefaultHeight)];
+	// The host gives the row its full width through the view's resizing mask.
+	view.autoresizingMask = NSViewWidthSizable;
 	id declared = _data.parameterDefaultValue;
 	if ([declared isKindOfClass:NSDictionary.class]) {
 		[view updateFromCustomData:[FxGripDictionary dictionaryWithDictionary:declared]];
+		// The host sizes the row from the frame, not from the intrinsic size.
+		[view setFrameSize:NSMakeSize(NSWidth(view.frame), view.intrinsicContentSize.height)];
 	}
 	return view;
 }

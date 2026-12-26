@@ -253,6 +253,16 @@ static const FxParameterId kBannerTestParameter = 71;
 	XCTAssertEqualObjects([self titleIn:view].stringValue, @"");
 }
 
+/*! @abstract The vended view follows the width of the inspector row. */
+- (void)testTheVendedViewFollowsTheRowWidth
+{
+	FxGripBannerParameter *parameter =
+		[FxGripBannerParameter.alloc initWithDictionary:[self configWithDefault:nil name:@"Notice"]
+												 effect:(id)self.effect];
+
+	XCTAssertTrue([parameter newParameterView].autoresizingMask & NSViewWidthSizable);
+}
+
 #pragma mark View content
 
 /*! @abstract The banner lays out top-down, as the inspector rows do. */

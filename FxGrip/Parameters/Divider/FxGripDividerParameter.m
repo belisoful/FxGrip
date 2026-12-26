@@ -74,6 +74,9 @@
 		// The configuration declares width/margintop/marginbottom; the data class reads
 		// that shape and the box reads the data class.
 		[box updateFromCustomData:[FxGripDividerData dataWithDictionary:declared]];
+	} else {
+		// The record of a created parameter holds the divider data.
+		[box updateFromCustomData:declared];
 	}
 	// The box is the data-push delegate; the returned container wraps it, so the
 	// parameter attaches the box itself and the view host leaves it in place.

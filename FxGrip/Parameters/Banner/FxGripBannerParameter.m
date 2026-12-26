@@ -381,6 +381,8 @@ static const CGFloat kFxGripBannerButtonSize = 18.0;
 - (NSView *_Nullable)newParameterView
 {
 	FxGripBannerView *view = [FxGripBannerView.alloc initWithFrame:NSMakeRect(0, 0, 200, 28)];
+	// The host gives the row its full width through the view's resizing mask.
+	view.autoresizingMask = NSViewWidthSizable;
 	id declared = _data.parameterDefaultValue;
 	if ([declared isKindOfClass:NSDictionary.class]) {
 		[view updateFromCustomData:[FxGripDictionary dictionaryWithDictionary:declared]];
