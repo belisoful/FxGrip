@@ -237,9 +237,13 @@ final class FxGripRealityKitLayerPlaneTests: XCTestCase {
 	/// A camera that looks straight at the layer from the distance where one project pixel covers
 	/// one texel, as Motion's default camera does.
 	private func straightCamera(layerX: Double = 0.0, layerY: Double = 0.0) throws -> NSCoder {
+		return try straightCamera(layer: ((1.0, 0.0, 0.0, layerX), (0.0, 1.0, 0.0, layerY), (0.0, 0.0, 1.0, 0.0), (0.0, 0.0, 0.0, 1.0)))
+	}
+
+	private func straightCamera(layer: Matrix44Data) throws -> NSCoder {
 		let scale = 2.4142
 		let archiver = NSKeyedArchiver(requiringSecureCoding: false)
-		var model: Matrix44Data = ((1.0, 0.0, 0.0, layerX), (0.0, 1.0, 0.0, layerY), (0.0, 0.0, 1.0, 0.0), (0.0, 0.0, 0.0, 1.0))
+		var model = layer
 		var view: Matrix44Data = ((1.0, 0.0, 0.0, 0.0), (0.0, 1.0, 0.0, 0.0), (0.0, 0.0, 1.0, -32.0 * scale), (0.0, 0.0, 0.0, 1.0))
 		var projection: Matrix44Data = ((scale, 0.0, 0.0, 0.0), (0.0, scale, 0.0, 0.0), (0.0, 0.0, -1.001001, -1.001001), (0.0, 0.0, -1.0, 0.0))
 		archiver.encodeMatrix44Data(&model, forKey: FxGrip3DCoderCurrentTimeKey + FxGrip3DCoderModelMatrixKey)
@@ -249,6 +253,13 @@ final class FxGripRealityKitLayerPlaneTests: XCTestCase {
 		let decoder = try NSKeyedUnarchiver(forReadingFrom: archiver.encodedData)
 		decoder.requiresSecureCoding = false
 		return decoder
+	}
+
+	private func hostMatrix(_ data: Matrix44Data) -> FxMatrix44? {
+		var data = data
+		return withUnsafeMutablePointer(to: &data) { matrix in
+			matrix.withMemoryRebound(to: (Double, Double, Double, Double).self, capacity: 4) { FxMatrix44(matrix44Data: $0) }
+		}
 	}
 
 	private func makeCenteredTile(_ device: any MTLDevice) throws -> FxImageTile {
@@ -349,6 +360,97 @@ final class FxGripRealityKitLayerPlaneTests: XCTestCase {
 		assertQuarter(texture, 60, 60, SIMD4(255, 255, 255, 255))
 		assertQuarter(texture, 8, 40, SIMD4(0, 0, 0, 0))
 		assertQuarter(texture, 40, 8, SIMD4(0, 0, 0, 0))
+	}
+
+	/// A clip the host has already placed in perspective comes back on its own pixels.
+	func testAClipTheHostHasPlacedKeepsItsPixels() throws {
+		let device = try metalDevice()
+		let effect = try XCTUnwrap(FxGripRealityKitEffect(apiManager: nil))
+		let turn = 0.5, tilt = 0.2, scale = 2.4142
+		let layer: Matrix44Data = ((cos(turn), sin(turn) * sin(tilt), sin(turn) * cos(tilt), 4.0),
+								   (0.0, cos(tilt), -sin(tilt), -3.0),
+								   (-sin(turn), cos(turn) * sin(tilt), cos(turn) * cos(tilt), -6.0),
+								   (0.0, 0.0, 0.0, 1.0))
+		// The camera looks along -z from 32 * scale, and the frame is 64 pixels wide with its corner at (0, 0).
+		let distance = (-layer.2.0, -layer.2.1, 32.0 * scale - layer.2.3)
+		let half = 32.0 * scale
+		let transform: Matrix44Data = ((half * layer.0.0 + 32.0 * distance.0, half * layer.0.1 + 32.0 * distance.1, 0.0, half * layer.0.3 + 32.0 * distance.2),
+									   (half * layer.1.0 + 32.0 * distance.0, half * layer.1.1 + 32.0 * distance.1, 0.0, half * layer.1.3 + 32.0 * distance.2),
+									   (0.0, 0.0, 0.0, 0.0),
+									   (distance.0, distance.1, 0.0, distance.2))
+		let source = try XCTUnwrap(FxImageTile.stubTile(withPixelBounds: FxRect(left: 0, bottom: 0, right: 64, top: 64),
+														pixelFormat: OSType(kCVPixelFormatType_64RGBAHalf),
+														device: device))
+		fillQuarters(try XCTUnwrap(source.metalTexture(for: device)))
+		var downward = transform // Final Cut Pro counts the pixel rows down from the top of the picture and stores the top one first
+		downward.1 = (64.0 * transform.3.0 - transform.1.0, 64.0 * transform.3.1 - transform.1.1, 0.0, 64.0 * transform.3.3 - transform.1.3)
+
+		for (reported, topRowFirst) in [(transform, false), (downward, false), (transform, true), (downward, true)] {
+			source.pixelTransform = hostMatrix(reported)
+			source.imageOrigin = FxImageOrigin(topRowFirst ? kFxImageOrigin_TOP_LEFT : kFxImageOrigin_BOTTOM_LEFT)
+			let texture = try makeTexture(device)
+
+			try renderOffMain(effect, coder: try straightCamera(layer: layer), sourceTile: source, into: texture)
+
+			for (column, row, expected) in [(2, 2, SIMD4(255, 0, 0, 255)), (31, 31, SIMD4(255, 0, 0, 255)),
+											(32, 31, SIMD4(0, 255, 0, 255)), (61, 2, SIMD4(0, 255, 0, 255)),
+											(31, 32, SIMD4(0, 0, 255, 255)), (2, 61, SIMD4(0, 0, 255, 255)),
+											(32, 32, SIMD4(255, 255, 255, 255)), (61, 61, SIMD4(255, 255, 255, 255))] {
+				// The render leaves the bottom row first, whatever the clip's order.
+				assertQuarter(texture, column, topRowFirst ? 63 - row : row, expected)
+			}
+		}
+	}
+
+	/// Final Cut Pro flattens the depth of a layer it does not place in 3D, and the clip still comes back unchanged.
+	func testAFlattenedLayerReturnsTheClip() throws {
+		let device = try metalDevice()
+		let effect = try XCTUnwrap(FxGripRealityKitEffect(apiManager: nil))
+		let source = try makeCenteredTile(device)
+		fillQuarters(try XCTUnwrap(source.metalTexture(for: device)))
+		let texture = try makeTexture(device)
+
+		try renderOffMain(effect,
+						  coder: try straightCamera(layer: ((1.0, 0.0, 0.0, 0.0), (0.0, 1.0, 0.0, 0.0), (0.0, 0.0, 0.0, 0.0), (0.0, 0.0, -0.00064721, 1.0))),
+						  sourceTile: source, into: texture)
+
+		assertQuarter(texture, 2, 2, SIMD4(255, 0, 0, 255))
+		assertQuarter(texture, 61, 2, SIMD4(0, 255, 0, 255))
+		assertQuarter(texture, 2, 61, SIMD4(0, 0, 255, 255))
+		assertQuarter(texture, 61, 61, SIMD4(255, 255, 255, 255))
+	}
+
+	/// A layer turned half around shows the clip mirrored, not nothing.
+	func testALayerTurnedAroundShowsTheClipFromBehind() throws {
+		let device = try metalDevice()
+		let effect = try XCTUnwrap(FxGripRealityKitEffect(apiManager: nil))
+		let source = try makeCenteredTile(device)
+		fillQuarters(try XCTUnwrap(source.metalTexture(for: device)))
+		let texture = try makeTexture(device)
+
+		try renderOffMain(effect,
+						  coder: try straightCamera(layer: ((-1.0, 0.0, 0.0, 0.0), (0.0, 1.0, 0.0, 0.0), (0.0, 0.0, -1.0, 0.0), (0.0, 0.0, 0.0, 1.0))),
+						  sourceTile: source, into: texture)
+
+		assertQuarter(texture, 61, 2, SIMD4(255, 0, 0, 255))
+		assertQuarter(texture, 2, 2, SIMD4(0, 255, 0, 255))
+		assertQuarter(texture, 61, 61, SIMD4(0, 0, 255, 255))
+		assertQuarter(texture, 2, 61, SIMD4(255, 255, 255, 255))
+	}
+
+	/// A layer seen edge-on shows nothing, so it gets no plane.
+	func testALayerSeenEdgeOnGetsNoPlane() throws {
+		let device = try metalDevice()
+		let effect = try XCTUnwrap(FxGripRealityKitEffect(apiManager: nil))
+		let backend = LayerPlaneCapturingBackend()
+		effect.realityBackend = backend
+		let source = try makeCenteredTile(device)
+		source.pixelTransform = hostMatrix(((1.0, 0.0, 0.0, 0.0), (1.0, 0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0)))
+
+		try renderOffMain(effect, coder: try straightCamera(), sourceTile: source, into: try makeTexture(device))
+
+		XCTAssertNotNil(backend.root)
+		XCTAssertNil(layerPlane(in: backend.root))
 	}
 
 	// MARK: - The plane factory

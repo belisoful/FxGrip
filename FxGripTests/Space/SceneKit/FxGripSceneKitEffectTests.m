@@ -605,6 +605,118 @@
 
 @end
 
+#pragma mark - A filter's tiles, as Motion hands them over
+
+/*! The matrices of a layer that is turned, tilted and moved, seen by a camera one project pixel from each texel of a 64 by 64 frame. */
+static void FxGripTurnedLayerMatrices(Matrix44Data model, Matrix44Data view, Matrix44Data projection)
+{
+	const double scale = 2.4142, turn = 0.5, tilt = 0.2;
+	const Matrix44Data m = { { cos(turn), sin(turn) * sin(tilt), sin(turn) * cos(tilt), 4.0 },
+							 { 0.0, cos(tilt), -sin(tilt), -3.0 },
+							 { -sin(turn), cos(turn) * sin(tilt), cos(turn) * cos(tilt), -6.0 },
+							 { 0.0, 0.0, 0.0, 1.0 } };
+	const Matrix44Data v = { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, -32.0 * scale }, { 0, 0, 0, 1 } };
+	const Matrix44Data p = { { scale, 0, 0, 0 }, { 0, scale, 0, 0 }, { 0, 0, -1.001001, -1.001001 }, { 0, 0, -1, 0 } };
+	memcpy(model, m, sizeof(m)); memcpy(view, v, sizeof(v)); memcpy(projection, p, sizeof(p));
+}
+
+/*! The pixel transform Motion reports for that layer: layer point to pixel, with the frame at (0, 0) and the third row and column empty. */
+static FxMatrix44 *FxGripTurnedLayerPixelTransform(void)
+{
+	Matrix44Data model, view, projection, clip = { { 0 } }, result = { { 0 } };
+	FxGripTurnedLayerMatrices(model, view, projection);
+	for (int r = 0; r < 4; r++) for (int c = 0; c < 4; c++) for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) {
+		clip[r][c] += projection[r][i] * view[i][j] * model[j][c];
+	}
+	for (int c = 0; c < 4; c++) {
+		if (c == 2) { continue; }
+		result[0][c] = 32.0 * clip[0][c] + 32.0 * clip[3][c];
+		result[1][c] = 32.0 * clip[1][c] + 32.0 * clip[3][c];
+		result[3][c] = clip[3][c];
+	}
+	return [[FxMatrix44 alloc] initWithMatrix44Data:result];
+}
+
+static NSCoder *FxGripTurnedLayerCoder(void)
+{
+	Matrix44Data model, view, projection;
+	FxGripTurnedLayerMatrices(model, view, projection);
+	const double scale = 2.4142;
+	NSKeyedArchiver *archiver = [[NSKeyedArchiver alloc] initRequiringSecureCoding:NO];
+	NSString *(^key)(NSString *) = ^(NSString *name) { return [FxGrip3DCoderCurrentTimeKey stringByAppendingString:name]; };
+	[archiver encodeMatrix44Data:&model forKey:key(FxGrip3DCoderModelMatrixKey)];
+	[archiver encodeMatrix44Data:&view forKey:key(FxGrip3DCoderViewMatrixKey)];
+	[archiver encodeMatrix44Data:&projection forKey:key(FxGrip3DCoderProjectionMatrixKey)];
+	[archiver encodeDouble:43.456 forKey:key(FxGrip3DCoderFocalLengthKey)];
+	[archiver encodeDouble:-1.0 / scale forKey:key(FxGrip3DCoderFrustumLeftKey)];
+	[archiver encodeDouble:1.0 / scale forKey:key(FxGrip3DCoderFrustumRightKey)];
+	[archiver encodeDouble:-1.0 / scale forKey:key(FxGrip3DCoderFrustumBottomKey)];
+	[archiver encodeDouble:1.0 / scale forKey:key(FxGrip3DCoderFrustumTopKey)];
+	[archiver encodeDouble:1.0 forKey:key(FxGrip3DCoderFrustumNearKey)];
+	[archiver encodeDouble:1000.0 forKey:key(FxGrip3DCoderFrustumFarKey)];
+	[archiver finishEncoding];
+	NSKeyedUnarchiver *decoder = [[NSKeyedUnarchiver alloc] initForReadingFromData:archiver.encodedData error:nil];
+	decoder.requiresSecureCoding = NO;
+	return decoder;
+}
+
+/*! A tile of half floats whose transform holds the turned layer's placement. */
+static FxImageTile *FxGripTurnedLayerTile(FxRect bounds, id<MTLDevice> device)
+{
+	FxImageTile *tile = [FxImageTile stubTileWithPixelBounds:bounds pixelFormat:kCVPixelFormatType_64RGBAHalf device:device];
+	tile.pixelTransform = FxGripTurnedLayerPixelTransform();
+	return tile;
+}
+
+/*! The same tile as a host reports it whose pixel rows run down from the top of the 64-pixel frame, as Final Cut Pro's do, or whose texture stores the top row first. */
+static FxImageTile *FxGripTurnedLayerTileCounted(FxRect bounds, BOOL runDown, BOOL topRowFirst, id<MTLDevice> device)
+{
+	if (runDown) {
+		bounds = (FxRect){ bounds.left, 64 - bounds.top, bounds.right, 64 - bounds.bottom };
+	}
+	FxImageTile *tile = FxGripTurnedLayerTile(bounds, device);
+	if (runDown) {
+		Matrix44Data matrix;
+		memcpy(matrix, [tile.pixelTransform matrix], sizeof(matrix));
+		for (int c = 0; c < 4; c++) { matrix[1][c] = 64.0 * matrix[3][c] - matrix[1][c]; }
+		tile.pixelTransform = [[FxMatrix44 alloc] initWithMatrix44Data:matrix];
+	}
+	tile.imageOrigin = topRowFirst ? kFxImageOrigin_TOP_LEFT : kFxImageOrigin_BOTTOM_LEFT;
+	return tile;
+}
+
+/*! The texture row that holds a row of the frame, counted up from the bottom of the picture. */
+static int FxGripRowOfPixel(FxImageTile *tile, int y)
+{
+	const FxRect bounds = tile.tilePixelBounds;
+	const int row = (*[tile.pixelTransform matrix])[1][1] < 0.0 ? y - (64 - bounds.top) : y - bounds.bottom;
+	return tile.imageOrigin == kFxImageOrigin_TOP_LEFT ? bounds.top - bounds.bottom - 1 - row : row;
+}
+
+/*! Colors each texel by its place in the frame: four quarters that meet at pixel (30, 34). */
+static void FxGripPaintPlacedQuarters(FxImageTile *tile, id<MTLDevice> device)
+{
+	id<MTLTexture> texture = [tile metalTextureForDevice:device];
+	const int top = -FxGripRowOfPixel(tile, 0), direction = tile.imageOrigin == kFxImageOrigin_TOP_LEFT ? -1 : 1;
+	for (int row = 0; row < (int)texture.height; row++) {
+		for (int column = 0; column < (int)texture.width; column++) {
+			const int x = column + tile.tilePixelBounds.left, y = (row + top) * direction;
+			const __fp16 texel[4] = { x < 30, y < 34, (x < 30) == (y < 34), 1.0 };
+			[texture replaceRegion:MTLRegionMake2D(column, row, 1, 1) mipmapLevel:0 withBytes:texel bytesPerRow:sizeof(texel)];
+		}
+	}
+}
+
+/*! The value of the texel at a pixel of the frame, not of the tile. */
+static simd_float4 FxGripTexelAtPixel(FxImageTile *tile, int x, int y, id<MTLDevice> device)
+{
+	__fp16 texel[4] = { 0, 0, 0, 0 };
+	[[tile metalTextureForDevice:device] getBytes:texel bytesPerRow:sizeof(texel)
+									   fromRegion:MTLRegionMake2D(x - tile.tilePixelBounds.left, FxGripRowOfPixel(tile, y), 1, 1)
+									  mipmapLevel:0];
+	return simd_make_float4(texel[0], texel[1], texel[2], texel[3]);
+}
+
 /*!
 	Draws through the shipped backend and reads the tile back. The camera looks straight at the
 	layer from the distance where one project pixel covers one texel, as Motion's default camera does.
@@ -737,6 +849,39 @@
 	[self assertTexelOf:destination column:60 row:60 is:[self texelOf:source column:44 row:44]];
 	[self assertTexelOf:destination column:8 row:40 is:simd_make_float4(0, 0, 0, 0)];
 	[self assertTexelOf:destination column:40 row:8 is:simd_make_float4(0, 0, 0, 0)];
+}
+
+/*! @abstract A clip Motion has already placed in perspective comes back on its own pixels, in a tile larger than the frame, and nothing is drawn around the frame. */
+- (void)testAClipTheHostHasPlacedKeepsItsPixels
+{
+	XCTSkipIf(self.device == nil, @"No Metal device.");
+	FxGripSceneKitEffect *effect = [FxGripSceneKitEffect.alloc initWithAPIManager:(id _Nonnull)nil];
+	// Motion counts rows up and Final Cut Pro counts them down, and either texture can store the top row first.
+	for (int counting = 0; counting < 8; counting++) {
+		const BOOL runDown = (counting & 1) != 0;
+		FxImageTile *source = FxGripTurnedLayerTileCounted((FxRect){ 3, 5, 58, 60 }, runDown, (counting & 2) != 0, self.device);
+		FxImageTile *destination = FxGripTurnedLayerTileCounted((FxRect){ -7, -4, 73, 69 }, runDown, (counting & 4) != 0, self.device);
+		FxGripPaintPlacedQuarters(source, self.device);
+		FxGripPaintPlacedQuarters(destination, self.device); // what the tile holds must not show
+		NSError *error = nil;
+
+		XCTAssertTrue([effect renderDestinationImage:destination sourceImages:@[source]
+										 pluginCoder:FxGripTurnedLayerCoder() atTime:kCMTimeZero error:&error], @"%@", error);
+
+		for (NSNumber *y in @[ @6, @33, @34, @58 ]) {
+			for (NSNumber *x in @[ @4, @29, @30, @56 ]) {
+				const simd_float4 expected = simd_make_float4(x.intValue < 30, y.intValue < 34, (x.intValue < 30) == (y.intValue < 34), 1);
+				simd_float4 texel = FxGripTexelAtPixel(destination, x.intValue, y.intValue, self.device);
+				XCTAssertLessThan(simd_reduce_max(simd_abs(texel - expected)), 0.06f, @"counting %d pixel %@ %@ holds %.3f %.3f %.3f %.3f",
+								  counting, x, y, texel.x, texel.y, texel.z, texel.w);
+			}
+		}
+		const int clear[6][2] = { { -7, -4 }, { -1, 30 }, { 65, 30 }, { 30, -2 }, { 30, 66 }, { 1, 30 } };
+		for (int index = 0; index < 6; index++) {
+			simd_float4 texel = FxGripTexelAtPixel(destination, clear[index][0], clear[index][1], self.device);
+			XCTAssertEqual(simd_reduce_max(texel), 0.0f, @"counting %d pixel %d %d", counting, clear[index][0], clear[index][1]);
+		}
+	}
 }
 
 @end

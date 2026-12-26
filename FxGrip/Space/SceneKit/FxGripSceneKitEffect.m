@@ -317,6 +317,39 @@ static NSString * const FxGripSceneKitCoderTemplateKey = @"_fxspace_template";
 	}
 }
 
+/*! @abstract The mesh as SceneKit geometry with one material, or nil when it has no triangle. */
+- (nullable SCNGeometry *)geometryWithLayerMesh:(FxGripSpaceLayerMesh *)mesh
+{
+	const NSInteger indexCount = mesh.indices.length / sizeof(uint32_t);
+	if (indexCount == 0) {
+		return nil;
+	}
+	const NSInteger vertexCount = mesh.positions.length / sizeof(simd_float3);
+	SCNGeometrySource *positions = [SCNGeometrySource geometrySourceWithData:mesh.positions
+																	semantic:SCNGeometrySourceSemanticVertex
+																 vectorCount:vertexCount
+															 floatComponents:YES
+														 componentsPerVector:3
+														   bytesPerComponent:sizeof(float)
+																  dataOffset:0
+																  dataStride:sizeof(simd_float3)];
+	SCNGeometrySource *coordinates = [SCNGeometrySource geometrySourceWithData:mesh.textureCoordinates
+																	  semantic:SCNGeometrySourceSemanticTexcoord
+																   vectorCount:vertexCount
+															   floatComponents:YES
+														   componentsPerVector:2
+															 bytesPerComponent:sizeof(float)
+																	dataOffset:0
+																	dataStride:sizeof(simd_float2)];
+	SCNGeometryElement *triangles = [SCNGeometryElement geometryElementWithData:mesh.indices
+																  primitiveType:SCNGeometryPrimitiveTypeTriangles
+																 primitiveCount:indexCount / 3
+																  bytesPerIndex:sizeof(uint32_t)];
+	SCNGeometry *geometry = [SCNGeometry geometryWithSources:@[positions, coordinates] elements:@[triangles]];
+	geometry.materials = @[[SCNMaterial material]];
+	return geometry;
+}
+
 /*! @abstract Builds a plane of the source tile's size, textured with it, at the host layer transform, or nil when no source is present. */
 - (nullable SCNNode *)layerPlaneNodeWithCoder:(NSCoder *)coder sourceTile:(nullable FxImageTile *)sourceTile
 {
@@ -324,12 +357,17 @@ static NSString * const FxGripSceneKitCoderTemplateKey = @"_fxspace_template";
 		return nil;
 	}
 
-	CGRect rect = [self layerRectForSourceTile:sourceTile];
-	SCNPlane *plane = [SCNPlane planeWithWidth:rect.size.width height:rect.size.height];
+	FxGripSpaceLayerMesh *mesh = [self layerMeshForSourceTile:sourceTile fromCoder:coder];
+	CGRect rect = mesh != nil ? CGRectZero : [self layerRectForSourceTile:sourceTile];
+	SCNGeometry *plane = mesh != nil ? [self geometryWithLayerMesh:mesh]
+									 : [SCNPlane planeWithWidth:rect.size.width height:rect.size.height];
+	if (plane == nil) {
+		return nil;
+	}
 	plane.firstMaterial.lightingModelName = SCNLightingModelConstant; // show the image as-is
 	plane.firstMaterial.doubleSided = YES;
 	plane.firstMaterial.diffuse.contents = [sourceTile metalTextureForDevice:sourceTile.device];
-	if (sourceTile.imageOrigin != kFxImageOrigin_TOP_LEFT) {
+	if (mesh == nil && sourceTile.imageOrigin != kFxImageOrigin_TOP_LEFT) {
 		// SceneKit shows a texture's first row at the top, and the tile stores its bottom row first.
 		plane.firstMaterial.diffuse.contentsTransform = SCNMatrix4Translate(SCNMatrix4MakeScale(1.0, -1.0, 1.0), 0.0, 1.0, 0.0);
 	}

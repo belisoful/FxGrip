@@ -579,6 +579,9 @@ open class FxGripRealityKitEffect: FxGripSpaceEffect {
 		guard let resource = try textureResource(from: source, tile: sourceTile) else {
 			return nil
 		}
+		if let mesh = layerMesh(forSourceTile: sourceTile, from: coder) {
+			return try Entity.fxgLayerPlane(texture: resource, transform: decodedLayerTransform(from: coder), mesh: mesh)
+		}
 		return try Entity.fxgLayerPlane(texture: resource,
 										transform: decodedLayerTransform(from: coder),
 										rect: layerRect(forSourceTile: sourceTile),

@@ -150,10 +150,6 @@ extension Entity {
 									 transform: simd_float4x4?,
 									 rect: CGRect = CGRect(x: -0.5, y: -0.5, width: 1.0, height: 1.0),
 									 bottomRowFirst: Bool = false) throws -> ModelEntity {
-		var material = UnlitMaterial()
-		material.color = UnlitMaterial.BaseColor(tint: fxgRenderableColor(.white), texture: .init(texture))
-		material.opacityThreshold = nil
-
 		let left = Float(rect.minX), right = Float(rect.maxX), bottom = Float(rect.minY), top = Float(rect.maxY)
 		let below: Float = bottomRowFirst ? 1.0 : 0.0
 		var corners = MeshDescriptor(name: FxGripRealityKitEntityName.layerPlane)
@@ -161,13 +157,65 @@ extension Entity {
 		corners.normals = MeshBuffers.Normals([SIMD3<Float>](repeating: [0.0, 0.0, 1.0], count: 4))
 		corners.textureCoordinates = MeshBuffers.TextureCoordinates([[0.0, below], [1.0, below], [1.0, 1.0 - below], [0.0, 1.0 - below]])
 		corners.primitives = .triangles([0, 1, 2, 0, 2, 3])
-		let plane = ModelEntity(mesh: try .generate(from: [corners]), materials: [material])
+		return try fxgLayerPlane(texture: texture, transform: transform, descriptor: corners)
+	}
+
+	/// A plane carrying a source tile the host has already placed in the frame, or nil when the layer is
+	/// seen edge-on and shows nothing.
+	///
+	/// Introduced in FxGrip 0.1.0. The mesh comes from `layerMesh(forSourceTile:from:)`. RealityKit's second
+	/// texture coordinate runs up from the texture's last row, the reverse of the mesh's.
+	@MainActor
+	public static func fxgLayerPlane(texture: TextureResource,
+									 transform: simd_float4x4?,
+									 mesh: FxGripSpaceLayerMesh) throws -> ModelEntity? {
+		let indices = mesh.indices.withUnsafeBytes { Array($0.bindMemory(to: UInt32.self)) }
+		guard !indices.isEmpty else {
+			return nil
+		}
+		let positions = mesh.positions.withUnsafeBytes { Array($0.bindMemory(to: SIMD3<Float>.self)) }
+		let coordinates = mesh.textureCoordinates.withUnsafeBytes { Array($0.bindMemory(to: SIMD2<Float>.self)) }
+		var grid = MeshDescriptor(name: FxGripRealityKitEntityName.layerPlane)
+		grid.positions = MeshBuffers.Positions(positions)
+		grid.normals = MeshBuffers.Normals([SIMD3<Float>](repeating: [0.0, 0.0, 1.0], count: positions.count))
+		grid.textureCoordinates = MeshBuffers.TextureCoordinates(coordinates.map { SIMD2<Float>($0.x, 1.0 - $0.y) })
+		grid.primitives = .triangles(indices)
+		return try fxgLayerPlane(texture: texture, transform: transform, descriptor: grid)
+	}
+
+	/// The named, unlit entity both layer planes are. It shows from behind too, as a turned layer does in
+	/// the host.
+	@MainActor
+	private static func fxgLayerPlane(texture: TextureResource,
+									  transform: simd_float4x4?,
+									  descriptor: MeshDescriptor) throws -> ModelEntity {
+		var material = UnlitMaterial()
+		material.color = UnlitMaterial.BaseColor(tint: fxgRenderableColor(.white), texture: .init(texture))
+		material.opacityThreshold = nil
+		material.faceCulling = .none
+		let plane = ModelEntity(mesh: try .generate(from: [descriptor]), materials: [material])
 		plane.name = FxGripRealityKitEntityName.layerPlane
 		if let transform {
-			plane.transform = Transform(matrix: transform)
+			plane.transform = Transform(matrix: fxgPlaneTransform(transform))
 		}
 		return plane
 	}
+}
+
+/// A layer transform RealityKit can take apart into a scale, a rotation and a translation.
+///
+/// Introduced in FxGrip 0.1.0. Final Cut Pro flattens the depth of a layer that has no 3D placement, and
+/// the rotation taken from such a matrix is meaningless. The depth axis does not move a point of a plane
+/// at z = 0, so a missing one is replaced by the plane's normal.
+func fxgPlaneTransform(_ transform: simd_float4x4) -> simd_float4x4 {
+	let right = simd_make_float3(transform.columns.0), up = simd_make_float3(transform.columns.1)
+	let depth = simd_make_float3(transform.columns.2), normal = simd_cross(right, up)
+	guard simd_length(normal) > 0.0, abs(simd_dot(depth, simd_normalize(normal))) < 1.0e-6 else {
+		return transform
+	}
+	var plane = transform
+	plane.columns.2 = SIMD4<Float>(simd_normalize(normal), 0.0)
+	return plane
 }
 
 /// The same color in sRGB.

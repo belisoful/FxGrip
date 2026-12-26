@@ -30,6 +30,30 @@
 NS_ASSUME_NONNULL_BEGIN
 
 /*!
+	@interface  FxGripSpaceLayerMesh
+	@abstract   A clip the host has already placed in the frame, laid back onto its layer.
+	@discussion Introduced in FxGrip 0.1.0. An effect that supports full pixel transforms gets its source
+				in perspective, as the camera sees it. The mesh is a grid over the tile. Each vertex lies
+				at the layer point whose pixel it samples, so the host's camera shows the clip's own
+				pixels and any other view shows the clip in its place.
+*/
+@interface FxGripSpaceLayerMesh : NSObject
+
+/*! The vertices in the layer's own units, as `simd_float3` values with z = 0. */
+@property (nonatomic, readonly, copy) NSData *positions;
+
+/*! One `simd_float2` for each vertex. The second value runs from 0 at the texture's first row to 1 past its last. */
+@property (nonatomic, readonly, copy) NSData *textureCoordinates;
+
+/*! Three `uint32_t` vertex indices for each triangle, counterclockwise from the layer's front. Empty when the layer is seen edge-on. */
+@property (nonatomic, readonly, copy) NSData *indices;
+
+/*! The rectangle around the mesh in the layer's own units. */
+@property (nonatomic, readonly) CGRect bounds;
+
+@end
+
+/*!
 	@class      FxGripSpaceEffect
 	@abstract   The engine-neutral base of a 3D Space effect template.
 	@discussion Introduced in FxGrip 0.1.0. The base owns the part of a 3D effect that does not
@@ -228,12 +252,24 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)flipTextureVertically:(id<MTLTexture>)texture error:(NSError * _Nullable *)error;
 
 /*!
+	@method     layerMeshForSourceTile:fromCoder:
+	@abstract   The source tile laid back onto its layer, or nil when the host has not placed it.
+	@discussion Introduced in FxGrip 0.1.0. A tile the host only scaled or moved gives nil, and
+				`layerRectForSourceTile:` is all an engine needs to show it. The captured camera in the
+				coder tells which way the tile's pixel coordinates run: up in Motion, down in Final Cut
+				Pro. Without a coder they are taken to run up.
+*/
+- (nullable FxGripSpaceLayerMesh *)layerMeshForSourceTile:(FxImageTile *)sourceTile fromCoder:(nullable NSCoder *)coder;
+
+/*!
 	@method     layerRectForSourceTile:
 	@abstract   The rectangle the source tile covers in the host layer's own units.
 	@discussion Introduced in FxGrip 0.1.0. The host's layer transform is in project pixels and holds no
 				image size, so a plane that shows the tile takes its size and center from here. The
 				rectangle is the same at every render resolution, up to the rounding of the tile's
-				pixel bounds. A tile without an inverse pixel transform gives its pixel bounds.
+				pixel bounds. A tile without an inverse pixel transform gives its pixel bounds. For a clip
+				the host has already placed in perspective, the rectangle is the bounds of
+				`layerMeshForSourceTile:fromCoder:` and can be larger than the clip.
 */
 - (CGRect)layerRectForSourceTile:(FxImageTile *)sourceTile;
 

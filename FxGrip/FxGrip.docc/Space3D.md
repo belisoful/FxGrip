@@ -57,6 +57,31 @@ so the layer plane takes its size from the source tile, through `layerRectForSou
 renderer writes the top row first and the host stores the bottom row first. The engine turns its
 finished frame with `flipTextureVertically:error:`, so a plugin's scene needs no correction.
 
+### A 3D filter in Motion and Final Cut Pro
+
+A filter that draws a whole camera frame sets `drawsInScreenSpace` to YES and `mayRemapTime` to NO,
+the settings of Apple's own 3D example. Those two are not enough for a filter. Motion takes the
+finished frame for a flat layer and applies the layer's 3D transform to it again, unless the filter
+supports full pixel transforms. ``FxGripSpaceEffect`` therefore sets `pixelTransformSupport` to
+`kFxPixelTransform_Full`. Lowering it brings the second transform back.
+
+With full support Motion hands over the clip already in perspective, and asks for an area larger
+than the frame. The base takes care of both.
+
+- `layerMeshForSourceTile:fromCoder:` lays the clip back onto its layer. The host camera shows the clip's own
+  pixels, and another view shows the clip in its place.
+- The engine draws the camera's frame, and the base copies it to its place in the tile. The area
+  around the frame stays clear.
+
+Final Cut Pro does the same. It counts the pixel rows down from the top of the picture and stores the
+top row first, where Motion counts them up from the bottom and stores the bottom row first. The base
+takes the storage order from the tile's `imageOrigin`, and the direction of the count from the tile's
+pixel transform and the host camera.
+
+Final Cut Pro also flattens the layer transform of a clip that has no 3D placement: its depth row is
+zero. Objects placed with `decodeLayerTransform:fromCoder:` then lose their depth and lie in the
+clip's own plane.
+
 ### The two seams
 
 A plugin contributes through two hooks and touches neither Metal nor the tile.
