@@ -821,7 +821,8 @@ static FxImageTile *FxGripShaderPipelineScaledTile(FxRect bounds, double scaleX,
 	}
 }
 
-/*! A tile as Final Cut Pro delivers it: pixel y increases downward from the top of an image 8 pixels high. */
+/*! A tile as Motion and Final Cut Pro deliver the image of an image well: pixel y increases downward from the
+	top of an image 8 pixels high. */
 static FxImageTile *FxGripShaderPipelineLeftHandedTile(FxRect bounds)
 {
 	FxImageTile *tile = FxGripShaderTestFloatTile(bounds, simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f));

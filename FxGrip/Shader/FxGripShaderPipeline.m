@@ -300,7 +300,7 @@ static FxPoint2D FxGripShaderTransformPoint(FxMatrix44 *_Nullable matrix, FxPoin
 }
 
 /*! True when the pixel y of the tile increases downward: the host declares a top-left origin, and the pixel
-	transform mirrors the image. Final Cut Pro delivers its images this way, and Motion the image of an image well. */
+	transform mirrors the image. Motion and Final Cut Pro deliver the image of an image well this way. */
 static BOOL FxGripShaderIsLeftHanded(FxImageTile *tile)
 {
 	FxMatrix44 *transform = tile.pixelTransform;

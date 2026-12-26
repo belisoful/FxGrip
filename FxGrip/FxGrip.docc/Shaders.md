@@ -369,8 +369,9 @@ source lines up with a destination of the other origin. `position` counts textur
 places its shapes with `imagePixel` and samples with `fxGripShaderTexCoord`.
 
 An image with a top-left origin usually has a pixel transform that mirrors y, so the host's own pixel
-coordinates increase downward. Motion delivers the image of an image parameter this way, and the FxPlug
-headers describe the images of Final Cut Pro this way. For such a destination, `imagePixel`,
+coordinates increase downward. Motion and Final Cut Pro deliver the image of an image parameter this way.
+Their other images have a bottom-left origin, although the FxPlug headers describe the images of Final Cut
+Pro as top-left. For a destination with a mirrored transform, `imagePixel`,
 `tile.destinationBounds`, `tile.imageBounds`, and a point with `pixelUnits` are mirrored within the
 image, and y increases upward there too. Code that converts its own point with `pixelTransform` gets the
 host's coordinate instead, so let a point parameter set `pixelUnits`.

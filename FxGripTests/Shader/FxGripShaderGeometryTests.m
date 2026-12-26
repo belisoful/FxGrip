@@ -82,8 +82,8 @@ static const simd_float4 kGray = { 0.25f, 0.25f, 0.25f, 1.0f };
 	return tile;
 }
 
-/*! A tile whose pixel y increases downward from the top of the image, as Final Cut Pro delivers its images
-	and Motion the image of an image well. */
+/*! A tile whose pixel y increases downward from the top of the image, as Motion and Final Cut Pro deliver the
+	image of an image well. */
 - (FxImageTile *)leftHandedTileWithBounds:(FxRect)bounds imageHeight:(SInt32)height fill:(simd_float4)fill parameter:(UInt32)parameterID
 {
 	FxImageTile *tile = [self tileWithBounds:bounds scale:1.0 fill:fill parameter:parameterID];
