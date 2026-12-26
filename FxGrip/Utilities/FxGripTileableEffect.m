@@ -407,16 +407,17 @@
 {
 	BOOL success = YES;
 
-	if (!__configParameters) {
+	NSArray<NSNumber*> *order = nil;
+	NSDictionary<NSNumber*, NSDictionary*> *configuration = [self fxg_configurationWithOrder:&order];
+	if (!configuration) {
 		return NO;
 	}
 	
-	NSArray<NSNumber*> *orderedPids = __configParameterOrder ?: __configParameters.allKeys;
-	for (NSNumber *pidKey in orderedPids) {
-		NSDictionary *parameter = __configParameters[pidKey];
+	for (NSNumber *pidKey in order) {
+		NSDictionary *parameter = configuration[pidKey];
 		FxParameterId pid = parameter.parameterID;
 		FxParameterType ptype = parameter.parameterType;
-		if (parameter.parameterParentID != groupID || __parameters[@(pid)]) {
+		if (parameter.parameterParentID != groupID || self.parameters[@(pid)]) {
 			continue;
 		}
 		Class cls = [self parameterClassWithType:ptype];
@@ -676,8 +677,7 @@
 	[self addParametersWithGroupID:kFxParameterId_TopLevelGroup error:error];
 
 	BOOL success = *error == NULL;
-	for(NSNumber *pid in __parameters) {
-		id<FxGripParameter> p = __parameters[pid];
+	for (id<FxGripParameter> p in self.parameters.allValues) {
 		if ([p respondsToSelector:@selector(validate)]) {
 			success = [p validate] && success;
 		}
@@ -723,8 +723,30 @@
 		}
 		configParameters[pid] = parameter;
 	}
-	__configParameters = configParameters.copy;
-	__configParameterOrder = configOrder.copy;
+	[self fxg_setConfiguration:configParameters order:configOrder];
+}
+
+/*! The configuration records by parameter ID, with their creation order. A host thread that adds
+	parameters or asks for render state can read them while another replaces both. */
+- (nullable NSDictionary<NSNumber*, NSDictionary*> *)fxg_configurationWithOrder:(NSArray<NSNumber*> * _Nullable * _Nullable)order
+{
+	@synchronized (__parameters) {
+		if (order != NULL) {
+			*order = NARC_RETAIN_AUTORELEASE(__configParameterOrder ?: __configParameters.allKeys);
+		}
+		return NARC_RETAIN_AUTORELEASE(__configParameters);
+	}
+}
+
+/*! Replaces the configuration records and their creation order together. */
+- (void)fxg_setConfiguration:(NSDictionary<NSNumber*, NSDictionary*> *)configuration order:(NSArray<NSNumber*> *)order
+{
+	@synchronized (__parameters) {
+		NARC_RELEASE(__configParameters);
+		__configParameters = [configuration copy];
+		NARC_RELEASE(__configParameterOrder);
+		__configParameterOrder = [order copy];
+	}
 }
 
 /*!
@@ -995,7 +1017,7 @@ static void FxGripParameterClickTrampoline(id self, SEL _cmd)
 
 - (NSDictionary *_Nullable)configurationForParameter:(FxParameterId)parameterID
 {
-	return __configParameters[@(parameterID)];
+	return [self fxg_configurationWithOrder:NULL][@(parameterID)];
 }
 
 /*! Applies the effect's parameter policy to a declared configuration: a font menu without a
@@ -1805,7 +1827,7 @@ static void FxGripParameterClickTrampoline(id self, SEL _cmd)
 		return;
 	}
 	
-	NSDictionary *initialParam = __configParameters[@(pid)];
+	NSDictionary *initialParam = [self configurationForParameter:pid];
 	if (!initialParam) {
 		return;
 	}
@@ -1838,7 +1860,7 @@ static void FxGripParameterClickTrampoline(id self, SEL _cmd)
 	NSDictionary *record = notification.userInfo.fxParameter ?: notification.userInfo;
 
 	// The host creates every custom control as "custom"; the configuration names the class.
-	id declaredType = __configParameters[@(record.parameterID)][kFxParameterProperty_Type];
+	id declaredType = [self configurationForParameter:record.parameterID][kFxParameterProperty_Type];
 	if (record.parameterType == FxParameterType_Custom && declaredType != nil) {
 		NSMutableDictionary *declared = [NSMutableDictionary dictionaryWithDictionary:record];
 		declared[kFxParameterProperty_Type] = declaredType;
@@ -1856,7 +1878,7 @@ static void FxGripParameterClickTrampoline(id self, SEL _cmd)
 		if (_addedParameters) {
 			return;
 		}
-		if (__configParameters.count == 0) {
+		if ([self fxg_configurationWithOrder:NULL].count == 0) {
 			NSError * __autoreleasing error = nil;
 			[self fxg_resolveConfigurationWithError:&error];
 		}
@@ -1879,7 +1901,9 @@ static void FxGripParameterClickTrampoline(id self, SEL _cmd)
 	}
 	NSMutableDictionary<NSNumber*, NSDictionary*> *merged = NSMutableDictionary.dictionary;
 	NSMutableArray<NSNumber*> *order = NSMutableArray.array;
-	for (NSNumber *pid in __configParameterOrder) {
+	NSArray<NSNumber*> *declaredOrder = nil;
+	NSDictionary<NSNumber*, NSDictionary*> *declared = [self fxg_configurationWithOrder:&declaredOrder];
+	for (NSNumber *pid in declaredOrder) {
 		if (stored[pid]) {
 			[order addObject:pid];
 		}
@@ -1890,7 +1914,7 @@ static void FxGripParameterClickTrampoline(id self, SEL _cmd)
 		}
 	}
 	for (NSNumber *pid in order) {
-		NSMutableDictionary *record = [NSMutableDictionary dictionaryWithDictionary:__configParameters[pid] ?: @{}];
+		NSMutableDictionary *record = [NSMutableDictionary dictionaryWithDictionary:declared[pid] ?: @{}];
 		id declaredType = record[kFxParameterProperty_Type];
 		[record addEntriesFromDictionary:stored[pid]];
 		// The host creates every custom control as "custom"; the configuration names the class.
@@ -1899,17 +1923,18 @@ static void FxGripParameterClickTrampoline(id self, SEL _cmd)
 		}
 		merged[pid] = record;
 	}
-	__configParameters = merged.copy;
-	__configParameterOrder = order.copy;
+	[self fxg_setConfiguration:merged order:order];
 }
 
 /*! Reconstructs a group's parameter objects from configuration and recurses into subgroups. */
 - (BOOL)reconstructParametersWithGroupID:(FxParameterId)groupID
 {
-	for (NSNumber *pid in __configParameterOrder ?: __configParameters.allKeys) {
-		NSDictionary *parameter = __configParameters[pid];
+	NSArray<NSNumber*> *order = nil;
+	NSDictionary<NSNumber*, NSDictionary*> *configuration = [self fxg_configurationWithOrder:&order];
+	for (NSNumber *pid in order) {
+		NSDictionary *parameter = configuration[pid];
 		
-		if (parameter.parameterParentID != groupID || __parameters[pid]) {
+		if (parameter.parameterParentID != groupID || self.parameters[pid]) {
 			continue;
 		}
 		[self constructParameter:parameter];

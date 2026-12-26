@@ -1028,6 +1028,84 @@ static NSData *FxGripEffectTestState(void)
 	XCTAssertEqual(effect.parameters.count, (NSUInteger)200);
 }
 
+/*! @abstract A read of a declared configuration returns the whole record while another thread replaces the table. */
+- (void)testConfigurationReadsDuringAReplacementReturnTheRecord
+{
+	FxGripEffectTestEffect *effect = [self makeEffect];
+	NSMutableDictionary *properties = [self pluginPropertiesDictionary];
+	properties[kProPlugPlugInX_ParametersProperty] = @[
+		FxGripParamClassTestConfig(kEffectTestFloat, kFxParameterType_Float, @"Level", nil),
+		FxGripParamClassTestConfig(kEffectTestChild, kFxParameterType_Float, @"Child", nil),
+	];
+	effect.stubPluginProperties = properties;
+	[effect addParametersWithError:NULL];
+
+	__block BOOL replacing = YES;
+	__block NSUInteger wrong = 0;
+	NSObject *guard = NSObject.new;
+	dispatch_apply(4, dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^(size_t worker) {
+		if (worker == 0) {
+			for (NSUInteger round = 0; round < 1000; round++) {
+				@autoreleasepool {
+					[effect addParametersWithError:NULL];
+				}
+			}
+			@synchronized (guard) {
+				replacing = NO;
+			}
+			return;
+		}
+		BOOL reading = YES;
+		while (reading) {
+			@autoreleasepool {
+				for (NSUInteger read = 0; read < 100; read++) {
+					NSDictionary *record = [effect configurationForParameter:kEffectTestChild];
+					if (![record[kFxParameterProperty_Name] isEqual:@"Child"]) {
+						@synchronized (guard) {
+							wrong++;
+						}
+					}
+				}
+			}
+			@synchronized (guard) {
+				reading = replacing;
+			}
+		}
+	});
+	XCTAssertEqual(wrong, (NSUInteger)0);
+}
+
+/*! @abstract An instance loads its declared parameters while the host reports others on another thread, and keeps both. */
+- (void)testLoadingDeclaredParametersWhileTheHostAddsOthersKeepsBoth
+{
+	NSMutableArray<NSDictionary *> *declared = NSMutableArray.array;
+	for (FxParameterId parameterID = 1; parameterID <= 50; parameterID++) {
+		[declared addObject:FxGripParamClassTestConfig(parameterID, kFxParameterType_Float, @"Declared", nil)];
+	}
+	NSMutableDictionary *properties = [self pluginPropertiesDictionary];
+	properties[kProPlugPlugInX_ParametersProperty] = declared;
+
+	for (NSUInteger round = 0; round < 40; round++) {
+		@autoreleasepool {
+			FxGripEffectTestEffect *effect = [self makeEffect];
+			effect.stubPluginProperties = properties;
+			dispatch_apply(2, dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^(size_t worker) {
+				if (worker == 0) {
+					NSData *state = nil;
+					XCTAssertTrue([effect pluginState:&state atTime:kCMTimeZero quality:kFxQuality_HIGH error:NULL]);
+					return;
+				}
+				for (FxParameterId parameterID = 1001; parameterID <= 1200; parameterID++) {
+					[effect.notifier postNotificationName:FxGripNotifyAPI_ParameterAddName
+												   object:effect
+												 userInfo:FxGripParamClassTestConfig(parameterID, kFxParameterType_Float, @"Added", nil)];
+				}
+			});
+			XCTAssertEqual(effect.parameters.count, (NSUInteger)250);
+		}
+	}
+}
+
 /*! @abstract Host threads that share one new API wrapper all resolve the same parameter data. */
 - (void)testSimultaneousReadsOfAnAPIWrapperResolveTheSameParameterData
 {
