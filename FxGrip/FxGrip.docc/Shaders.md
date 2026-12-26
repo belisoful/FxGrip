@@ -355,8 +355,9 @@ float2 position = fxGripShaderImageCoord(tile, in.imagePixel);
 float2 size = tile.imageBounds.zw - tile.imageBounds.xy;
 ```
 
-At a proxy resolution the host renders fewer pixels per image-space unit. `tile.pixelScale`
-holds the destination's pixels per image-space unit along x and y. A float or integer that sets
+The host renders fewer pixels per image-space unit at a reduced resolution. `tile.pixelScale`
+holds the destination's pixels per image-space unit along x and y; render code outside a shader reads
+the tile's `pixelScale`, see <doc:TilingAndGeometry>. A float or integer that sets
 `pixelUnits` has its value multiplied by `tile.pixelScale.x` before the pipeline sets the
 constants and packs the uniforms, so a radius declared in full-resolution pixels covers the same
 part of the image at every resolution. A shader that scales x and y separately reads

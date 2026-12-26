@@ -17,6 +17,7 @@
 #import "FxGripErrors.h"
 #import "FxGripTextImage.h"
 #import "FxGripMTLDeviceCache.h"
+#import "FxGripShaderPipelineInternal.h"
 #import <objc/runtime.h>
 #import <AppKit/AppKit.h>
 #import <MetalKit/MetalKit.h>
@@ -179,6 +180,11 @@ FxRect FxGripPixelBoundsForImageRect(CGRect imageRect, FxMatrix44 *transform)
 - (CGRect)imageRectForPixelBounds:(FxRect)pixelBounds
 {
 	return FxGripImageRectForPixelBounds(pixelBounds, self.inversePixelTransform);
+}
+
+- (simd_float2)pixelScale
+{
+	return FxGripShaderPixelScale(self.pixelTransform);
 }
 
 @end

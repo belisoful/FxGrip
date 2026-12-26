@@ -40,9 +40,9 @@ See <doc:ColorAndGamut>.
 
 The `FxGripRect` functions supply union, intersection, containment, and the CGRect
 bridge for FxPlug's integer `FxRect`. The `FxImageTile` `FxGrip` category resolves a
-tile's Metal device and pixel format and converts between pixel and image space. The
-`FxMatrix44` `FxGrip` category narrows a host transform to a `simd_float4x4`. See
-<doc:TilingAndGeometry>.
+tile's Metal device and pixel format, converts between pixel and image space, and
+reports the tile's `pixelScale`. The `FxMatrix44` `FxGrip` category narrows a host
+transform to a `simd_float4x4`. See <doc:TilingAndGeometry>.
 
 ## Timing
 

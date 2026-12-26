@@ -65,6 +65,7 @@ The coordinate helpers use the tile's pixel and inverse-pixel transforms:
 - `pixelBoundsForImageRect:` returns the pixel bounds covering an image-space rectangle,
   for cropping or sampling.
 - `imageRectForPixelBounds:` returns the image-space rectangle covering a pixel region.
+- `pixelScale` returns the tile's rendered pixels per image-space unit along x and y.
 
 The two free functions perform the same mapping without a tile.
 ``FxGripImageRectForPixelBounds`` transforms a pixel rectangle's four corners by an inverse
@@ -73,6 +74,37 @@ covering image-space rectangle; it returns `CGRectZero` for a nil transform.
 ``FxGripPixelBoundsForImageRect`` maps an image rectangle to pixel bounds and rounds outward
 to whole pixels; it returns the empty rectangle for a nil transform. An edge within a thousandth of
 a pixel of a whole pixel rounds to that pixel.
+
+### Lengths at any render resolution
+
+A host renders the same effect at several resolutions. Render code that reads a radius, a line width,
+or an offset in image-space units multiplies it by the tile's `pixelScale`, so the length covers the
+same part of the picture at each one:
+
+```objc
+simd_float2 scale = destinationImage.pixelScale;
+float radiusX = radius * scale.x;
+float radiusY = radius * scale.y;
+```
+
+Use the scale the tile reports. FxPlug has no flag that marks a frame as proxy media, and proxy media
+does not imply a scale of one half. The quality level does not give the resolution either. In a 4K
+project, Final Cut Pro 13.0.1 reports these scales to an effect in a 4K Motion template, with a proxy of
+half the original's width:
+
+| Viewer | Playing | Paused |
+|---|---|---|
+| Optimized/Original, Better Quality | 1 | 1 |
+| Optimized/Original, Better Performance | 0.5 | 1 |
+| Proxy Only | 0.5 | 1 |
+
+A render to disk uses the paused scale. A paused frame from proxy media arrives enlarged to the full
+image. The scale can exceed 1: a 720p template in the same 4K project reports three times these values.
+
+The destination and each source report their own scale. Convert a length with the scale of the tile
+whose pixels it measures: the source's for a sampling offset, the destination's for a drawn shape. A
+shader that FxGrip renders has the destination's scale in `tile.pixelScale` and can declare a parameter
+with `pixelUnits` instead; see <doc:Shaders>.
 
 ## The default bounds
 

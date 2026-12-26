@@ -281,6 +281,65 @@
 	XCTAssertEqualWithAccuracy(CGRectGetHeight(rect), 20.0, 1e-9);
 }
 
+/*! @abstract pixelScale reports the pixels per image-space unit along each axis, whatever the translation. */
+- (void)testPixelScaleReportsTheScaleOfEachAxis
+{
+	FxImageTile *tile = [FxImageTile stubTileWithPixelBounds:(FxRect){ 0, 0, 100, 100 }];
+	tile.pixelTransform = [FxMatrix44 stubMatrixWithScaleX:0.5 scaleY:0.25 translationX:960.0 translationY:-540.0];
+
+	XCTAssertEqualWithAccuracy(tile.pixelScale.x, 0.5f, 1e-6f);
+	XCTAssertEqualWithAccuracy(tile.pixelScale.y, 0.25f, 1e-6f);
+}
+
+/*! @abstract pixelScale is positive for an image whose pixel y increases downward. */
+- (void)testPixelScaleIsPositiveForAMirroredImage
+{
+	FxImageTile *tile = [FxImageTile stubTileWithPixelBounds:(FxRect){ 0, 0, 640, 360 }];
+	tile.imageOrigin = kFxImageOrigin_TOP_LEFT;
+	tile.pixelTransform = [FxMatrix44 stubMatrixWithScaleX:0.5 scaleY:-0.5 translationX:320.0 translationY:180.0];
+
+	XCTAssertEqualWithAccuracy(tile.pixelScale.x, 0.5f, 1e-6f);
+	XCTAssertEqualWithAccuracy(tile.pixelScale.y, 0.5f, 1e-6f);
+}
+
+/*! @abstract pixelScale measures the length of each image-space axis under a rotation. */
+- (void)testPixelScaleMeasuresTheAxesOfARotatedImage
+{
+	Matrix44Data quarterTurn = {
+		{ 0.0, -3.0, 0.0, 7.0 },
+		{ 2.0, 0.0, 0.0, 9.0 },
+		{ 0.0, 0.0, 1.0, 0.0 },
+		{ 0.0, 0.0, 0.0, 1.0 },
+	};
+	FxImageTile *tile = [FxImageTile stubTileWithPixelBounds:(FxRect){ 0, 0, 100, 100 }];
+	tile.pixelTransform = [[FxMatrix44 alloc] initWithMatrix44Data:quarterTurn];
+
+	XCTAssertEqualWithAccuracy(tile.pixelScale.x, 2.0f, 1e-6f);
+	XCTAssertEqualWithAccuracy(tile.pixelScale.y, 3.0f, 1e-6f);
+}
+
+/*! @abstract pixelScale is 1 along both axes when the tile carries no pixel transform. */
+- (void)testPixelScaleIsOneWithoutAPixelTransform
+{
+	FxImageTile *tile = [FxImageTile stubTileWithPixelBounds:(FxRect){ 0, 0, 64, 64 }];
+	tile.pixelTransform = nil;
+
+	XCTAssertEqual(tile.pixelScale.x, 1.0f);
+	XCTAssertEqual(tile.pixelScale.y, 1.0f);
+}
+
+/*! @abstract A length multiplied by pixelScale spans the pixels its image-space length maps to. */
+- (void)testPixelScaleConvertsALengthToPixels
+{
+	FxImageTile *tile = [FxImageTile stubTileWithPixelBounds:(FxRect){ 0, 0, 1920, 1080 }];
+	tile.pixelTransform = [FxMatrix44 stubMatrixWithScaleX:0.5 scaleY:0.5 translationX:960.0 translationY:540.0];
+
+	CGPoint start = [tile pixelPointFromImagePoint:CGPointMake(-30.0, 12.0)];
+	CGPoint end = [tile pixelPointFromImagePoint:CGPointMake(-10.0, 12.0)];
+
+	XCTAssertEqualWithAccuracy(20.0f * tile.pixelScale.x, end.x - start.x, 1e-4);
+}
+
 #pragma mark Compositing
 
 /*! @abstract A nil overlay composites nothing and succeeds. */

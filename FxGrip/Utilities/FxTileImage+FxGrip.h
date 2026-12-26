@@ -19,6 +19,7 @@
 #import <FxPlug/FxPlugSDK.h>
 #import <Metal/Metal.h>
 #import <CoreImage/CoreImage.h>
+#import <simd/simd.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -80,6 +81,19 @@ FxRect FxGripPixelBoundsForImageRect(CGRect imageRect, FxMatrix44 *_Nullable tra
 
 /*! An image-space rectangle covering a pixel-space region of this tile. */
 - (CGRect)imageRectForPixelBounds:(FxRect)pixelBounds;
+
+/*!
+	@property	pixelScale
+	@abstract	The tile's rendered pixels per image-space unit along x and y.
+	@discussion	Introduced in FxGrip 0.1.0. Render code multiplies a length given in image-space
+				units, such as a blur radius, by this scale to get the length in the tile's pixels, so
+				the effect looks the same when the host renders at another resolution. The value is
+				the length of each axis under pixelTransform, so it is positive for an image whose y
+				is mirrored and for a rotated one, and 1 along both axes when the tile has no pixel
+				transform. The destination and each source report their own scale. It equals
+				tile.pixelScale in a shader that renders to this tile.
+*/
+@property (readonly, nonatomic) simd_float2 pixelScale;
 
 @end
 
