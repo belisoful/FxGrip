@@ -56,6 +56,30 @@
 	XCTAssertEqual(bounds.top, 30);
 }
 
+/*! @abstract A rounding error in the transform does not add a row or column of pixels. */
+- (void)testPixelBoundsKeepAWholePixelEdgeThroughARoundingError
+{
+	FxGripTileGeoStubMatrix *transform = FxGripTileGeoStubMatrix.new;
+	transform.scale = 1.0;
+	transform.offset = CGPointMake(1.0e-9, -1.0e-9);
+
+	FxRect bounds = FxGripPixelBoundsForImageRect(CGRectMake(0, 0, 5, 5), (FxMatrix44 *)transform);
+	FxRect expected = FxGripRectMake(0, 0, 5, 5);
+	XCTAssertTrue(FxGripRectEqualToRect(bounds, expected), @"got {%d,%d,%d,%d}", bounds.left, bounds.bottom, bounds.right, bounds.top);
+}
+
+/*! @abstract A bound past the integer range takes the range's limit. */
+- (void)testPixelBoundsSaturateAtTheIntegerRange
+{
+	FxGripTileGeoStubMatrix *transform = FxGripTileGeoStubMatrix.new;
+	transform.scale = 4.0;
+	transform.offset = CGPointZero;
+
+	FxRect bounds = FxGripPixelBoundsForImageRect(CGRectMake(-2.0e9, -2.0e9, 4.0e9, 4.0e9), (FxMatrix44 *)transform);
+	FxRect expected = FxGripRectMake(INT32_MIN, INT32_MIN, INT32_MAX, INT32_MAX);
+	XCTAssertTrue(FxGripRectEqualToRect(bounds, expected), @"got {%d,%d,%d,%d}", bounds.left, bounds.bottom, bounds.right, bounds.top);
+}
+
 /*! @abstract A fractional offset floors the low pixel edges and ceils the high pixel edges. */
 - (void)testPixelBoundsRoundsAFractionalTransformOutward
 {

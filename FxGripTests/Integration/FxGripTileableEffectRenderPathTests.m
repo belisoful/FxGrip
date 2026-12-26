@@ -13,6 +13,7 @@
 #import <FxGrip/FxGripErrors.h>
 #import <FxGrip/FxGripTileableEffect.h>
 #import <FxGrip/FxGripImageCompression.h>
+#import <FxGrip/FxGripRect.h>
 
 /*!
 	FxGripErrors.h selects the host's FxPlugErrorDomain only inside an FxPlug host, where
@@ -157,6 +158,7 @@ static FxGripRenderPathTestTile *FxGripRenderPathTile(SInt32 left, SInt32 bottom
 @property (nonatomic, assign) BOOL sourceCoderCalled;
 @property (nonatomic, assign) NSUInteger sourceCoderIndex;
 @property (nonatomic, assign) FxRect sourceCoderSeenRect;
+@property (nonatomic, assign) SInt32 sourceTilePadding;
 @end
 
 @implementation FxGripRenderPathCoderEffect
@@ -195,6 +197,9 @@ static FxGripRenderPathTestTile *FxGripRenderPathTile(SInt32 left, SInt32 bottom
 	self.sourceCoderCalled = YES;
 	self.sourceCoderIndex = sourceImageIndex;
 	self.sourceCoderSeenRect = *sourceTileRect;
+	if (self.sourceTilePadding != 0) {
+		*sourceTileRect = FxGripRectInset(*sourceTileRect, -self.sourceTilePadding, -self.sourceTilePadding);
+	}
 	return YES;
 }
 
@@ -286,8 +291,8 @@ static FxGripRenderPathTestTile *FxGripRenderPathTile(SInt32 left, SInt32 bottom
 
 #pragma mark Destination image rect
 
-/*! @abstract The destination image rect defaults to the image-space union of the source tiles. */
-- (void)testTheDestinationImageRectDefaultsToTheSourcesImageSpaceUnion
+/*! @abstract The destination image rect defaults to the union of the source images. */
+- (void)testTheDestinationImageRectDefaultsToTheUnionOfTheSources
 {
 	FxGripRenderPathTestEffect *effect = [self makeEffectOfClass:FxGripRenderPathTestEffect.class];
 	NSArray *sources = @[FxGripRenderPathTile(0, 0, 50, 40), FxGripRenderPathTile(10, -10, 80, 30)];
@@ -308,6 +313,108 @@ static FxGripRenderPathTestTile *FxGripRenderPathTile(SInt32 left, SInt32 bottom
 	XCTAssertTrue(FxGripRenderPathRectsEqual(rect, expected),
 				  @"expected the union {0,-10,80,40}, got {%d,%d,%d,%d}",
 				  rect.left, rect.bottom, rect.right, rect.top);
+}
+
+/*! The default destination image rect of a plain effect. */
+- (FxRect)defaultDestinationRectForSources:(NSArray *)sources destination:(FxGripRenderPathTestTile *)destination
+{
+	FxGripRenderPathTestEffect *effect = [self makeEffectOfClass:FxGripRenderPathTestEffect.class];
+	FxRect rect = { 1, 2, 3, 4 };
+	NSError *error = nil;
+	BOOL ok = [effect destinationImageRect:&rect sourceImages:sources destinationImage:(FxImageTile *)destination
+							   pluginState:FxGripRenderPathState() atTime:FxGripRenderPathTime(1, 24) error:&error];
+	XCTAssertTrue(ok, @"%@", error);
+	return rect;
+}
+
+/*! The default source tile rect of a plain effect whose destination has no scale. */
+- (FxRect)defaultSourceTileRectForSource:(FxGripRenderPathTestTile *)source
+						 destinationTile:(FxRect)destinationTile
+					   changesOutputSize:(BOOL)changesOutputSize
+{
+	FxGripRenderPathTestEffect *effect = [self makeEffectOfClass:FxGripRenderPathTestEffect.class];
+	effect.changesOutputSize = changesOutputSize;
+	FxRect rect = { 1, 2, 3, 4 };
+	NSError *error = nil;
+	NSArray *sources = @[ source ];
+	BOOL ok = [effect sourceTileRect:&rect sourceImageIndex:0 sourceImages:sources destinationTileRect:destinationTile
+					destinationImage:(FxImageTile *)FxGripRenderPathTile(0, 0, 200, 200)
+						 pluginState:FxGripRenderPathState() atTime:FxGripRenderPathTime(1, 24) error:&error];
+	XCTAssertTrue(ok, @"%@", error);
+	return rect;
+}
+
+/*! @abstract A source with no area, such as a frame outside the clip, leaves the destination image rect alone. */
+- (void)testTheDestinationImageRectSkipsAnEmptySource
+{
+	NSArray *sources = @[ FxGripRenderPathTile(0, 0, 0, 0), FxGripRenderPathTile(20, 30, 80, 90), FxGripRenderPathTile(0, 0, 0, 0) ];
+	FxRect rect = [self defaultDestinationRectForSources:sources destination:FxGripRenderPathTile(0, 0, 100, 100)];
+	FxRect expected = { .left = 20, .bottom = 30, .right = 80, .top = 90 };
+	XCTAssertTrue(FxGripRenderPathRectsEqual(rect, expected), @"got {%d,%d,%d,%d}", rect.left, rect.bottom, rect.right, rect.top);
+}
+
+/*! @abstract Sources that all have no area give the empty rectangle. */
+- (void)testTheDestinationImageRectIsEmptyWhenEverySourceIs
+{
+	NSArray *sources = @[ FxGripRenderPathTile(0, 0, 0, 0), FxGripRenderPathTile(0, 0, 0, 0) ];
+	FxRect rect = [self defaultDestinationRectForSources:sources destination:FxGripRenderPathTile(0, 0, 100, 100)];
+	XCTAssertTrue(FxGripRenderPathRectsEqual(rect, kFxRect_Empty));
+}
+
+/*! @abstract The destination image rect is in the destination's pixels when a proxy render scales the source by another amount. */
+- (void)testTheDestinationImageRectIsInDestinationPixels
+{
+	FxGripRenderPathTestTile *source = FxGripRenderPathTile(0, 0, 300, 150);
+	source.pixelScale = 1.0 / 3.0;
+	source.inversePixelScale = 3.0;
+	FxGripRenderPathTestTile *destination = FxGripRenderPathTile(0, 0, 10, 10);
+	destination.pixelScale = 0.5;
+	destination.inversePixelScale = 2.0;
+
+	FxRect rect = [self defaultDestinationRectForSources:@[ source ] destination:destination];
+	FxRect expected = { .left = 0, .bottom = 0, .right = 450, .top = 225 };
+	XCTAssertTrue(FxGripRenderPathRectsEqual(rect, expected), @"got {%d,%d,%d,%d}", rect.left, rect.bottom, rect.right, rect.top);
+}
+
+/*! @abstract The default source tile stops at the edge of the source image. */
+- (void)testTheDefaultSourceTileRectStopsAtTheSource
+{
+	FxRect tile = { .left = 50, .bottom = -10, .right = 150, .top = 60 };
+	FxRect expected = { .left = 50, .bottom = 0, .right = 100, .top = 60 };
+	for (NSNumber *changesOutputSize in @[ @YES, @NO ]) {
+		FxRect rect = [self defaultSourceTileRectForSource:FxGripRenderPathTile(0, 0, 100, 100) destinationTile:tile
+										 changesOutputSize:changesOutputSize.boolValue];
+		XCTAssertTrue(FxGripRenderPathRectsEqual(rect, expected), @"got {%d,%d,%d,%d}", rect.left, rect.bottom, rect.right, rect.top);
+	}
+}
+
+/*! @abstract A tile beside the source, or a source with no area, needs no source pixels. */
+- (void)testTheDefaultSourceTileRectIsEmptyWithoutAnOverlap
+{
+	FxRect beside = { .left = 120, .bottom = 0, .right = 150, .top = 60 };
+	FxRect rect = [self defaultSourceTileRectForSource:FxGripRenderPathTile(0, 0, 100, 100) destinationTile:beside changesOutputSize:YES];
+	XCTAssertTrue(FxGripRenderPathRectsEqual(rect, kFxRect_Empty));
+
+	FxRect inside = { .left = 0, .bottom = 0, .right = 50, .top = 50 };
+	rect = [self defaultSourceTileRectForSource:FxGripRenderPathTile(0, 0, 0, 0) destinationTile:inside changesOutputSize:YES];
+	XCTAssertTrue(FxGripRenderPathRectsEqual(rect, kFxRect_Empty));
+}
+
+/*! @abstract A coder method that pads receives the whole region and its answer reaches the host as it is. */
+- (void)testAPaddedSourceTileRectKeepsItsPadding
+{
+	FxGripRenderPathCoderEffect *effect =
+		(FxGripRenderPathCoderEffect *)[self makeEffectOfClass:FxGripRenderPathCoderEffect.class];
+	effect.sourceTilePadding = 5;
+	FxRect beside = { .left = 102, .bottom = 0, .right = 150, .top = 60 };
+	FxRect rect = { 0, 0, 0, 0 };
+	NSError *error = nil;
+	XCTAssertTrue([effect sourceTileRect:&rect sourceImageIndex:0 sourceImages:@[ FxGripRenderPathTile(0, 0, 100, 100) ]
+					 destinationTileRect:beside destinationImage:(FxImageTile *)FxGripRenderPathTile(0, 0, 200, 200)
+							 pluginState:FxGripRenderPathState() atTime:FxGripRenderPathTime(1, 24) error:&error], @"%@", error);
+	XCTAssertTrue(FxGripRenderPathRectsEqual(effect.sourceCoderSeenRect, beside));
+	FxRect expected = { .left = 97, .bottom = -5, .right = 155, .top = 65 };
+	XCTAssertTrue(FxGripRenderPathRectsEqual(rect, expected), @"got {%d,%d,%d,%d}", rect.left, rect.bottom, rect.right, rect.top);
 }
 
 /*! @abstract The destination image rect defaults to the output bounds when there are no sources. */
@@ -390,7 +497,7 @@ static FxGripRenderPathTestTile *FxGripRenderPathTile(SInt32 left, SInt32 bottom
 
 	FxGripRenderPathTestTile *narrow = FxGripRenderPathTile(0, 0, 100, 100);
 	narrow.pixelScale = 2.0;
-	FxGripRenderPathTestTile *wide = FxGripRenderPathTile(0, 0, 100, 100);
+	FxGripRenderPathTestTile *wide = FxGripRenderPathTile(0, 0, 400, 400);
 	wide.pixelScale = 4.0;
 
 	FxRect destinationTile = { .left = 10, .bottom = 20, .right = 30, .top = 40 };

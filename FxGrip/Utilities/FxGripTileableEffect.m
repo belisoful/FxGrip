@@ -46,6 +46,8 @@
 #import "FxGripTileableGenerator.h"
 #import "FxGripImageRefParameter.h"
 #import "FxGripMTLDeviceCache.h"
+#import "FxGripRect.h"
+#import "FxTileImage+FxGrip.h"
 #import <MetalPerformanceShaders/MetalPerformanceShaders.h>
 #import "FxGrip_ARC.h"
 #import <FxPlug/FxOnScreenControl.h>
@@ -1350,37 +1352,21 @@ static void FxGripParameterClickTrampoline(id self, SEL _cmd)
 //	@required
 //---------------------------------------------------------
 
-/*! The tile's bounds converted from pixel space to image space. */
-- (FxRect)fxImageSpaceBoundsOfTile:(FxImageTile *)tile
-{
-	FxRect pixelBounds = tile.imagePixelBounds;
-	FxPoint2D ll = { pixelBounds.left, pixelBounds.bottom };
-	FxPoint2D ur = { pixelBounds.right, pixelBounds.top };
-	ll = [tile.inversePixelTransform transform2DPoint:ll];
-	ur = [tile.inversePixelTransform transform2DPoint:ur];
-	FxRect bounds;
-	bounds.left = ll.x;
-	bounds.bottom = ll.y;
-	bounds.right = ur.x;
-	bounds.top = ur.y;
-	return bounds;
-}
-
-/*! The image-space union of the sources' bounds; the destination's bounds when there
-	are no sources (the generator base overrides with the output bounds directly). */
-- (FxRect)fxImageSpaceUnionOfImages:(NSArray<FxImageTile *> *)sourceImages
-						   fallback:(FxImageTile *)destinationImage
+/*! The union of the source images' bounds in the destination's pixel space. A source with no area, such as a
+	frame outside the clip or an unset image well, adds nothing. No sources → the destination image's bounds. */
+- (FxRect)fxg_unionOfSourceImages:(NSArray<FxImageTile *> *)sourceImages destinationImage:(FxImageTile *)destinationImage
 {
 	if (sourceImages.count == 0) {
-		return [self fxImageSpaceBoundsOfTile:destinationImage];
+		return destinationImage.imagePixelBounds;
 	}
-	FxRect unionRect = [self fxImageSpaceBoundsOfTile:sourceImages[0]];
-	for (NSUInteger index = 1; index < sourceImages.count; index++) {
-		FxRect bounds = [self fxImageSpaceBoundsOfTile:sourceImages[index]];
-		unionRect.left = MIN(unionRect.left, bounds.left);
-		unionRect.bottom = MIN(unionRect.bottom, bounds.bottom);
-		unionRect.right = MAX(unionRect.right, bounds.right);
-		unionRect.top = MAX(unionRect.top, bounds.top);
+	FxRect unionRect = kFxRect_Empty;
+	for (FxImageTile *sourceImage in sourceImages) {
+		FxRect bounds = sourceImage.imagePixelBounds;
+		if (FxGripRectIsEmpty(bounds)) {
+			continue;
+		}
+		CGRect imageRect = FxGripImageRectForPixelBounds(bounds, sourceImage.inversePixelTransform);
+		unionRect = FxGripRectUnion(unionRect, FxGripPixelBoundsForImageRect(imageRect, destinationImage.pixelTransform));
 	}
 	return unionRect;
 }
@@ -1388,16 +1374,16 @@ static void FxGripParameterClickTrampoline(id self, SEL _cmd)
 /*!
 	@method		destinationImageRect:sourceImages:destinationImage:pluginState:atTime:error:
 	@abstract	Computes the output image bounds for the render time.
-	@param		destinationImageRect	On return, the output image bounds in image space.
+	@param		destinationImageRect	On return, the output image bounds in the destination's pixel space.
 	@param		sourceImages	The source image tiles.
 	@param		destinationImage	The destination image tile.
 	@param		pluginState	The encoded render state.
 	@param		renderTime	The render time.
 	@param		error	On failure, the error from decoding, the coder callback, or an observer.
 	@return		YES when the bounds are computed; NO on failure.
-	@discussion	Introduced in FxGrip 0.1.0. The method defaults the output rect to the image-space
-				union of the sources, decodes the plugin state, invokes the subclass coder callback
-				when implemented, and posts the destination-image-rect notification. */
+	@discussion	Introduced in FxGrip 0.1.0. The method defaults the output rect to the union of
+				the sources that have an area, decodes the plugin state, invokes the subclass coder
+				callback when implemented, and posts the destination-image-rect notification. */
 - (BOOL)destinationImageRect:(FxRect *)destinationImageRect
                 sourceImages:(NSArray<FxImageTile *> *)sourceImages
             destinationImage:(nonnull FxImageTile *)destinationImage
@@ -1411,8 +1397,7 @@ static void FxGripParameterClickTrampoline(id self, SEL _cmd)
 	}
 	// Assigned before dispatch so the rect is defined even when neither the subclass
 	// nor an observer writes it.
-	*destinationImageRect = [self fxImageSpaceUnionOfImages:sourceImages
-												   fallback:destinationImage];
+	*destinationImageRect = [self fxg_unionOfSourceImages:sourceImages destinationImage:destinationImage];
 
 	NSKeyedUnarchiver *state = [self fxg_unarchiverForPluginState:pluginState error:error];
 	if (*error || !state) {
@@ -1474,7 +1459,10 @@ static void FxGripParameterClickTrampoline(id self, SEL _cmd)
 				a filter can pad its sample region. An effect that changes output size round-trips
 				the destination tile through image space into the indexed source's pixel space. The
 				method decodes the plugin state, invokes the subclass coder callback when
-				implemented, and posts the source-tile-rect notification. */
+				implemented, and posts the source-tile-rect notification. The callback and the
+				observers receive the whole region, so a filter pads it at the edge of the source as it
+				does elsewhere. A region they leave unchanged is trimmed to the source image, and a
+				source with no area gives the empty rectangle. */
 - (BOOL)sourceTileRect:(FxRect *)sourceTileRect
       sourceImageIndex:(NSUInteger)sourceImageIndex
           sourceImages:(NSArray<FxImageTile *> *)sourceImages
@@ -1507,20 +1495,10 @@ static void FxGripParameterClickTrampoline(id self, SEL _cmd)
 
 		// Round-trip the destination tile through image space into the indexed
 		// source's pixel space.
-		FxPoint2D   ll = { destinationTileRect.left, destinationTileRect.bottom };
-		FxPoint2D   ur = { destinationTileRect.right, destinationTileRect.top };
-
-		ll = [destinationImage.inversePixelTransform transform2DPoint:ll];
-		ur = [destinationImage.inversePixelTransform transform2DPoint:ur];
-
-		ll = [sourceImages [ sourceImageIndex ].pixelTransform transform2DPoint:ll];
-		ur = [sourceImages [ sourceImageIndex ].pixelTransform transform2DPoint:ur];
-
-		sourceTileRect->left = ll.x;
-		sourceTileRect->right = ur.x;
-		sourceTileRect->bottom = ll.y;
-		sourceTileRect->top = ur.y;
+		CGRect imageRect = FxGripImageRectForPixelBounds(destinationTileRect, destinationImage.inversePixelTransform);
+		*sourceTileRect = FxGripPixelBoundsForImageRect(imageRect, sourceImages[sourceImageIndex].pixelTransform);
 	}
+	FxRect defaultTileRect = *sourceTileRect;
 
 	NSKeyedUnarchiver *state = [self fxg_unarchiverForPluginState:pluginState error:error];
 	if (*error || !state) {
@@ -1554,7 +1532,10 @@ static void FxGripParameterClickTrampoline(id self, SEL _cmd)
 		NSLog (@"%s Error: Error returned from Source Tile Rect Notification %@", __func__, *error);
 		return NO;
 	}
-	
+
+	if (sourceImageIndex < sourceImages.count && FxGripRectEqualToRect(*sourceTileRect, defaultTileRect)) {
+		*sourceTileRect = FxGripRectIntersection(defaultTileRect, sourceImages[sourceImageIndex].imagePixelBounds);
+	}
 	return YES;
 }
 

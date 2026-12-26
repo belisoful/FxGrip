@@ -38,6 +38,12 @@ CGRect FxGripImageRectForPixelBounds(FxRect pixelBounds, FxMatrix44 *inverseTran
 	return FxGripCGRectBoundingPoints(corners, 4);
 }
 
+/*! A pixel edge limited to the range an FxRect holds. */
+static SInt32 FxGripSaturatedPixel(double edge)
+{
+	return (SInt32)MIN(MAX(edge, (double)INT32_MIN), (double)INT32_MAX);
+}
+
 /*! @abstract The pixel bounds covering imageRect under transform, rounded outward; the empty rectangle when it is nil. */
 FxRect FxGripPixelBoundsForImageRect(CGRect imageRect, FxMatrix44 *transform)
 {
@@ -49,7 +55,12 @@ FxRect FxGripPixelBoundsForImageRect(CGRect imageRect, FxMatrix44 *transform)
 	for (NSUInteger index = 0; index < 4; index++) {
 		corners[index] = [transform transform2DPoint:corners[index]];
 	}
-	return FxGripRectFromCGRect(FxGripCGRectBoundingPoints(corners, 4));
+	CGRect box = FxGripCGRectBoundingPoints(corners, 4);
+	const double tolerance = 1.0e-3;
+	return FxGripRectMake(FxGripSaturatedPixel(floor(CGRectGetMinX(box) + tolerance)),
+						  FxGripSaturatedPixel(floor(CGRectGetMinY(box) + tolerance)),
+						  FxGripSaturatedPixel(ceil(CGRectGetMaxX(box) - tolerance)),
+						  FxGripSaturatedPixel(ceil(CGRectGetMaxY(box) - tolerance)));
 }
 
 /*!

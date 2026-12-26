@@ -48,7 +48,7 @@ NS_ASSUME_NONNULL_BEGIN
 	the primaries when the metadata declares rec709 or rec2020. An effect with no shader
 	pipeline passes its first source image through. An effect whose metadata declares frames
 	schedules the current frame and each declared frame as inputs. The geometry callbacks keep the inherited
-	same-size defaults. FxGripKernelEffect subclasses this effect to render a Slang compute
+	default bounds. FxGripKernelEffect subclasses this effect to render a Slang compute
 	kernel in place of a fragment function.
 */
 @interface FxGripShaderEffect : FxGripTileableEffect <FxGripTileableEffectCoderState>

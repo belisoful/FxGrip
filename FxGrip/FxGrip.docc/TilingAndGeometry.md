@@ -71,7 +71,24 @@ The two free functions perform the same mapping without a tile.
 transform and returns their bounding box, so a rotated or skewed transform still yields the
 covering image-space rectangle; it returns `CGRectZero` for a nil transform.
 ``FxGripPixelBoundsForImageRect`` maps an image rectangle to pixel bounds and rounds outward
-to whole pixels; it returns the empty rectangle for a nil transform.
+to whole pixels; it returns the empty rectangle for a nil transform. An edge within a thousandth of
+a pixel of a whole pixel rounds to that pixel.
+
+## The default bounds
+
+The host asks an effect for the bounds of its output and for the region of each source an output tile
+reads. ``FxGripTileableEffect-class`` answers both before it calls the subclass's coder methods:
+
+- The output bounds → the union of the source images, in the destination's pixel space. A source with
+  no area, such as a frame outside the clip or an unset image well, adds nothing. An effect with no
+  sources takes the destination image's bounds.
+- The source region → the output tile converted to the source's pixel space through image space. An
+  effect whose `changesOutputSize` is NO takes the output tile as it is.
+
+The coder method for the source region receives the whole converted tile, so a filter that reads its
+neighbors pads the rectangle by its reach. A region that no coder method or observer changes is
+trimmed to the source image, and is empty when the tile lies beside the source. A shader that samples
+past the edge of a source uses a sampler that clamps to zero to read transparent black there.
 
 ## Compositing onto a tile
 

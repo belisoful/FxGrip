@@ -37,7 +37,10 @@ CGRect FxGripImageRectForPixelBounds(FxRect pixelBounds, FxMatrix44 *_Nullable i
 	@abstract   Maps an image-space rectangle to pixel bounds through a pixel transform.
 	@discussion Introduced in FxGrip 0.1.0. Transforms the four corners of imageRect by transform,
 				takes their bounding box, and rounds it outward to whole pixels so the result
-				covers the region. Returns the empty rectangle when transform is nil.
+				covers the region. An edge within a thousandth of a pixel of a whole pixel rounds to
+				that pixel, so a rectangle converted to image space and back keeps its bounds. A bound
+				past the integer range takes the range's limit. Returns the empty rectangle when
+				transform is nil.
 */
 FxRect FxGripPixelBoundsForImageRect(CGRect imageRect, FxMatrix44 *_Nullable transform);
 
