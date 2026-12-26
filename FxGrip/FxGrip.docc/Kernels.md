@@ -75,6 +75,9 @@ the tile, and the kernel returns early outside it through `gripInsideTile`.
 - `gripImageCoord(tile, imagePixel)` → the pixel's position in the full destination image, from 0
   through 1 along x and y with y increasing upward. The host can render an image in tiles, so a
   kernel that draws a pattern or a shape places it with this coordinate.
+- `gripRect(imagePixel, corner, oppositeCorner)`, `gripCircle(imagePixel, center, radius)`, and
+  `gripEllipse(imagePixel, center, radii)` → the part of the pixel the shape covers, from 0 through
+  1 (see "Shapes" in <doc:Shaders>).
 - `gripTexCoord(tile, index, imagePixel)` → the normalized coordinate in texture `index` of the
   destination pixel. `index` is the texture's binding index, which `slangc` assigns in declaration
   order across every texture global, the destination included.

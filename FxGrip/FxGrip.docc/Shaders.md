@@ -223,9 +223,9 @@ does not register.
 
 The pipeline compiles the source with a prelude in front of it. The prelude includes
 `metal_stdlib`, declares `FxGripShaderVertexOut` and `FxGripShaderTile`, and supplies the
-`fxGripShaderTexCoord` and `fxGripShaderImageCoord` functions and the vertex function. A `#line`
-directive at its end restores the source's own line numbers, so a compiler error names the line
-in the shader file. The effect renders the fragment function named
+`fxGripShaderTexCoord` and `fxGripShaderImageCoord` functions, the shape functions (see "Shapes"),
+and the vertex function. A `#line` directive at its end restores the source's own line numbers, so
+a compiler error names the line in the shader file. The effect renders the fragment function named
 ``kFxGripShaderFragmentFunctionName``, and a subclass names another through
 ``FxGripShaderEffect/shaderFragmentFunctionName``.
 
@@ -277,6 +277,30 @@ the bottom row first, and `kFxImageOrigin_TOP_LEFT` stores the top row first. `i
 coordinate map follow the origin of their own tile, so y increases upward in both cases and a
 source lines up with a destination of the other origin. `position` counts texture rows. A shader
 places its shapes with `imagePixel` and samples with `fxGripShaderTexCoord`.
+
+### Shapes
+
+Three prelude functions draw antialiased shapes. Each returns the part of the current pixel the shape
+covers, from 0 outside through 1 inside, and takes positions and lengths in destination pixels:
+
+- `fxGripShaderRect(in.imagePixel, corner, oppositeCorner)` → an upright rectangle between two
+  opposite corners, in either order. An edge between two pixels stays sharp, and an edge inside a
+  pixel covers its share of that pixel.
+- `fxGripShaderCircle(in.imagePixel, center, radius)` → a circle whose edge blends across one pixel.
+- `fxGripShaderEllipse(in.imagePixel, center, radii)` → an ellipse with a radius along x and y.
+  Multiply an image-space radius by `tile.pixelScale` for a circle that stays round when the
+  destination's horizontal and vertical scales differ.
+
+A radius of 0 or less covers nothing. `mix` blends a color over the source by the coverage:
+
+```metal
+float4 color = source.sample(bilinear, in.texCoord);
+float coverage = fxGripShaderCircle(in.imagePixel, center, uniforms.radius);
+return mix(color, float4(1.0, 0.5, 0.0, 1.0), coverage);
+```
+
+The coverage of a point depends on `imagePixel` alone, so a shape that crosses two render tiles meets
+at the seam.
 
 ### Images and gradients
 

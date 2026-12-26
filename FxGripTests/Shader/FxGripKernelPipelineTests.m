@@ -585,6 +585,44 @@ static FxImageTile *FxGripKernelScaledTile(FxRect bounds, double scaleX, double 
 	[self assertPixel:FxGripShaderTestPixel(destination, 1, 2) equals:simd_make_float4(9.5f / 16.0f, 14.5f / 32.0f, 16.0f, 32.0f) accuracy:1e-5f];
 }
 
+/*! @abstract The module's shape functions give a kernel the coverage the prelude's give a fragment function. */
+- (void)testTheShapeFunctionsMatchTheFragmentPath
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	FxRect bounds = { 0, 0, 16, 16 };
+	FxImageTile *kernel = FxGripShaderTestFloatTile(bounds, simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f));
+	FxImageTile *fragment = FxGripShaderTestFloatTile(bounds, simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f));
+	FxGripShaderValues *values = [FxGripShaderValues new];
+	[values setComponents:@[ @7.25, @8.5 ] forKey:@"center"];
+	[values setDouble:3.5 forKey:@"radius"];
+	[values setDouble:5.0 forKey:@"gain"];
+	[values setDouble:10 forKey:@"MODE"];
+	NSError *error = nil;
+	XCTAssertTrue([[self pipelineNamed:@"GripInspect"] renderDestinationImage:kernel sourceImages:@[] values:values
+																 hostPrimaries:kFxColorPrimaries_Rec2020 colorInfo:kFxImageColorInfo_RGB_LINEAR error:&error], @"%@", error);
+	NSString *source = FxGripShaderTestSource(@"{}",
+		@"fragment float4 fxGripShaderFragment(FxGripShaderVertexOut in [[stage_in]]) {\n"
+		@"    float2 center = float2(7.25, 8.5), radii = float2(3.5, 5.0);\n"
+		@"    return float4(fxGripShaderRect(in.imagePixel, center, radii), fxGripShaderCircle(in.imagePixel, center, 5.0),\n"
+		@"                  fxGripShaderEllipse(in.imagePixel, center, radii), 1.0);\n"
+		@"}\n");
+	FxGripShaderMetadata *metadata = [FxGripShaderMetadata metadataWithSource:source error:&error];
+	FxGripShaderPipeline *pipeline = [[FxGripShaderPipeline alloc] initWithSource:source metadata:metadata fragmentFunctionName:kFxGripShaderFragmentFunctionName];
+	XCTAssertTrue([pipeline renderDestinationImage:fragment sourceImages:@[] values:[FxGripShaderValues new]
+									 hostPrimaries:kFxColorPrimaries_Rec709 colorInfo:kFxImageColorInfo_RGB_LINEAR error:&error], @"%@", error);
+
+	simd_float4 total = simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f);
+	for (NSUInteger row = 0; row < 16; row++) {
+		for (NSUInteger column = 0; column < 16; column++) {
+			simd_float4 pixel = FxGripShaderTestPixel(kernel, column, row);
+			[self assertPixel:pixel equals:FxGripShaderTestPixel(fragment, column, row) accuracy:1e-5f];
+			total += pixel;
+		}
+	}
+	XCTAssertEqualWithAccuracy(total.x, 3.75f * 3.5f, 1e-3f);
+	XCTAssertGreaterThan(total.y, total.z);
+}
+
 /*! @abstract Each unkeyed texture takes the source images in declaration order, sampled through the bilinear sampler. */
 - (void)testUnkeyedTexturesTakeTheSourcesInDeclarationOrder
 {
@@ -857,6 +895,9 @@ static FxImageTile *FxGripKernelScaledTile(FxRect bounds, double scaleX, double 
 	XCTAssertTrue([source containsString:@"public struct GripTile"]);
 	XCTAssertTrue([source containsString:@"public float2 gripTexCoord(GripTile tile, uint index, float2 imagePixel)"]);
 	XCTAssertTrue([source containsString:@"public float2 gripImageCoord(GripTile tile, float2 imagePixel)"]);
+	XCTAssertTrue([source containsString:@"public float gripRect(float2 imagePixel, float2 corner, float2 oppositeCorner)"]);
+	XCTAssertTrue([source containsString:@"public float gripCircle(float2 imagePixel, float2 center, float radius)"]);
+	XCTAssertTrue([source containsString:@"public float gripEllipse(float2 imagePixel, float2 center, float2 radii)"]);
 }
 
 /*! @abstract slangc compiles the fixture against the shipped module with the documented command, and the output renders. */

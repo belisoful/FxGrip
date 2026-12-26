@@ -1130,6 +1130,112 @@ static FxImageTile *FxGripShaderPipelineScaledTile(FxRect bounds, double scaleX,
 	XCTAssertEqualWithAccuracy(pixel.z, 5.5f, 1e-6f);
 }
 
+/*! The red channel of every pixel of a 16 by 16 tile at an offset, rendered from one Metal expression. */
+- (NSArray<NSNumber *> *)coverageOfExpression:(NSString *)expression origin:(int32_t)origin
+{
+	FxImageTile *destination = FxGripShaderTestFloatTile((FxRect){ origin, origin, origin + 16, origin + 16 }, simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f));
+	[self renderSource:FxGripShaderPipelineTileSource(@"{}", @"", [NSString stringWithFormat:@"float4(%@, in.imagePixel, tile.pixelScale.x)", expression])
+		   destination:destination sources:@[]
+				values:[FxGripShaderValues new] hostPrimaries:kFxColorPrimaries_Rec709 colorInfo:kFxImageColorInfo_RGB_LINEAR];
+	NSMutableArray<NSNumber *> *coverage = [NSMutableArray array];
+	for (int32_t index = 0; index < 256; index++) {
+		[coverage addObject:@0];
+	}
+	for (NSUInteger row = 0; row < 16; row++) {
+		for (NSUInteger column = 0; column < 16; column++) {
+			simd_float4 pixel = FxGripShaderTestPixel(destination, column, row);
+			NSUInteger x = (NSUInteger)(pixel.y - origin), y = (NSUInteger)(pixel.z - origin);
+			coverage[y * 16 + x] = @(pixel.x);
+		}
+	}
+	return coverage;
+}
+
+/*! @abstract A rectangle's coverage is the exact share of each pixel inside it, for corners in either order. */
+- (void)testARectangleCoversTheShareOfEachPixelInsideIt
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	NSArray<NSNumber *> *coverage = [self coverageOfExpression:@"fxGripShaderRect(in.imagePixel, float2(2.0, 3.25), float2(5.5, 6.0))" origin:0];
+
+	XCTAssertEqualWithAccuracy(coverage[4 * 16 + 3].floatValue, 1.0f, 1e-6f);
+	XCTAssertEqualWithAccuracy(coverage[4 * 16 + 1].floatValue, 0.0f, 1e-6f, @"the left edge lies on a pixel boundary");
+	XCTAssertEqualWithAccuracy(coverage[4 * 16 + 2].floatValue, 1.0f, 1e-6f);
+	XCTAssertEqualWithAccuracy(coverage[4 * 16 + 5].floatValue, 0.5f, 1e-6f);
+	XCTAssertEqualWithAccuracy(coverage[3 * 16 + 3].floatValue, 0.75f, 1e-6f);
+	XCTAssertEqualWithAccuracy(coverage[3 * 16 + 5].floatValue, 0.375f, 1e-6f);
+	XCTAssertEqualWithAccuracy([[coverage valueForKeyPath:@"@sum.self"] doubleValue], 3.5 * 2.75, 1e-4);
+	XCTAssertEqualObjects(coverage, [self coverageOfExpression:@"fxGripShaderRect(in.imagePixel, float2(5.5, 3.25), float2(2.0, 6.0))" origin:0]);
+}
+
+/*! @abstract A rectangle narrower than a pixel keeps its area, and one with no area covers nothing. */
+- (void)testAThinRectangleKeepsItsArea
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	NSArray<NSNumber *> *thin = [self coverageOfExpression:@"fxGripShaderRect(in.imagePixel, float2(2.25, 1.0), float2(2.5, 9.0))" origin:0];
+	XCTAssertEqualWithAccuracy([[thin valueForKeyPath:@"@sum.self"] doubleValue], 0.25 * 8.0, 1e-4);
+
+	NSArray<NSNumber *> *empty = [self coverageOfExpression:@"fxGripShaderRect(in.imagePixel, float2(2.25, 1.0), float2(2.25, 9.0))" origin:0];
+	XCTAssertEqual([[empty valueForKeyPath:@"@max.self"] doubleValue], 0.0);
+}
+
+/*! @abstract A circle is opaque inside, clear outside, blended across its edge, and has the area of a circle. */
+- (void)testACircleBlendsAcrossItsEdge
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	NSArray<NSNumber *> *coverage = [self coverageOfExpression:@"fxGripShaderCircle(in.imagePixel, float2(8.0), 5.0)" origin:0];
+
+	XCTAssertEqualWithAccuracy(coverage[8 * 16 + 8].floatValue, 1.0f, 1e-6f);
+	XCTAssertEqualWithAccuracy(coverage[0].floatValue, 0.0f, 1e-6f);
+	// Pixel (12, 8) has its center 4.528 from the circle's center, 0.472 inside the edge.
+	XCTAssertEqualWithAccuracy(coverage[8 * 16 + 12].floatValue, 0.9723f, 1e-3f);
+	XCTAssertEqualWithAccuracy([[coverage valueForKeyPath:@"@sum.self"] doubleValue], M_PI * 25.0, M_PI * 25.0 * 0.01);
+
+	NSArray<NSNumber *> *centered = [self coverageOfExpression:@"fxGripShaderCircle(in.imagePixel, float2(8.5), 5.0)" origin:0];
+	XCTAssertEqualWithAccuracy(centered[8 * 16 + 8].floatValue, 1.0f, 1e-6f, @"the pixel at the exact center");
+}
+
+/*! @abstract A circle of radius 0 covers nothing, and a small one fades in with its radius. */
+- (void)testACircleFadesInFromARadiusOfZero
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	double previous = 0.0;
+	for (NSNumber *radius in @[ @-3.0, @0.0, @0.1, @0.3, @0.5, @1.0 ]) {
+		NSString *expression = [NSString stringWithFormat:@"fxGripShaderCircle(in.imagePixel, float2(8.5), %.2f)", radius.doubleValue];
+		double sum = [[[self coverageOfExpression:expression origin:0] valueForKeyPath:@"@sum.self"] doubleValue];
+		if (radius.doubleValue <= 0.0) {
+			XCTAssertEqual(sum, 0.0);
+		} else {
+			XCTAssertGreaterThan(sum, previous, @"radius %@", radius);
+		}
+		previous = sum;
+	}
+}
+
+/*! @abstract An ellipse has its own radius along each axis, for a circle on a destination with unequal pixel scales. */
+- (void)testAnEllipseHasARadiusPerAxis
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	NSArray<NSNumber *> *coverage = [self coverageOfExpression:@"fxGripShaderEllipse(in.imagePixel, float2(8.0), float2(6.0, 3.0))" origin:0];
+
+	XCTAssertEqualWithAccuracy(coverage[8 * 16 + 12].floatValue, 1.0f, 1e-6f);
+	XCTAssertEqualWithAccuracy(coverage[12 * 16 + 8].floatValue, 0.0f, 1e-6f);
+	XCTAssertEqualWithAccuracy([[coverage valueForKeyPath:@"@sum.self"] doubleValue], M_PI * 18.0, M_PI * 18.0 * 0.02);
+}
+
+/*! @abstract A shape split across tiles has the coverage of the same shape in one tile. */
+- (void)testAShapeContinuesAcrossTiles
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	NSString *circle = @"fxGripShaderCircle(in.imagePixel, float2(9.0), 6.5)";
+	NSArray<NSNumber *> *whole = [self coverageOfExpression:circle origin:0];
+	NSArray<NSNumber *> *part = [self coverageOfExpression:circle origin:7];
+	for (NSUInteger y = 0; y < 9; y++) {
+		for (NSUInteger x = 0; x < 9; x++) {
+			XCTAssertEqualWithAccuracy(part[y * 16 + x].floatValue, whole[(y + 7) * 16 + x + 7].floatValue, 1e-5f);
+		}
+	}
+}
+
 /*! @abstract The tile carries the destination's pixels per image-space unit along each axis. */
 - (void)testTheTileCarriesThePixelScale
 {
