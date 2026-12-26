@@ -572,6 +572,19 @@ static FxImageTile *FxGripKernelScaledTile(FxRect bounds, double scaleX, double 
 	[self assertPixel:FxGripShaderTestPixel(destination, 1, 2) equals:simd_make_float4(0.375f, 0.625f, 0.25f, 0.75f) accuracy:1e-5f];
 }
 
+/*! @abstract gripImageCoord places a tile's pixel in the full image, whose bounds the tile carries. */
+- (void)testTheTileCarriesTheFullImageBounds
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	FxImageTile *destination = FxGripShaderTestFloatTile((FxRect){ 8, 4, 12, 8 }, simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f));
+	destination.imagePixelBounds = (FxRect){ 0, -8, 16, 24 };
+
+	[self renderInspectMode:9 destination:destination sources:@[]];
+
+	// Pixel (1, 2) of the tile has its center at (9.5, 6.5); the image is 16 by 32 from (0, -8).
+	[self assertPixel:FxGripShaderTestPixel(destination, 1, 2) equals:simd_make_float4(9.5f / 16.0f, 14.5f / 32.0f, 16.0f, 32.0f) accuracy:1e-5f];
+}
+
 /*! @abstract Each unkeyed texture takes the source images in declaration order, sampled through the bilinear sampler. */
 - (void)testUnkeyedTexturesTakeTheSourcesInDeclarationOrder
 {
@@ -821,6 +834,7 @@ static FxImageTile *FxGripKernelScaledTile(FxRect bounds, double scaleX, double 
 	XCTAssertTrue([source containsString:@"module GripKernel;"]);
 	XCTAssertTrue([source containsString:@"public struct GripTile"]);
 	XCTAssertTrue([source containsString:@"public float2 gripTexCoord(GripTile tile, uint index, float2 imagePixel)"]);
+	XCTAssertTrue([source containsString:@"public float2 gripImageCoord(GripTile tile, float2 imagePixel)"]);
 }
 
 /*! @abstract slangc compiles the fixture against the shipped module with the documented command, and the output renders. */
@@ -858,6 +872,7 @@ static FxImageTile *FxGripKernelScaledTile(FxRect bounds, double scaleX, double 
 	XCTAssertNotNil(layout, @"%@", error);
 	XCTAssertEqualObjects(layout.entryPointName, @"fxGripKernel");
 	XCTAssertEqual(layout.tileBufferIndex, (NSUInteger)1);
+	XCTAssertEqual(layout.tileLength, (NSUInteger)kFxGripKernelTileLength);
 	NSString *metalSource = [NSString stringWithContentsOfURL:metal encoding:NSUTF8StringEncoding error:&error];
 	XCTAssertNotNil(metalSource, @"%@", error);
 	FxGripKernelPipeline *pipeline = [[FxGripKernelPipeline alloc] initWithMetalSource:metalSource layout:layout

@@ -14,6 +14,7 @@
 
 #import "FxGripShaderPipeline.h"
 #import "FxGripShaderPipelineInternal.h"
+#import "FxGripKernelLayout.h"
 #import "FxGripMTLDeviceCache.h"
 #import "FxGripColorGamut.h"
 #import "NSDictionary+FxGripTileableEffect.h"
@@ -28,8 +29,8 @@
 /*! The key under which FxGripShaderValues archives its components. */
 #define kFxGripShaderValuesComponentsKey	@"components"
 
-_Static_assert(offsetof(FxGripShaderTile, imageBounds) == 544, "FxGripShaderTile starts with GripTile in GripKernel.slang");
-_Static_assert(sizeof(FxGripShaderTile) == 560, "FxGripShaderTile matches the prelude");
+_Static_assert(offsetof(FxGripShaderTile, imageBounds) == kFxGripKernelTileLengthWithoutImageBounds, "FxGripShaderTile starts with the GripTile that preceded imageBounds");
+_Static_assert(sizeof(FxGripShaderTile) == kFxGripKernelTileLength, "FxGripShaderTile matches the prelude and GripTile in GripKernel.slang");
 
 /*! The conversion pass uniform; matches FxGripShaderConversion in the prelude. */
 typedef struct {

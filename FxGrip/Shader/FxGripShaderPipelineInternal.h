@@ -35,8 +35,9 @@ typedef struct {
 /*! The flag in FxGripShaderTile.reserved that says row 0 of the destination texture is its bottom row; matches kGripTileRowsAscend in GripKernel.slang. */
 #define kFxGripShaderTileRowsAscend			(1u)
 
-/*! The tile description bound to every render; matches FxGripShaderTile in the prelude. The members before
-	imageBounds match GripTile in GripKernel.slang, and a kernel receives those alone. reserved holds flags. */
+/*! The tile description bound to every render; matches FxGripShaderTile in the prelude and GripTile in
+	GripKernel.slang. A kernel built before GripTile gained imageBounds receives the members before it.
+	reserved holds flags. */
 typedef struct {
 	simd_float4 destinationBounds;
 	simd_float2 pixelScale;

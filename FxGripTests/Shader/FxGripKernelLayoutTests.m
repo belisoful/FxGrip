@@ -296,7 +296,22 @@
 	}];
 
 	XCTAssertTrue([error.localizedDescription containsString:@"540"]);
-	XCTAssertTrue([error.localizedDescription containsString:@"544"]);
+	XCTAssertTrue([error.localizedDescription containsString:@"560"]);
+}
+
+/*! @abstract A kernel built before the tile gained the image bounds reads with the shorter tile. */
+- (void)testATileWithoutImageBoundsKeepsItsLength
+{
+	FxGripKernelLayout *earlier = FxGripKernelTestLayout(@"GripBlur", NULL);
+	FxGripKernelLayout *current = FxGripKernelTestLayout(@"GripInspect", NULL);
+	FxGripKernelLayout *none = [FxGripKernelLayout layoutWithJSONData:FxGripKernelTestEditedLayoutData(@"GripBlur", ^(NSMutableDictionary *root) {
+		[root[@"parameters"] removeObject:[self globalNamed:@"tile" in:root]];
+	}) error:NULL];
+
+	XCTAssertEqual(earlier.tileLength, (NSUInteger)kFxGripKernelTileLengthWithoutImageBounds);
+	XCTAssertEqual(current.tileLength, (NSUInteger)kFxGripKernelTileLength);
+	XCTAssertNotNil(none);
+	XCTAssertEqual(none.tileLength, (NSUInteger)0);
 }
 
 /*! @abstract A texture of another shape, or with another access, is invalid. */

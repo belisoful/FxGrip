@@ -30,7 +30,10 @@ NS_ASSUME_NONNULL_BEGIN
 #define kFxGripKernelTileStructName				@"GripTile"
 
 /*! The byte length of GripTile, which equals the length of the fragment path's FxGripShaderTile. */
-#define kFxGripKernelTileLength					(544)
+#define kFxGripKernelTileLength					(560)
+
+/*! The byte length of the GripTile a kernel built before the struct gained imageBounds declares. The framework fills it too. */
+#define kFxGripKernelTileLengthWithoutImageBounds	(544)
 
 /*!
 	@enum		FxGripKernelScalarType
@@ -177,7 +180,8 @@ FOUNDATION_EXPORT MTLDataType FxGripKernelMetalDataType(FxGripKernelScalarType s
 				role in the GripKernel contract:
 
 	- A `ConstantBuffer` whose struct is named GripTile → the tile buffer. Its length must be
-	  kFxGripKernelTileLength.
+	  kFxGripKernelTileLength, or kFxGripKernelTileLengthWithoutImageBounds for a kernel built
+	  against the module that preceded imageBounds.
 	- Any other `ConstantBuffer` → the uniforms buffer. The kernel declares at most one.
 	- A `Texture2D` → a texture with read access. An `RWTexture2D` → a texture with read-write
 	  access. The kernel declares exactly one read-write texture, the destination.
@@ -226,6 +230,9 @@ FOUNDATION_EXPORT MTLDataType FxGripKernelMetalDataType(FxGripKernelScalarType s
 
 /*! The Metal buffer index of the GripTile buffer; NSNotFound when the kernel declares none. */
 @property (readonly) NSUInteger tileBufferIndex;
+
+/*! The byte length of the GripTile the kernel was built with; 0 when the kernel declares none. */
+@property (readonly) NSUInteger tileLength;
 
 /*! Every texture global in declaration order, the destination included. */
 @property (readonly, copy) NSArray<FxGripKernelTexture *> *textures;

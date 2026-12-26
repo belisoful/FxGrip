@@ -313,6 +313,7 @@ MTLDataType FxGripKernelMetalDataType(FxGripKernelScalarType scalarType, NSUInte
 @property (nonatomic, assign) NSUInteger uniformsLength;
 @property (nonatomic, readonly) NSMutableArray<FxGripKernelMember *> *members;
 @property (nonatomic, assign) NSUInteger tileBufferIndex;
+@property (nonatomic, assign) NSUInteger tileLength;
 @property (nonatomic, readonly) NSMutableArray<FxGripKernelTexture *> *textures;
 @property (nonatomic, readonly) NSMutableArray<FxGripKernelSampler *> *samplers;
 @property (nonatomic, readonly) NSMutableArray<FxGripKernelConstant *> *constants;
@@ -471,11 +472,12 @@ MTLDataType FxGripKernelMetalDataType(FxGripKernelScalarType scalarType, NSUInte
 		if (self.tileBufferIndex != NSNotFound) {
 			return FxGripKernelLayoutInvalid(@"the kernel declares two %@ buffers; the contract binds one tile.", kFxGripKernelTileStructName);
 		}
-		if (length != kFxGripKernelTileLength) {
+		if (length != kFxGripKernelTileLength && length != kFxGripKernelTileLengthWithoutImageBounds) {
 			return FxGripKernelLayoutInvalid(@"the kernel's %@ is %lu bytes and FxGrip's is %d; rebuild the kernel against the shipped GripKernel.slang.",
 											 kFxGripKernelTileStructName, (unsigned long)length, kFxGripKernelTileLength);
 		}
 		self.tileBufferIndex = index;
+		self.tileLength = length;
 		return nil;
 	}
 	if (self.uniformsBufferIndex != NSNotFound) {
@@ -620,6 +622,7 @@ MTLDataType FxGripKernelMetalDataType(FxGripKernelScalarType scalarType, NSUInte
 		_uniformsLength = reader.uniformsLength;
 		_uniformsMembers = [reader.members copy];
 		_tileBufferIndex = reader.tileBufferIndex;
+		_tileLength = reader.tileLength;
 		_textures = [reader.textures copy];
 		_samplers = [reader.samplers copy];
 		_specializationConstants = [reader.constants copy];

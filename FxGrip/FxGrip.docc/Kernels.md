@@ -62,20 +62,24 @@ the tile, and the kernel returns early outside it through `gripInsideTile`.
 - `GripTileMap` → `u` and `v`, the affine map from a destination pixel to a normalized
   coordinate in one texture.
 - `GripTile` → `destinationBounds` (left, bottom, right, top, y up), `pixelScale`,
-  `textureCount`, `reserved`, and `textures[16]`. `reserved` holds flags. `kGripTileRowsAscend`
-  says that texel row 0 of the destination is its bottom row. The layout is 544 bytes. The fragment
-  path's `FxGripShaderTile` starts with the same members, filled the same way, and adds `imageBounds`,
-  which a kernel does not receive.
+  `textureCount`, `reserved`, `textures[16]`, and `imageBounds`. `reserved` holds flags.
+  `kGripTileRowsAscend` says that texel row 0 of the destination is its bottom row. `imageBounds` is
+  the full destination image, in the space and order of `destinationBounds`. The layout is 560 bytes,
+  the same as the fragment path's `FxGripShaderTile`. A kernel built against the module that preceded
+  `imageBounds` declares 544 bytes and renders as before.
 - `gripTileSize(tile)` → the tile's size in texels.
 - `gripInsideTile(tile, texel)` → whether a texel lies inside the tile.
 - `gripImagePixel(tile, texel)` → the texel's center in destination pixel space, y up: the space
   of the fragment path's `imagePixel`. Texel row 0 is the top row unless the tile sets
   `kGripTileRowsAscend`, which the framework takes from the destination's `imageOrigin`.
+- `gripImageCoord(tile, imagePixel)` → the pixel's position in the full destination image, from 0
+  through 1 along x and y with y increasing upward. The host can render an image in tiles, so a
+  kernel that draws a pattern or a shape places it with this coordinate.
 - `gripTexCoord(tile, index, imagePixel)` → the normalized coordinate in texture `index` of the
   destination pixel. `index` is the texture's binding index, which `slangc` assigns in declaration
   order across every texture global, the destination included.
 
-Through `gripImagePixel`, `gripTexCoord`, `pixelUnits`, and `pixelScale` keep the meaning they
+Through `gripImagePixel`, `gripImageCoord`, `gripTexCoord`, `pixelUnits`, and `pixelScale` keep the meaning they
 have in the fragment path (see "Coordinates and pixel transforms" in <doc:Shaders>).
 
 ### The worked example
@@ -233,6 +237,7 @@ Compile and binding failures are cached with the library or state they belong to
 - ``kFxGripKernelLayoutVersion``
 - ``kFxGripKernelTileStructName``
 - ``kFxGripKernelTileLength``
+- ``kFxGripKernelTileLengthWithoutImageBounds``
 
 ### The pipeline
 

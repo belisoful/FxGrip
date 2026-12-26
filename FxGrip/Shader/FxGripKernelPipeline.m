@@ -629,7 +629,7 @@ static FxImageTile *_Nullable FxGripKernelSourceTileForRecord(NSArray<FxImageTil
 		}
 	}
 	if (self.layout.tileBufferIndex != NSNotFound) {
-		[encoder setBytes:&tile length:kFxGripKernelTileLength atIndex:self.layout.tileBufferIndex];
+		[encoder setBytes:&tile length:self.layout.tileLength atIndex:self.layout.tileBufferIndex];
 	}
 	NSData *uniforms = [self uniformDataForValues:boundValues];
 	if (uniforms.length > kFxGripShaderInlineUniformLimit) {

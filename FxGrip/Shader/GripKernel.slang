@@ -4,8 +4,9 @@
 // The kernel contract FxGrip and OfxGrip share. Introduced in FxGrip 0.1.0. A kernel imports this
 // module, declares its globals, and defines one compute entry point. The framework binds the
 // globals by role and name from the reflection JSON slangc emits, so the names in this module
-// are part of the contract. GripTile has the layout of FxGrip's FxGripShaderTile, 544 bytes, and
-// the framework fills both the same way.
+// are part of the contract. GripTile has the layout of FxGrip's FxGripShaderTile, 560 bytes, and
+// the framework fills both the same way. A kernel built before imageBounds joined the struct
+// declares 544 bytes, and FxGrip still renders it.
 //
 // Build a kernel against this module with:
 //   slangc -I <directory of this file> <kernel>.slang -target metal -entry <name> -stage compute
@@ -34,6 +35,7 @@ public struct GripTileMap
 /// - textureCount → one more than the highest bound texture index.
 /// - reserved → flags: kGripTileRowsAscend.
 /// - textures → the coordinate map of each texture index below kGripTextureMapLimit.
+/// - imageBounds → the bounds of the full destination image, in the space and order of destinationBounds.
 public struct GripTile
 {
     public float4 destinationBounds;
@@ -41,6 +43,7 @@ public struct GripTile
     public uint textureCount;
     public uint reserved;
     public GripTileMap textures[kGripTextureMapLimit];
+    public float4 imageBounds;
 };
 
 /// The size of the destination tile in texels.
@@ -69,6 +72,13 @@ public float2 gripImagePixel(GripTile tile, uint2 texel)
         return float2(d.x + float(texel.x) + 0.5, d.y + float(texel.y) + 0.5);
     }
     return float2(d.x + float(texel.x) + 0.5, d.w - float(texel.y) - 0.5);
+}
+
+/// The position of `imagePixel` in the full destination image, 0 through 1 along x and y, y up.
+public float2 gripImageCoord(GripTile tile, float2 imagePixel)
+{
+    float4 b = tile.imageBounds;
+    return (imagePixel - b.xy) / max(b.zw - b.xy, float2(1.0));
 }
 
 /// The normalized coordinate in texture `index` of the destination pixel at `imagePixel`.
