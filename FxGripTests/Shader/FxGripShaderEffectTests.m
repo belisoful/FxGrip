@@ -111,6 +111,20 @@ static NSString *FxGripShaderEffectTestSource(NSString *body)
 
 @end
 
+/*! Names a shader file in the test bundle. */
+@interface FxGripShaderResourceTestEffect : FxGripShaderEffect
+@property (nonatomic, copy, nullable) NSString *stagedResourceName;
+@end
+
+@implementation FxGripShaderResourceTestEffect
+
+- (NSString *)shaderResourceName
+{
+	return self.stagedResourceName;
+}
+
+@end
+
 @interface FxGripShaderEffectTests : XCTestCase
 @end
 
@@ -197,8 +211,35 @@ static NSString *FxGripShaderEffectTestSource(NSString *body)
 {
 	FxGripShaderEffect *effect = [[FxGripShaderEffect alloc] initWithAPIManager:(id _Nonnull)nil];
 
+	XCTAssertNil([effect shaderResourceName]);
 	XCTAssertNil([effect shaderSource]);
 	XCTAssertNil(effect.shaderMetadata);
+	XCTAssertNil(effect.shaderMetadataError);
+}
+
+/*! @abstract A resource name loads the shader file from the bundle that holds the subclass. */
+- (void)testAResourceNameLoadsTheShaderFile
+{
+	FxGripShaderResourceTestEffect *effect = [[FxGripShaderResourceTestEffect alloc] initWithAPIManager:(id _Nonnull)nil];
+	effect.stagedResourceName = @"ShaderTint";
+
+	XCTAssertTrue([[effect shaderSource] containsString:@"fragment float4 fxGripShaderFragment"]);
+	XCTAssertEqualObjects([effect.shaderMetadata.parameters valueForKey:kFxGripShaderProperty_Key], (@[@"gain"]), @"%@", effect.shaderMetadataError);
+	XCTAssertNotNil(effect.shaderPipeline);
+}
+
+/*! @abstract A resource name with no file reports the name and refuses parameter creation. */
+- (void)testAResourceNameWithoutAFileFailsParameterCreation
+{
+	FxGripShaderResourceTestEffect *effect = [[FxGripShaderResourceTestEffect alloc] initWithAPIManager:(id _Nonnull)nil];
+	effect.stagedResourceName = @"NoSuchShader";
+	NSError *error = nil;
+
+	XCTAssertNil(effect.shaderMetadata);
+	XCTAssertEqual(effect.shaderMetadataError.code, (NSInteger)kFxGripError_ShaderCompileFailed);
+	XCTAssertTrue([effect.shaderMetadataError.localizedDescription containsString:@"NoSuchShader"]);
+	XCTAssertFalse([effect addParametersWithError:&error]);
+	XCTAssertEqualObjects(error, effect.shaderMetadataError);
 }
 
 /*! @abstract The source is scanned once and the metadata is reused. */

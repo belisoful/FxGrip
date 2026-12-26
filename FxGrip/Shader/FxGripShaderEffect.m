@@ -69,9 +69,27 @@
 	SUPER_DEALLOC();
 }
 
-- (nullable NSString *)shaderSource
+- (nullable NSString *)shaderResourceName
 {
 	return nil;
+}
+
+- (nullable NSURL *)shaderResourceURLWithExtension:(NSString *)extension
+{
+	NSString *name = [self shaderResourceName];
+	if (name == nil) {
+		return nil;
+	}
+	return [[NSBundle bundleForClass:self.class] URLForResource:name withExtension:extension];
+}
+
+- (nullable NSString *)shaderSource
+{
+	NSURL *url = [self shaderResourceURLWithExtension:@"metal"];
+	if (url == nil) {
+		return nil;
+	}
+	return [NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:NULL];
 }
 
 - (NSString *)shaderFragmentFunctionName
@@ -104,6 +122,11 @@
 			_shaderMetadata = NARC_RETAIN([FxGripShaderMetadata metadataWithSource:source typeResolver:^FxParameterType(NSString *typeName) {
 				return [self parameterTypeWithString:typeName];
 			} error:&error]);
+			_shaderMetadataError = NARC_RETAIN(error);
+		} else if ([self shaderResourceName] != nil) {
+			NSString *reason = [NSString stringWithFormat:@"The shader file named \"%@\" is not a UTF-8 text resource of %@.",
+								[self shaderResourceName], [NSBundle bundleForClass:self.class].bundlePath.lastPathComponent];
+			NSError *error = [self shaderErrorWithCode:kFxGripError_ShaderCompileFailed reason:reason];
 			_shaderMetadataError = NARC_RETAIN(error);
 		}
 		if (_shaderMetadata != nil) {
@@ -355,8 +378,13 @@
 
 - (NSError *)shaderInvalidError:(NSString *)reason
 {
+	return [self shaderErrorWithCode:kFxGripError_ShaderMetadataInvalid reason:reason];
+}
+
+- (NSError *)shaderErrorWithCode:(NSInteger)code reason:(NSString *)reason
+{
 	return [NSError errorWithDomain:FxGripPlugErrorDomain
-							   code:kFxGripError_ShaderMetadataInvalid
+							   code:code
 						   userInfo:@{ NSLocalizedDescriptionKey: reason, NSLocalizedFailureReasonErrorKey: reason }];
 }
 

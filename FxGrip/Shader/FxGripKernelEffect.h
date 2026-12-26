@@ -31,9 +31,9 @@ NS_ASSUME_NONNULL_BEGIN
 				block is scanned from it. shaderPipeline is nil, because the kernel renders through
 				kernelPipeline, and shaderFragmentFunctionName is unused.
 
-	A subclass overrides kernelURL to name the `.slang` file, and the effect reads the three
-	files beside each other. A subclass that keeps the files elsewhere overrides kernelSource,
-	kernelMetalSource, and kernelLayoutData instead. The effect reads them once, on the first
+	A subclass overrides shaderResourceName to name the `.slang` file in its bundle, and the
+	effect reads the three files beside each other. A subclass that keeps the files elsewhere
+	overrides kernelURL, or kernelSource, kernelMetalSource, and kernelLayoutData. The effect reads them once, on the first
 	access to shaderMetadata.
 
 	The render proceeds as follows:
@@ -49,8 +49,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 /*!
 	@method		kernelURL
-	@abstract	The URL of the kernel's Slang source. Defaults to nil.
-	@discussion	Introduced in FxGrip 0.1.0. A subclass overrides this to name its `.slang` resource. The
+	@abstract	The URL of the kernel's Slang source.
+	@discussion	Introduced in FxGrip 0.1.0. Defaults to the `.slang` file shaderResourceName names in the
+				subclass's bundle, and to nil when it names none. The
 				default kernelSource, kernelMetalSource, and kernelLayoutData read this file and the
 				`.metal` and `.json` files of the same name beside it.
 */

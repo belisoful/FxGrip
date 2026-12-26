@@ -17,6 +17,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface FxGripShaderEffect (FxGripShaderEffectInternal)
 
+/*! The URL of the file shaderResourceName names, with the extension; nil when it names none or the bundle has no such file. */
+- (nullable NSURL *)shaderResourceURLWithExtension:(NSString *)extension;
+
 /*!
 	The pipeline for a scanned source, called once under the metadata lock when the scan succeeds.
 	The base returns the shared fragment pipeline. A subclass that renders another way returns nil,

@@ -633,6 +633,7 @@
 			explicitFileTypes = {
 				Shader/Fixtures/GripBlur.metal = text;
 				Shader/Fixtures/GripInspect.metal = text;
+				Shader/Fixtures/ShaderTint.metal = text;
 			};
 			path = FxGripTests;
 			sourceTree = "<group>";

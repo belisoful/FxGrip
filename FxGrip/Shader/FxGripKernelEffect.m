@@ -40,7 +40,7 @@
 
 - (nullable NSURL *)kernelURL
 {
-	return nil;
+	return [self shaderResourceURLWithExtension:@"slang"];
 }
 
 - (nullable NSURL *)kernelURLWithExtension:(NSString *)extension

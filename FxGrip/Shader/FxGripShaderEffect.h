@@ -51,10 +51,24 @@ NS_ASSUME_NONNULL_BEGIN
 @interface FxGripShaderEffect : FxGripTileableEffect <FxGripTileableEffectCoderState>
 
 /*!
+	@method		shaderResourceName
+	@abstract	The name of the shader file in the plug-in's bundle, without its extension. Defaults to nil.
+	@discussion	Introduced in FxGrip 0.1.0. A subclass overrides this to name its `.metal` file, and the
+				default shaderSource reads it. The bundle is the one that holds the subclass. The file
+				is a text resource there, not a source Xcode compiles into a Metal library. A name
+				whose file is missing or is not UTF-8 text gives shaderMetadataError the code
+				kFxGripError_ShaderCompileFailed, and parameter creation fails with it. An
+				FxGripKernelEffect names its `.slang` file.
+*/
+- (nullable NSString *)shaderResourceName;
+
+/*!
 	@method		shaderSource
-	@abstract	The shader source whose metadata defines the effect's parameters. Defaults to nil.
-	@discussion	Introduced in FxGrip 0.1.0. A subclass overrides this to return its shader text. A nil
-				source gives the effect no shader parameters and no shader pipeline.
+	@abstract	The shader source whose metadata defines the effect's parameters.
+	@discussion	Introduced in FxGrip 0.1.0. Defaults to the text of the file shaderResourceName names, and
+				to nil when it names none. A subclass that builds its shader text, or keeps it
+				elsewhere, overrides this. A nil source with no resource name gives the effect no
+				shader parameters and no shader pipeline.
 */
 - (nullable NSString *)shaderSource;
 
@@ -74,7 +88,7 @@ NS_ASSUME_NONNULL_BEGIN
 */
 @property (readonly, nullable) FxGripShaderMetadata *shaderMetadata;
 
-/*! The error from scanning shaderSource; nil when the scan succeeds or the source is nil. */
+/*! The error from reading the file shaderResourceName names or from scanning shaderSource; nil when both succeed or there is no source. */
 @property (readonly, nullable) NSError *shaderMetadataError;
 
 /*!

@@ -21,9 +21,9 @@ A subclass names its kernel:
 ```objc
 @implementation MyBlurEffect
 
-- (NSURL *)kernelURL
+- (NSString *)shaderResourceName
 {
-    return [[NSBundle bundleForClass:self.class] URLForResource:@"GripBlur" withExtension:@"slang"];
+    return @"GripBlur";
 }
 
 @end

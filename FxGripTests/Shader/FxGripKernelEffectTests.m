@@ -25,6 +25,20 @@
 #import "FxGripShaderTestSupport.h"
 #import "FxGripKernelTestSupport.h"
 
+/*! Names a kernel in the test bundle. */
+@interface FxGripKernelResourceTestEffect : FxGripKernelEffect
+@property (nonatomic, copy, nullable) NSString *stagedResourceName;
+@end
+
+@implementation FxGripKernelResourceTestEffect
+
+- (NSString *)shaderResourceName
+{
+	return self.stagedResourceName;
+}
+
+@end
+
 /*! Stages the kernel's URL or sources and the API manager. */
 @interface FxGripKernelTestEffect : FxGripKernelEffect
 @property (nonatomic, strong) NSNotificationCenter *privateNotifier;
@@ -154,6 +168,21 @@
 	XCTAssertNil(effect.kernelPipeline);
 	XCTAssertNil(effect.kernelError);
 	XCTAssertTrue([effect conformsToProtocol:@protocol(FxGripTileableEffectCoderState)]);
+}
+
+/*! @abstract A resource name finds the three kernel files, and one with no file reports the name. */
+- (void)testAResourceNameFindsTheKernelFiles
+{
+	FxGripKernelResourceTestEffect *effect = [[FxGripKernelResourceTestEffect alloc] initWithAPIManager:(id _Nonnull)nil];
+	effect.stagedResourceName = @"GripBlur";
+	FxGripKernelResourceTestEffect *missing = [[FxGripKernelResourceTestEffect alloc] initWithAPIManager:(id _Nonnull)nil];
+	missing.stagedResourceName = @"NoSuchKernel";
+
+	XCTAssertEqualObjects([effect kernelURL].lastPathComponent, @"GripBlur.slang");
+	XCTAssertNotNil(effect.shaderMetadata, @"%@", effect.shaderMetadataError);
+	XCTAssertNotNil(effect.kernelPipeline, @"%@", effect.kernelError);
+	XCTAssertNil(missing.kernelPipeline);
+	XCTAssertTrue([missing.shaderMetadataError.localizedDescription containsString:@"NoSuchKernel"]);
 }
 
 /*! @abstract The effect reads the Slang source, the Metal source, and the reflection JSON beside the kernel URL. */

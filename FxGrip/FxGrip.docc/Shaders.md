@@ -19,19 +19,23 @@ The same metadata block declares the parameters of a Slang compute kernel. ``FxG
 renders a kernel written against the GripKernel module in place of a fragment function, with the
 bindings read from the reflection JSON `slangc` emits (see <doc:Kernels>).
 
-A subclass supplies the source:
+A subclass names its shader file:
 
 ```objc
 @implementation MyBlurEffect
 
-- (NSString *)shaderSource
+- (NSString *)shaderResourceName
 {
-    NSURL *url = [NSBundle.mainBundle URLForResource:@"Blur" withExtension:@"metal"];
-    return [NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:NULL];
+    return @"Blur";
 }
 
 @end
 ```
+
+The effect reads `Blur.metal` from the bundle that holds the subclass. Xcode compiles a `.metal` file
+into a Metal library by default, so set the file's type to Plain Text in the File inspector and add it
+to Copy Bundle Resources. A subclass that builds its shader text overrides
+``FxGripShaderEffect/shaderSource`` instead.
 
 A generator subclasses ``FxGripShaderGenerator`` in place of ``FxGripShaderEffect``. The output then
 covers the destination image, and only the image parameters supply source pixels.
@@ -309,7 +313,9 @@ A failed scan returns nil with ``kFxGripError_ShaderMetadataMalformed`` for a bl
 parse, or ``kFxGripError_ShaderMetadataInvalid`` for a value that fails validation. The error's
 ``FxGripShaderMetadataErrorLineKey`` holds the source line of the failing block.
 ``FxGripShaderEffect`` keeps the error in ``FxGripShaderEffect/shaderMetadataError`` and refuses
-parameter creation with it. An effect whose source is nil passes its first source image through.
+parameter creation with it. A ``FxGripShaderEffect/shaderResourceName`` whose file is missing or is
+not UTF-8 text gives the same property ``kFxGripError_ShaderCompileFailed`` with the file's name. An
+effect with no source and no resource name passes its first source image through.
 
 A render fails with one of these errors:
 
