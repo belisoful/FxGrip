@@ -14,6 +14,7 @@
 */
 
 #import "FxGripMLImageEffect.h"
+#import <IOSurface/IOSurfaceObjC.h>
 #import "FxGripInferenceBridge.h"
 #import "FxGripPassthroughBackend.h"
 #import "FxGripInferenceRequest.h"
@@ -26,6 +27,49 @@
 #import "FxGrip_ARC.h"
 
 static NSString * const FxGripMLCacheSignatureKey = @"__mlCacheSignature";
+static NSString * const FxGripMLCacheSourceKeyPrefix = @"__mlCacheSource.";
+
+/*! The cache key a frame's source fingerprint is stored under, beside the frame's record. */
+static NSString *FxGripMLCacheSourceKey(NSInteger frameIndex)
+{
+	return [FxGripMLCacheSourceKeyPrefix stringByAppendingFormat:@"%ld", (long)frameIndex];
+}
+
+/*! One step of a fingerprint. Two states, or two words, that differ still differ after it. */
+static inline uint64_t FxGripMLFingerprintStep(uint64_t state, uint64_t word)
+{
+	uint64_t product = (state ^ word) * 0x9E3779B97F4A7C15ull;
+	return product ^ (product >> 32);
+}
+
+/*! A 64-bit fingerprint of rows of bytes. The gap after each row takes no part. */
+static uint64_t FxGripMLFingerprintRows(uint64_t head, const uint8_t *base, size_t rowBytes, size_t stride, size_t rows)
+{
+	// Four lanes, because one step waits for the step before it in its lane.
+	uint64_t lanes[4] = { head, head + 1, head + 2, head + 3 };
+	uint64_t words[4];
+	for (size_t row = 0; row < rows; row++) {
+		const uint8_t *bytes = base + row * stride;
+		size_t offset = 0;
+		for (; offset + sizeof(words) <= rowBytes; offset += sizeof(words)) {
+			memcpy(words, bytes + offset, sizeof(words));
+			for (int lane = 0; lane < 4; lane++) {
+				lanes[lane] = FxGripMLFingerprintStep(lanes[lane], words[lane]);
+			}
+		}
+		if (offset < rowBytes) {
+			memset(words, 0, sizeof(words));
+			memcpy(words, bytes + offset, rowBytes - offset);
+			for (int lane = 0; lane < 4; lane++) {
+				lanes[lane] = FxGripMLFingerprintStep(lanes[lane], words[lane]);
+			}
+		}
+	}
+	for (int lane = 0; lane < 4; lane++) {
+		head = FxGripMLFingerprintStep(head, lanes[lane]);
+	}
+	return head;
+}
 
 /*!
 	@abstract	The tileable-effect template that renders one source image through an inference backend.
@@ -35,6 +79,7 @@ static NSString * const FxGripMLCacheSignatureKey = @"__mlCacheSignature";
 @implementation FxGripMLImageEffect
 {
 	id<FxGripInferenceBackend> _inferenceBackend;
+	NSObject *_cacheLock;
 }
 
 - (instancetype)initWithAPIManager:(id<PROAPIAccessing>)apiManager
@@ -42,6 +87,7 @@ static NSString * const FxGripMLCacheSignatureKey = @"__mlCacheSignature";
 	self = [super initWithAPIManager:apiManager];
 	if (self != nil) {
 		_cacheEnabled = YES;
+		_cacheLock = [NSObject.alloc init];
 	}
 	return self;
 }
@@ -49,6 +95,7 @@ static NSString * const FxGripMLCacheSignatureKey = @"__mlCacheSignature";
 - (void)dealloc
 {
 	NARC_RELEASE(_inferenceBackend);
+	NARC_RELEASE(_cacheLock);
 	SUPER_DEALLOC();
 }
 
@@ -140,9 +187,10 @@ static NSString * const FxGripMLCacheSignatureKey = @"__mlCacheSignature";
 /*!
 	@method		renderMLFromSourceTile:toDestinationTile:atTime:error:
 	@abstract	The full pass: source tile to image input to backend to image output to destination tile.
-	@discussion	Introduced in FxGrip 0.1.0. When cacheEnabled, a cache hit writes the stored output and
-				returns. When the backend is ready, its output is written and cached. When the backend
-				is not ready, the source image is written unchanged. */
+	@discussion	Introduced in FxGrip 0.1.0. When cacheEnabled, an output stored for the frame and the
+				same source pixels is written and the pass returns. When the backend is ready, its
+				output is written and cached. When the backend is not ready, the source image is
+				written unchanged. */
 - (BOOL)renderMLFromSourceTile:(nullable FxImageTile *)sourceTile
 			 toDestinationTile:(nullable FxImageTile *)destinationTile
 						atTime:(CMTime)time
@@ -154,11 +202,12 @@ static NSString * const FxGripMLCacheSignatureKey = @"__mlCacheSignature";
 	}
 
 	NSInteger frameIndex = 0;
-	if (self.cacheEnabled) {
+	NSString *source = self.cacheEnabled ? [self cacheSourceFingerprintForTile:sourceTile] : nil;
+	if (source != nil) {
 		frameIndex = [self cacheFrameIndexForTime:time];
 		[self invalidateCacheIfSignatureChanged:[self cacheSignatureForParametersAtTime:time]];
 		id<MTLDevice> device = [self renderDeviceForTile:destinationTile imageInput:imageInput];
-		id cached = [self cachedOutputForFrameIndex:frameIndex device:device];
+		id cached = [self cachedOutputForFrameIndex:frameIndex source:source device:device];
 		if (cached != nil) {
 			return [self writeImageOutput:cached toDestinationTile:destinationTile atTime:time error:outError];
 		}
@@ -183,8 +232,8 @@ static NSString * const FxGripMLCacheSignatureKey = @"__mlCacheSignature";
 		output = imageInput;
 	}
 
-	if (self.cacheEnabled && ranInference) {
-		[self storeOutput:output forFrameIndex:frameIndex];
+	if (source != nil && ranInference) {
+		[self storeOutput:output forFrameIndex:frameIndex source:source];
 	}
 	return [self writeImageOutput:output toDestinationTile:destinationTile atTime:time error:outError];
 }
@@ -218,6 +267,69 @@ static NSString * const FxGripMLCacheSignatureKey = @"__mlCacheSignature";
 {
 	NSDictionary<NSString *, id> *parameters = [self inferenceParametersAtTime:time] ?: @{};
 	return [NSString stringWithFormat:@"%@|%@", self.inferenceBackend.backendIdentifier, parameters];
+}
+
+/*! A fingerprint of the tile's bounds, layout, and pixels: empty without a tile, nil for a tile the
+	CPU cannot read. */
+- (nullable NSString *)cacheSourceFingerprintForTile:(nullable FxImageTile *)tile
+{
+	if (tile == nil) {
+		return @"";
+	}
+	IOSurface *surface = tile.ioSurface;
+	if (surface == nil || surface.planeCount > 1 || surface.elementWidth != 1 || surface.elementHeight != 1) {
+		return nil;
+	}
+	FxRect image = tile.imagePixelBounds;
+	FxRect part = tile.tilePixelBounds;
+	const int64_t layout[] = {
+		surface.width, surface.height, surface.pixelFormat,
+		image.left, image.bottom, image.right, image.top,
+		part.left, part.bottom, part.right, part.top,
+	};
+	uint64_t head = 1;
+	for (size_t i = 0; i < sizeof(layout) / sizeof(layout[0]); i++) {
+		head = FxGripMLFingerprintStep(head, (uint64_t)layout[i]);
+	}
+	if ([surface lockWithOptions:kIOSurfaceLockReadOnly seed:NULL] != kIOReturnSuccess) {
+		return nil;
+	}
+	head = FxGripMLFingerprintRows(head, surface.baseAddress, (size_t)(surface.width * surface.bytesPerElement),
+								   (size_t)surface.bytesPerRow, (size_t)surface.height);
+	[surface unlockWithOptions:kIOSurfaceLockReadOnly seed:NULL];
+	return [NSString stringWithFormat:@"%016llx", (unsigned long long)head];
+}
+
+/*! The output cached for a frame when it was made from this source, else nil. A record with no
+	fingerprint comes from an older FxGrip and is a miss for a render with a source. */
+- (nullable id)cachedOutputForFrameIndex:(NSInteger)index source:(NSString *)source device:(nullable id<MTLDevice>)device
+{
+	// The first read of the store may call the host, so it comes before the lock.
+	FxGripFrameData *cache = self.mlCacheData;
+	@synchronized (_cacheLock) {
+		NSString *stored = [cache objectForKey:FxGripMLCacheSourceKey(index)] ?: @"";
+		if (![stored isEqual:source]) {
+			return nil;
+		}
+		return [self cachedOutputForFrameIndex:index device:device];
+	}
+}
+
+/*! Stores a frame's output with the fingerprint of its source. The two change together, so a render
+	of another source at the same frame never finds one with the other. */
+- (void)storeOutput:(id)output forFrameIndex:(NSInteger)index source:(NSString *)source
+{
+	FxGripFrameData *cache = self.mlCacheData;
+	NSString *key = FxGripMLCacheSourceKey(index);
+	@synchronized (_cacheLock) {
+		[cache removeRecordAtIndex:index];
+		[self storeOutput:output forFrameIndex:index];
+		if (source.length > 0) {
+			[cache setObject:source forKey:key];
+		} else {
+			[cache removeObjectForKey:key];
+		}
+	}
 }
 
 /*! The cached output for a frame rebuilt as a texture for device, or nil on a miss. */
@@ -263,6 +375,7 @@ static NSString * const FxGripMLCacheSignatureKey = @"__mlCacheSignature";
 	}
 	for (NSNumber *frameIndex in [cache.frameIndexes copy]) {
 		[cache removeRecordAtIndex:frameIndex.integerValue];
+		[cache removeObjectForKey:FxGripMLCacheSourceKey(frameIndex.integerValue)];
 	}
 	[cache setObject:signature forKey:FxGripMLCacheSignatureKey];
 }

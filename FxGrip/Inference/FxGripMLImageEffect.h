@@ -77,8 +77,10 @@ NS_ASSUME_NONNULL_BEGIN
 	@property   cacheEnabled
 	@abstract   Caches an inference output by frame so a multi-second model runs once per frame.
 	@discussion Defaults to YES. Inference is too slow to run per frame, and a model's output is
-				a pure function of the frame and parameters, so the template stores each result
-				and reuses it on the next render of the same frame. The FxGripMLCache extension
+				a pure function of the source pixels and parameters, so the template stores each
+				result and reuses it on the next render of the same frame with the same source. An
+				edit upstream of the effect changes the source of a frame, and that frame runs
+				again while the others stay cached. The FxGripMLCache extension
 				persists the cache and spills it to the project media folder, so an expensive
 				result survives a reopen. Switching the backend or changing a parameter changes
 				the cache signature and clears the cache.
@@ -146,6 +148,17 @@ NS_ASSUME_NONNULL_BEGIN
 /*! The cache-validity signature. Defaults to the backend identifier and the frame's parameters;
 	a change clears the cache. */
 - (NSString *)cacheSignatureForParametersAtTime:(CMTime)time;
+
+/*!
+	@method     cacheSourceFingerprintForTile:
+	@abstract   Text that differs for sources that differ. A stored output serves only a render with
+				the same text.
+	@discussion Introduced in FxGrip 0.1.0. The default covers the tile's bounds, layout, and pixels,
+				read from its IOSurface. It is empty without a tile. It is nil for a tile the CPU
+				cannot read, and that render uses no cache. A subclass whose model reads more than
+				this tile returns text that covers the rest too.
+*/
+- (nullable NSString *)cacheSourceFingerprintForTile:(nullable FxImageTile *)tile;
 
 /*! The cached output for a frame, reconstructed for device, or nil on a miss. The default reads
 	the FxGripMLCache frame data and rebuilds a texture from the stored FxGripImageBuffer. */

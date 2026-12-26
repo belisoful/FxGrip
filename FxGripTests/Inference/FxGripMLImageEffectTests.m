@@ -551,6 +551,155 @@ static CMTime FxGripMLCacheFrame(int64_t value)
 	XCTAssertNil([self.effect cachedOutputForFrameIndex:1 device:self.device]);
 }
 
+#pragma mark The source of a cached output
+
+/*! A tile whose pixels all hold one half-float value. */
+- (FxImageTile *)tileFilledWith:(uint16_t)value
+{
+	FxImageTile *tile = [self tileWithBounds:(FxRect){ 0, 0, 8, 8 }];
+	uint16_t pixels[8 * 8 * 4];
+	for (size_t i = 0; i < sizeof(pixels) / sizeof(pixels[0]); i++) {
+		pixels[i] = value;
+	}
+	[[tile metalTextureForDevice:self.device] replaceRegion:MTLRegionMake2D(0, 0, 8, 8) mipmapLevel:0
+												 withBytes:pixels bytesPerRow:8 * 4 * sizeof(uint16_t)];
+	return tile;
+}
+
+/*! Renders a source at a frame through a backend that echoes it, and returns the first component written. */
+- (uint16_t)renderTile:(FxImageTile *)source frame:(int64_t)frame backend:(FxGripMLStubBackend *)backend
+{
+	FxImageTile *destination = [self tileFilledWith:0];
+	backend.stagedResult = [FxGripInferenceResult resultWithOutputs:@{ @"image": [source metalTextureForDevice:self.device] }];
+	NSError *error = nil;
+	XCTAssertTrue([self.effect renderMLFromSourceTile:source toDestinationTile:destination
+											   atTime:CMTimeMake(frame, 30) error:&error], @"%@", error);
+	uint16_t pixel[4] = { 0 };
+	[[destination metalTextureForDevice:self.device] getBytes:pixel bytesPerRow:sizeof(pixel)
+												  fromRegion:MTLRegionMake2D(0, 0, 1, 1) mipmapLevel:0];
+	return pixel[0];
+}
+
+/*! @abstract Other source pixels at a cached frame run the model again and leave the other frames cached. */
+- (void)testOtherSourcePixelsAtAFrameRunTheModelAgain
+{
+	XCTSkipIf(self.device == nil, @"No Metal device.");
+	self.effect.suppliedCache = FxGripFrameData.new;
+	FxGripMLStubBackend *backend = FxGripMLStubBackend.new;
+	self.effect.inferenceBackend = backend;
+	FxImageTile *half = [self tileFilledWith:0x3800];
+	FxImageTile *one = [self tileFilledWith:0x3C00];
+
+	XCTAssertEqual([self renderTile:half frame:1 backend:backend], 0x3800);
+	XCTAssertEqual([self renderTile:half frame:2 backend:backend], 0x3800);
+	XCTAssertEqual([self renderTile:[self tileFilledWith:0x3800] frame:1 backend:backend], 0x3800);
+	XCTAssertEqual(backend.runCount, 2u, @"equal pixels in another tile are the same source");
+
+	XCTAssertEqual([self renderTile:one frame:1 backend:backend], 0x3C00);
+	XCTAssertEqual(backend.runCount, 3u);
+	XCTAssertEqual([self renderTile:one frame:1 backend:backend], 0x3C00);
+	XCTAssertEqual([self renderTile:half frame:2 backend:backend], 0x3800);
+	XCTAssertEqual(backend.runCount, 3u);
+}
+
+/*! @abstract The source check holds for a cache that went through the document. */
+- (void)testTheSourceOfAnOutputSurvivesTheDocument
+{
+	XCTSkipIf(self.device == nil, @"No Metal device.");
+	self.effect.suppliedCache = FxGripFrameData.new;
+	FxGripMLStubBackend *backend = FxGripMLStubBackend.new;
+	self.effect.inferenceBackend = backend;
+	FxImageTile *half = [self tileFilledWith:0x3800];
+	[self renderTile:half frame:1 backend:backend];
+
+	NSError *error = nil;
+	NSData *archive = [NSKeyedArchiver archivedDataWithRootObject:self.effect.suppliedCache requiringSecureCoding:YES error:&error];
+	NSMutableSet *classes = [FxGripFrameData.classesForParameter.set mutableCopy];
+	[classes addObjectsFromArray:@[ FxGripFrameData.class, FxGripImageBuffer.class ]];
+	self.effect.suppliedCache = [NSKeyedUnarchiver unarchivedObjectOfClasses:classes fromData:archive error:&error];
+	XCTAssertNotNil(self.effect.suppliedCache, @"%@", error);
+
+	[self renderTile:half frame:1 backend:backend];
+	XCTAssertEqual(backend.runCount, 1u);
+	XCTAssertEqual([self renderTile:[self tileFilledWith:0x3C00] frame:1 backend:backend], 0x3C00);
+	XCTAssertEqual(backend.runCount, 2u);
+}
+
+/*! @abstract An output stored without its source, as an older FxGrip did, runs the model again. */
+- (void)testAnOutputStoredWithoutItsSourceIsAMiss
+{
+	XCTSkipIf(self.device == nil, @"No Metal device.");
+	self.effect.suppliedCache = FxGripFrameData.new;
+	FxGripMLStubBackend *backend = FxGripMLStubBackend.new;
+	self.effect.inferenceBackend = backend;
+	[self.effect invalidateCacheIfSignatureChanged:[self.effect cacheSignatureForParametersAtTime:CMTimeMake(1, 30)]];
+	[self.effect storeOutput:[[self tileFilledWith:0x3800] metalTextureForDevice:self.device] forFrameIndex:20];
+
+	XCTAssertEqual([self renderTile:[self tileFilledWith:0x3C00] frame:1 backend:backend], 0x3C00);
+	XCTAssertEqual(backend.runCount, 1u);
+}
+
+/*! @abstract An output the cache cannot hold does not leave the earlier output in its place. */
+- (void)testAnOutputThatIsNotStoredReplacesTheEarlierOne
+{
+	XCTSkipIf(self.device == nil, @"No Metal device.");
+	FxGripFrameData *cache = FxGripFrameData.new;
+	self.effect.suppliedCache = cache;
+	FxGripMLStubBackend *backend = FxGripMLStubBackend.new;
+	self.effect.inferenceBackend = backend;
+	[self renderTile:[self tileFilledWith:0x3800] frame:1 backend:backend];
+	XCTAssertEqual(cache.frameIndexes.count, 1u);
+
+	backend.stagedResult = [FxGripInferenceResult resultWithOutputs:@{ @"image": @"not a texture" }];
+	[self.effect renderMLFromSourceTile:[self tileFilledWith:0x3C00] toDestinationTile:[self tileFilledWith:0]
+								 atTime:CMTimeMake(1, 30) error:NULL];
+	XCTAssertEqual(cache.frameIndexes.count, 0u);
+}
+
+/*! @abstract The fingerprint follows the pixels and the bounds, is empty without a tile, and nil without a surface. */
+- (void)testTheSourceFingerprint
+{
+	XCTSkipIf(self.device == nil, @"No Metal device.");
+	NSString *half = [self.effect cacheSourceFingerprintForTile:[self tileFilledWith:0x3800]];
+
+	XCTAssertEqual(half.length, 16u);
+	XCTAssertEqualObjects([self.effect cacheSourceFingerprintForTile:[self tileFilledWith:0x3800]], half);
+	XCTAssertNotEqualObjects([self.effect cacheSourceFingerprintForTile:[self tileFilledWith:0x3C00]], half);
+	FxImageTile *wide = [self tileWithBounds:(FxRect){ 0, 0, 16, 8 }];
+	FxImageTile *tall = [self tileWithBounds:(FxRect){ 0, 0, 8, 16 }];
+	XCTAssertNotEqualObjects([self.effect cacheSourceFingerprintForTile:wide], [self.effect cacheSourceFingerprintForTile:tall]);
+	XCTAssertEqualObjects([self.effect cacheSourceFingerprintForTile:nil], @"");
+	FxImageTile *bare = [FxImageTile stubTileWithPixelBounds:(FxRect){ 0, 0, 8, 8 }];
+	XCTAssertNil([self.effect cacheSourceFingerprintForTile:bare]);
+}
+
+/*! @abstract Renders of two sources at one frame at the same time each write their own output. */
+- (void)testSimultaneousRendersOfOneFrameKeepTheirOwnSource
+{
+	XCTSkipIf(self.device == nil, @"No Metal device.");
+	self.effect.suppliedCache = FxGripFrameData.new;
+	NSArray<FxImageTile *> *sources = @[ [self tileFilledWith:0x3800], [self tileFilledWith:0x3C00] ];
+	const uint16_t expected[2] = { 0x3800, 0x3C00 };
+	NSMutableArray<FxImageTile *> *destinations = NSMutableArray.array;
+	const size_t renders = 64;
+	for (size_t i = 0; i < renders; i++) {
+		[destinations addObject:[self tileFilledWith:0]];
+	}
+
+	// The passthrough backend echoes the source.
+	dispatch_apply(renders, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(size_t i) {
+		[self.effect renderMLFromSourceTile:sources[i % 2] toDestinationTile:destinations[i]
+									 atTime:CMTimeMake(1, 30) error:NULL];
+	});
+
+	for (size_t i = 0; i < renders; i++) {
+		uint16_t pixel[4] = { 0 };
+		[[destinations[i] metalTextureForDevice:self.device] getBytes:pixel bytesPerRow:sizeof(pixel)
+														  fromRegion:MTLRegionMake2D(0, 0, 1, 1) mipmapLevel:0];
+		XCTAssertEqual(pixel[0], expected[i % 2]);
+	}
+}
+
 #pragma mark Invalidation
 
 /*! @abstract A cache carrying no signature yet is treated as stale, so the first call clears it. */
