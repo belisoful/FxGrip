@@ -256,6 +256,95 @@ static NSString * const kFxMetaTestResetEvent = @"reset";
 
 @end
 
+// Holds its first answer until the test opens the gate, as a host that answers a read late. Later
+// reads answer at once with the stored value.
+@interface FxGripMetaTestGatedGetAPI : FxGripMetaTestStubGetAPI
+@property (nonatomic, strong) NSObject<NSSecureCoding, NSCopying> *gatedValue;
+@property (nonatomic, strong) dispatch_semaphore_t entered;
+@property (nonatomic, strong) dispatch_semaphore_t gate;
+@end
+
+@implementation FxGripMetaTestGatedGetAPI
+{
+	BOOL _gateUsed;
+}
+
+- (instancetype)init
+{
+	self = [super init];
+	if (self) {
+		_entered = dispatch_semaphore_create(0);
+		_gate = dispatch_semaphore_create(0);
+	}
+	return self;
+}
+
+- (BOOL)getCustomParameterValue:(NSObject<NSSecureCoding, NSCopying> * _Nullable * _Nonnull)value
+				  fromParameter:(UInt32)parameterID
+						 atTime:(CMTime)time
+{
+	BOOL gated = NO;
+	@synchronized (self) {
+		gated = !_gateUsed;
+		_gateUsed = YES;
+	}
+	if (!gated) {
+		return [super getCustomParameterValue:value fromParameter:parameterID atTime:time];
+	}
+	dispatch_semaphore_signal(self.entered);
+	dispatch_semaphore_wait(self.gate, dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC));
+	if (!self.gatedValue) {
+		return NO;
+	}
+	*value = self.gatedValue;
+	return YES;
+}
+
+@end
+
+// Holds its first write until the test opens the gate, or throws on every write.
+@interface FxGripMetaTestGatedSetAPI : FxGripMetaTestStubSetAPI
+@property (nonatomic, assign) BOOL throwsOnWrite;
+@property (nonatomic, strong) dispatch_semaphore_t entered;
+@property (nonatomic, strong) dispatch_semaphore_t gate;
+@end
+
+@implementation FxGripMetaTestGatedSetAPI
+{
+	BOOL _gateUsed;
+}
+
+- (instancetype)init
+{
+	self = [super init];
+	if (self) {
+		_entered = dispatch_semaphore_create(0);
+		_gate = dispatch_semaphore_create(0);
+	}
+	return self;
+}
+
+- (BOOL)setCustomParameterValue:(NSObject<NSSecureCoding, NSCopying> *)value
+					toParameter:(UInt32)parameterID
+						 atTime:(CMTime)time
+{
+	if (self.throwsOnWrite) {
+		[NSException raise:NSInternalInconsistencyException format:@"the host refused the write"];
+	}
+	BOOL gated = NO;
+	@synchronized (self) {
+		gated = !_gateUsed;
+		_gateUsed = YES;
+	}
+	if (gated) {
+		dispatch_semaphore_signal(self.entered);
+		dispatch_semaphore_wait(self.gate, dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC));
+	}
+	return [super setCustomParameterValue:value toParameter:parameterID atTime:time];
+}
+
+@end
+
 @interface FxGripMetaTestStubAPIManager : NSObject
 @property (nonatomic, strong) FxGripMetaTestStubGetAPI *paramGetAPIv6;
 @property (nonatomic, strong) FxGripMetaTestStubSetAPI *paramSetAPIv5;
@@ -339,6 +428,38 @@ static NSString * const kFxMetaTestResetEvent = @"reset";
 	[self.extension extAPIParameterAdd:FxGripMetaTestParameterNotification(FxGripNotifyAPI_ParameterAddName,
 																	  parameterID,
 																	  self.effect)];
+}
+
+/*! Runs a block on a background queue and returns the expectation it fulfills when the block returns. */
+- (XCTestExpectation *)expectationForBackgroundBlock:(dispatch_block_t)block description:(NSString *)description
+{
+	XCTestExpectation *done = [self expectationWithDescription:description];
+	dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+		block();
+		[done fulfill];
+	});
+	return done;
+}
+
+/*! Waits until a gated host call is entered. */
+- (void)waitForHostCall:(dispatch_semaphore_t)entered
+{
+	XCTAssertEqual(dispatch_semaphore_wait(entered, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC)), (intptr_t)0,
+				   @"the host call starts");
+}
+
+- (NSNotification *)addedToDocumentNotification
+{
+	return [NSNotification notificationWithName:FxGripTileableEffectAddedToDocumentName
+										 object:self.effect
+									   userInfo:nil];
+}
+
+- (NSNotification *)flushNotification
+{
+	return [NSNotification notificationWithName:FxGripTileableEffectFlushName
+										 object:self.effect
+									   userInfo:nil];
 }
 
 /*! A parameter configuration carrying every entry the seeding transfers. */
@@ -610,6 +731,80 @@ static NSString * const kFxMetaTestResetEvent = @"reset";
 				  @"the merged reset key raises unsaved so the next flush persists it");
 }
 
+#pragma mark Document Load With a Late Host Answer
+
+// Final Cut Pro can hold the answer to a read made as an instance joins its document while it asks the
+// same instance for render state, and the state request runs the added-to-document pass as well.
+/*! @abstract A second added-to-document pass returns while the first waits for the host, and the manager it adopts stays. */
+- (void)testASecondDocumentPassReturnsWhileTheFirstWaitsForTheHost
+{
+	FxGripMetaManager *lateManager = [FxGripMetaManager.alloc initWithEffect:nil];
+	FxGripMetaManager *promptManager = [FxGripMetaManager.alloc initWithEffect:nil];
+	[promptManager addParameter:kMetaTestParamA];
+	FxGripMetaTestGatedGetAPI *getAPI = FxGripMetaTestGatedGetAPI.new;
+	getAPI.gatedValue = lateManager;
+	getAPI.storedValue = promptManager;
+	self.effect.apiManager.paramGetAPIv6 = getAPI;
+	[self.extension extLoadWithEffect:(id)self.effect];
+
+	FxGripMeta *extension = self.extension;
+	NSNotification *added = [self addedToDocumentNotification];
+	XCTestExpectation *waitingPass = [self expectationForBackgroundBlock:^{
+		[extension extAddedToDocument:added];
+	} description:@"the pass whose read the host answers late"];
+	[self waitForHostCall:getAPI.entered];
+
+	XCTestExpectation *promptPass = [self expectationForBackgroundBlock:^{
+		[extension extAddedToDocument:added];
+	} description:@"the pass a state request runs"];
+	[self waitForExpectations:@[promptPass] timeout:10];
+	XCTAssertTrue(self.extension.manager == promptManager);
+
+	dispatch_semaphore_signal(getAPI.gate);
+	[self waitForExpectations:@[waitingPass] timeout:10];
+	XCTAssertTrue(self.extension.manager == promptManager, @"the manager the earlier pass adopted stays");
+}
+
+/*! @abstract A pass that reads the document manager late adopts it when the earlier pass found none, and merges the records seeded meanwhile. */
+- (void)testALatePassAdoptsTheDocumentManagerTheEarlierPassDidNotFind
+{
+	FxGripMetaManager *lateManager = [FxGripMetaManager.alloc initWithEffect:nil];
+	[lateManager addParameter:kMetaTestParamA];
+	[lateManager setMeta:@"docval" forKey:@"k" toParameter:kMetaTestParamA];
+	FxGripMetaTestGatedGetAPI *getAPI = FxGripMetaTestGatedGetAPI.new;
+	getAPI.gatedValue = lateManager;
+	self.effect.apiManager.paramGetAPIv6 = getAPI;
+	[self.extension extLoadWithEffect:(id)self.effect];
+
+	FxGripMeta *extension = self.extension;
+	NSNotification *added = [self addedToDocumentNotification];
+	XCTestExpectation *waitingPass = [self expectationForBackgroundBlock:^{
+		[extension extAddedToDocument:added];
+	} description:@"the pass whose read the host answers late"];
+	[self waitForHostCall:getAPI.entered];
+
+	[self.extension extAddedToDocument:added];
+	FxGripMetaManager *created = self.extension.manager;
+	XCTAssertNotNil(created);
+	XCTAssertFalse(created == lateManager);
+	[self seedParameter:kMetaTestParamB
+	  withConfiguration:@{
+		  kFxParameterProperty_Id: @(kMetaTestParamB),
+		  kFxParameterProperty_Type: kFxParameterType_Float,
+		  kFxParameterProperty_Name: @"Second Parameter",
+		  kFxParameterProperty_Tags: @[@"second"]
+	  }];
+
+	dispatch_semaphore_signal(getAPI.gate);
+	[self waitForExpectations:@[waitingPass] timeout:10];
+
+	XCTAssertTrue(self.extension.manager == lateManager);
+	NSObject<NSSecureCoding, NSCopying> *value = nil;
+	XCTAssertTrue([lateManager getMeta:&value forKey:@"k" fromParameter:kMetaTestParamA]);
+	XCTAssertEqualObjects(value, @"docval");
+	XCTAssertTrue([[lateManager parameterTags:kMetaTestParamB] containsObject:@"second"]);
+}
+
 #pragma mark Parameter Changed
 
 - (FxGripMetaTestStubTagsAPI *)stubTagsAPI
@@ -785,6 +980,89 @@ static NSString * const kFxMetaTestResetEvent = @"reset";
 	[self.extension extFlush:flush];
 
 	XCTAssertEqual(setAPI.values.count, (NSUInteger)1, @"an unchanged manager is not written again");
+}
+
+/*! @abstract A flush holds neither the extension's lock nor the manager's while the host takes the write, and the next flush writes a change made meanwhile. */
+- (void)testAFlushHoldsNoLockWhileTheHostTakesTheWrite
+{
+	FxGripMetaTestGatedSetAPI *setAPI = FxGripMetaTestGatedSetAPI.new;
+	self.effect.apiManager.paramSetAPIv5 = setAPI;
+	[self.extension extLoadWithEffect:(id)self.effect];
+	[self seedParameter:kMetaTestParamA withConfiguration:nil];
+	FxGripMetaManager *manager = self.extension.manager;
+	[manager setEffect:(id)self.effect];
+
+	FxGripMeta *extension = self.extension;
+	NSNotification *flush = [self flushNotification];
+	XCTestExpectation *heldWrite = [self expectationForBackgroundBlock:^{
+		[extension extFlush:flush];
+	} description:@"the flush whose write the host holds"];
+	[self waitForHostCall:setAPI.entered];
+
+	XCTestExpectation *use = [self expectationForBackgroundBlock:^{
+		(void)[extension valueAtTime:kCMTimeZero];
+		[manager addTag:@"late" toParameter:kMetaTestParamA];
+	} description:@"a read and a change during the write"];
+	[self waitForExpectations:@[use] timeout:10];
+	XCTAssertTrue(manager.unsaved, @"the change made during the write is still to be written");
+
+	dispatch_semaphore_signal(setAPI.gate);
+	[self waitForExpectations:@[heldWrite] timeout:10];
+	XCTAssertEqual(setAPI.values.count, (NSUInteger)1);
+	XCTAssertTrue(manager.unsaved);
+
+	[self.extension extFlush:flush];
+	XCTAssertEqual(setAPI.values.count, (NSUInteger)2);
+	XCTAssertFalse(manager.unsaved);
+}
+
+/*! @abstract A live instance's per-add write leaves the extension's lock free while the host takes it. */
+- (void)testAPerAddWriteHoldsNoLockWhileTheHostTakesIt
+{
+	FxGripMetaTestGatedSetAPI *setAPI = FxGripMetaTestGatedSetAPI.new;
+	self.effect.apiManager.paramSetAPIv5 = setAPI;
+	[self.extension extLoadWithEffect:(id)self.effect];
+	[self.extension parameterForDictionary:@{kFxParameterProperty_Id: @(kFxParameterId_InstanceMeta),
+											 kFxParameterProperty_Type: kFxParameterType_Custom,
+											 kFxParameterProperty_Name: @"Instance Meta"}];
+	[self.extension extAddedToDocument:[self addedToDocumentNotification]];
+	[self.extension.manager setEffect:(id)self.effect];
+
+	FxGripMeta *extension = self.extension;
+	NSNotification *add = FxGripMetaTestParameterNotification(FxGripNotifyAPI_ParameterAddName, kMetaTestParamA, self.effect);
+	XCTestExpectation *heldWrite = [self expectationForBackgroundBlock:^{
+		[extension extAPIParameterAdd:add];
+	} description:@"the add whose write the host holds"];
+	[self waitForHostCall:setAPI.entered];
+
+	XCTestExpectation *read = [self expectationForBackgroundBlock:^{
+		(void)[extension valueAtTime:kCMTimeZero];
+	} description:@"a read during the write"];
+	[self waitForExpectations:@[read] timeout:10];
+
+	dispatch_semaphore_signal(setAPI.gate);
+	[self waitForExpectations:@[heldWrite] timeout:10];
+	XCTAssertEqual(setAPI.values.count, (NSUInteger)1);
+}
+
+/*! @abstract A host write that throws leaves the manager unsaved and its lock free. */
+- (void)testAWriteThatThrowsLeavesTheManagerUnsavedAndItsLockFree
+{
+	FxGripMetaTestGatedSetAPI *setAPI = FxGripMetaTestGatedSetAPI.new;
+	setAPI.throwsOnWrite = YES;
+	self.effect.apiManager.paramSetAPIv5 = setAPI;
+	[self.extension extLoadWithEffect:(id)self.effect];
+	[self seedParameter:kMetaTestParamA withConfiguration:nil];
+	FxGripMetaManager *manager = self.extension.manager;
+	[manager setEffect:(id)self.effect];
+
+	XCTAssertThrows([manager saveMeta]);
+
+	XCTestExpectation *read = [self expectationForBackgroundBlock:^{
+		(void)manager.unsaved;
+	} description:@"a read from another thread"];
+	[self waitForExpectations:@[read] timeout:10];
+	XCTAssertTrue(manager.unsaved, @"a later flush retries the write");
 }
 
 #pragma mark Tags API Delegation

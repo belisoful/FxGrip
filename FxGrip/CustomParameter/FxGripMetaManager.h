@@ -171,7 +171,8 @@
 	@abstract   Writes the manager to the host as the InstanceMeta custom parameter value.
 	@discussion Runs only when unsaved. Requires the effect's parameter-setting API; when
 				the API is unavailable the manager stays unsaved and the method returns NO
-				so a later flush persists the state.
+				so a later flush persists the state. The host write runs outside the
+				manager's lock, and a change made during the write leaves the manager unsaved.
 	@result     YES when nothing needs saving or the write is issued.
 */
 - (BOOL)saveMeta;

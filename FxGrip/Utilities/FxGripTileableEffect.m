@@ -734,7 +734,9 @@
 				document and its host parameters hold the copied values. The first callback that needs
 				the parameters runs the added-to-document pass instead. No lock is held while the
 				extensions read from the host; callbacks that arrive together each run the pass, and
-				each finds the data loaded when it returns. */
+				each finds the data loaded when it returns. Final Cut Pro asks for render state while
+				pluginInstanceAddedToDocument still waits for the host, so the two do arrive together
+				there, and the state request must not wait for the other callback. */
 - (void)fxg_prepareDuplicatedInstance
 {
 	@synchronized (self) {

@@ -27,6 +27,7 @@
 @interface FxGripMeta ()
 {
 	BOOL _documentAdded;   // tracked from the AddedToDocument notification
+	BOOL _documentLoaded;  // a pass adopted the manager stored in the document
 	id _resolveObserver;
 }
 @end
@@ -144,17 +145,26 @@
 	@abstract	Loads the meta manager from the document and merges any pre-load seeded records.
 	@discussion	Introduced in FxGrip 0.1.0. When the document has no stored manager, the seeded manager
 				is kept. Otherwise the loaded manager wins and the seeded records fill only its
-				absent entries. */
+				absent entries. The host is asked outside the extension's lock, so two passes for one
+				instance can run together. The first pass that reads a manager from the document
+				adopts it, and a later pass keeps that manager. */
 - (void)extAddedToDocument:(nonnull NSNotification*)notification
 {
+	// Final Cut Pro can hold the answer to a read made as an instance joins its document until its main
+	// thread is free, and it asks the same instance for render state meanwhile. The state request runs
+	// this pass too, so a pass that held the lock across the read would block it for good.
+	NSObject<NSCopying, NSSecureCoding> *object = nil;
+	[self.effect.apiManager.paramGetAPIv6 getCustomParameterValue:&object
+													fromParameter:self.parameterID
+														   atTime:kCMTimeZero];
 	@synchronized (self) {
 		_documentAdded = YES;
-		NSObject<NSCopying, NSSecureCoding> *object = nil;
-		[self.effect.apiManager.paramGetAPIv6 getCustomParameterValue:&object
-														fromParameter:self.parameterID
-															   atTime:kCMTimeZero];
 		if (![object isKindOfClass:FxGripMetaManager.class]) {
 			[self managerCreateIfNeeded];
+			return;
+		}
+		if (_documentLoaded) {
+			// Callers may already hold the manager an earlier pass adopted.
 			return;
 		}
 
@@ -166,6 +176,7 @@
 			[self mergeSeededRecordsFrom:_manager into:loaded];
 		}
 		_manager = loaded;
+		_documentLoaded = YES;
 	}
 }
 
@@ -233,6 +244,7 @@
 		return;
 	}
 
+	BOOL flush = NO;
 	@synchronized (self) {
 		FxGripMetaManager *manager = [self managerCreateIfNeeded];
 		[manager lock];
@@ -244,9 +256,11 @@
 
 		// Flush per-add only once the instance is live: not mid flag-cache (a batched setup
 		// defers the write), the meta parameter is added, and the document has loaded.
-		if (!flagCache(_parameterFlags) && self.addedToEffect && _documentAdded) {
-			[self extFlush:notification];
-		}
+		flush = !flagCache(_parameterFlags) && self.addedToEffect && _documentAdded;
+	}
+	// The flush writes to the host, so it runs outside the lock.
+	if (flush) {
+		[self extFlush:notification];
 	}
 }
 
@@ -302,6 +316,7 @@
 	}
 	FxParameterId pid = pidNumber.unsignedIntValue;
 
+	BOOL flush = NO;
 	@synchronized (self) {
 		if (!_manager || ![_manager parameterExists:pid]) {
 			return;
@@ -309,9 +324,10 @@
 		[_manager removeParameter:pid];
 
 		// Flush per-remove only when the instance is live; see extAPIParameterAdd:.
-		if (!flagCache(_parameterFlags) && self.addedToEffect && _documentAdded) {
-			[self extFlush:notification];
-		}
+		flush = !flagCache(_parameterFlags) && self.addedToEffect && _documentAdded;
+	}
+	if (flush) {
+		[self extFlush:notification];
 	}
 }
 
@@ -362,12 +378,14 @@
 	[tagsAPI applyTargetPresetForParameter:pid atTime:time options:FxGripPresetNames];
 }
 
-/*! @abstract Persists the meta manager to the custom parameter. */
+/*! @abstract Persists the meta manager to the custom parameter. The host write runs outside the lock. */
 - (void)extFlush:(nonnull NSNotification*)notification
 {
+	FxGripMetaManager *manager = nil;
 	@synchronized (self) {
-		[_manager saveMeta];
+		manager = NARC_RETAIN_AUTORELEASE(_manager);
 	}
+	[manager saveMeta];
 }
 
 /*! @abstract The meta manager, returned as the InstanceMeta parameter's custom value for encoding. */
