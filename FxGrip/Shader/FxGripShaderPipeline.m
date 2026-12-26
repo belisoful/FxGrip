@@ -17,6 +17,7 @@
 #import "FxGripKernelLayout.h"
 #import "FxGripMTLDeviceCache.h"
 #import "FxGripColorGamut.h"
+#import "FxGripRect.h"
 #import "NSDictionary+FxGripTileableEffect.h"
 #import "FxGripErrors.h"
 #import "FxGrip_ARC.h"
@@ -306,19 +307,26 @@ static BOOL FxGripShaderRowsAscend(FxImageTile *tile)
 
 /*! The map from destination pixels to the normalized coordinate of a texture covering bounds in its own pixel space.
 	A destination pixel goes to image space through the destination's inverse pixel transform, then to the
-	texture's pixel space through texturePixelTransform. Three sample points give the affine map exactly.
+	texture's pixel space through texturePixelTransform. placement leads from the texture's image space to where
+	the output shows it, and one with no area maps every pixel outside. Three sample points give the affine map exactly.
 	With rowsAscend, texture row 0 holds the lowest pixel y; otherwise it holds the highest. */
 static FxGripShaderTextureMap FxGripShaderMakeTextureMap(FxMatrix44 *_Nullable destinationInverse,
 														 FxMatrix44 *_Nullable texturePixelTransform,
+														 CGAffineTransform placement,
 														 FxRect bounds,
 														 BOOL rowsAscend)
 {
+	if (placement.a * placement.d - placement.b * placement.c == 0.0) {
+		simd_float4 outside = simd_make_float4(0.0f, 0.0f, -1.0f, 0.0f);
+		return (FxGripShaderTextureMap){ outside, outside };
+	}
+	CGAffineTransform inversePlacement = CGAffineTransformInvert(placement);
 	const FxPoint2D samples[3] = { { 0.0, 0.0 }, { 1.0, 0.0 }, { 0.0, 1.0 } };
 	double width = MAX((double)(bounds.right - bounds.left), 1.0);
 	double height = MAX((double)(bounds.top - bounds.bottom), 1.0);
 	simd_double2 coordinates[3];
 	for (int index = 0; index < 3; index++) {
-		FxPoint2D image = FxGripShaderTransformPoint(destinationInverse, samples[index]);
+		FxPoint2D image = CGPointApplyAffineTransform(FxGripShaderTransformPoint(destinationInverse, samples[index]), inversePlacement);
 		FxPoint2D pixel = FxGripShaderTransformPoint(texturePixelTransform, image);
 		double row = rowsAscend ? pixel.y - bounds.bottom : bounds.top - pixel.y;
 		coordinates[index] = simd_make_double2((pixel.x - bounds.left) / width, row / height);
@@ -346,15 +354,16 @@ static FxGripShaderTile FxGripShaderTextureTile(id<MTLTexture> texture)
 	tile.imageBounds = tile.destinationBounds;
 	tile.pixelScale = simd_make_float2(1.0f, 1.0f);
 	tile.textureCount = 1;
-	tile.textures[0] = FxGripShaderMakeTextureMap(nil, nil, bounds, NO);
+	tile.textures[0] = FxGripShaderMakeTextureMap(nil, nil, CGAffineTransformIdentity, bounds, NO);
 	return tile;
 }
 
-FxGripShaderTile FxGripShaderMakeTile(FxImageTile *destinationImage,
+FxGripShaderTile FxGripShaderMakeTile(FxGripShaderGeometry geometry,
 									  NSDictionary<NSNumber *, FxImageTile *> *boundTiles,
 									  NSUInteger textureCount,
 									  simd_float2 pixelScale)
 {
+	FxImageTile *destinationImage = geometry.destinationImage;
 	FxRect destinationBounds = destinationImage.tilePixelBounds;
 	FxGripShaderTile tile = { 0 };
 	tile.destinationBounds = simd_make_float4(destinationBounds.left, destinationBounds.bottom, destinationBounds.right, destinationBounds.top);
@@ -364,12 +373,17 @@ FxGripShaderTile FxGripShaderMakeTile(FxImageTile *destinationImage,
 	tile.textureCount = (uint32_t)textureCount;
 	BOOL rowsAscend = FxGripShaderRowsAscend(destinationImage);
 	tile.reserved = rowsAscend ? kFxGripShaderTileRowsAscend : 0;
-	FxGripShaderTextureMap destinationMap = FxGripShaderMakeTextureMap(nil, nil, destinationBounds, rowsAscend);
+	FxGripShaderTextureMap destinationMap = FxGripShaderMakeTextureMap(nil, nil, CGAffineTransformIdentity, destinationBounds, rowsAscend);
 	for (NSUInteger index = 0; index < kFxGripShaderTextureMapLimit; index++) {
 		FxImageTile *textureTile = boundTiles[@(index)];
-		tile.textures[index] = textureTile != nil
-			? FxGripShaderMakeTextureMap(destinationImage.inversePixelTransform, textureTile.pixelTransform, textureTile.tilePixelBounds, FxGripShaderRowsAscend(textureTile))
-			: destinationMap;
+		if (textureTile == nil) {
+			tile.textures[index] = destinationMap;
+			continue;
+		}
+		CGAffineTransform placement = CGAffineTransformIdentity;
+		FxGripShaderPlacementOfTile(geometry, textureTile, &placement);
+		tile.textures[index] = FxGripShaderMakeTextureMap(destinationImage.inversePixelTransform, textureTile.pixelTransform, placement,
+														  textureTile.tilePixelBounds, FxGripShaderRowsAscend(textureTile));
 	}
 	return tile;
 }
@@ -455,13 +469,22 @@ NSString *FxGripShaderConstantSignature(NSArray<NSString *> *constantKeys, FxGri
 	return [entries componentsJoinedByString:@";"];
 }
 
-FxGripShaderValues *FxGripShaderValuesScaledToPixels(FxGripShaderValues *values, NSSet<NSString *> *pixelUnitKeys, float pixelScale)
+FxGripShaderValues *FxGripShaderValuesInPixels(FxGripShaderGeometry geometry, NSSet<NSString *> *pixelUnitKeys, float pixelScale)
 {
-	if (pixelUnitKeys.count == 0 || pixelScale == 1.0f) {
+	FxGripShaderValues *values = geometry.values;
+	if (pixelUnitKeys.count == 0) {
 		return values;
 	}
 	FxGripShaderValues *scaled = NARC_AUTORELEASE([values copy]);
 	for (NSString *key in pixelUnitKeys) {
+		if ([geometry.metadata bindingTypeForKey:key] == FxParameterType_Point) {
+			CGPoint point = CGPointZero;
+			if (FxGripShaderImagePoint(geometry, key, &point)) {
+				point = FxGripShaderTransformPoint(geometry.destinationImage.pixelTransform, point);
+				[scaled setComponents:@[@(point.x), @(point.y)] forKey:key];
+			}
+			continue;
+		}
 		NSMutableArray<NSNumber *> *components = [NSMutableArray array];
 		for (NSNumber *component in [values componentsForKey:key]) {
 			[components addObject:@(component.doubleValue * pixelScale)];
@@ -1282,6 +1305,67 @@ id _Nullable FxGripShaderEntryOrError(id entry, NSError **error)
 
 #pragma mark Primaries conversion
 
+/*! The texture converted into the shader's primaries, once per render; the texture itself without a conversion. */
+- (nullable id<MTLTexture>)convertedTexture:(id<MTLTexture>)texture
+									 matrix:(simd_float3x3)matrix
+									  gamma:(BOOL)gamma
+								  converted:(NSMapTable<id<MTLTexture>, id<MTLTexture>> *)converted
+							  commandBuffer:(id<MTLCommandBuffer>)commandBuffer
+									  error:(NSError **)error
+{
+	id<MTLTexture> conversion = [converted objectForKey:texture];
+	if (conversion != nil) {
+		return conversion;
+	}
+	conversion = FxGripShaderIntermediateTexture(texture, MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead, commandBuffer.device);
+	if (conversion == nil) {
+		FxGripShaderFail(error, kFxGripError_ShaderRenderFailed, @"The primaries conversion texture fails to allocate.", nil);
+		return nil;
+	}
+	if (![FxGripShaderConverter.sharedConverter encodeConversionFrom:texture to:conversion matrix:matrix gamma:gamma commandBuffer:commandBuffer error:error]) {
+		return nil;
+	}
+	[converted setObject:conversion forKey:texture];
+	return conversion;
+}
+
+/*! The pipeline that shows the first source image outside the draw areas. A pixel center that lands on a texel
+	center reads that texel exactly. */
++ (FxGripShaderPipeline *)backgroundPipeline
+{
+	static FxGripShaderPipeline *pipeline = nil;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		NSString *source =
+			@"fragment float4 fxGripShaderBackground(FxGripShaderVertexOut in [[stage_in]], texture2d<float> source [[texture(0)]])\n"
+			@"{\n"
+			@"    constexpr sampler bilinear(filter::linear, address::clamp_to_zero, coord::pixel);\n"
+			@"    float2 texel = in.texCoord * float2(source.get_width(), source.get_height());\n"
+			@"    float2 center = floor(texel) + 0.5;\n"
+			@"    return source.sample(bilinear, all(abs(texel - center) < 0.01) ? center : texel);\n"
+			@"}\n";
+		pipeline = [[self alloc] initWithSource:source
+									   metadata:[FxGripShaderMetadata metadataWithSource:source error:NULL]
+						   fragmentFunctionName:@"fxGripShaderBackground"];
+	});
+	return pipeline;
+}
+
+/*! The texels of the target the draw bounds cover; no width or no height when they cover none. */
+static MTLScissorRect FxGripShaderDrawTexels(FxRect drawBounds, FxImageTile *destinationImage, id<MTLTexture> target)
+{
+	FxRect tile = destinationImage.tilePixelBounds;
+	FxRect covered = FxGripRectIntersection(drawBounds, tile);
+	NSUInteger column = (NSUInteger)(covered.left - tile.left);
+	NSUInteger row = (NSUInteger)(FxGripShaderRowsAscend(destinationImage) ? covered.bottom - tile.bottom : tile.top - covered.top);
+	if (FxGripRectIsEmpty(covered) || column >= target.width || row >= target.height) {
+		return (MTLScissorRect){ 0, 0, 0, 0 };
+	}
+	return (MTLScissorRect){ column, row,
+		MIN((NSUInteger)FxGripRectWidth(covered), target.width - column),
+		MIN((NSUInteger)FxGripRectHeight(covered), target.height - row) };
+}
+
 - (BOOL)convertsFromHostPrimaries:(FxColorPrimaries)hostPrimaries
 {
 	FxColorPrimaries shaderPrimaries = kFxColorPrimaries_Rec709;
@@ -1326,11 +1410,14 @@ id _Nullable FxGripShaderEntryOrError(id entry, NSError **error)
 		return FxGripShaderFail(error, kFxGripError_ShaderRenderFailed, @"The destination tile has no Metal texture.", nil);
 	}
 	simd_float2 pixelScale = FxGripShaderPixelScale(destinationImage.pixelTransform);
-	FxGripShaderValues *boundValues = FxGripShaderValuesScaledToPixels(values, _pixelUnitKeys, pixelScale.x);
+	FxGripShaderGeometry geometry = { self.metadata, values, sourceImages, destinationImage };
+	FxGripShaderValues *boundValues = FxGripShaderValuesInPixels(geometry, _pixelUnitKeys, pixelScale.x);
 	FxGripShaderPipelineState *state = [self stateForDevice:device pixelFormat:outputTexture.pixelFormat values:boundValues error:error];
 	if (state == nil) {
 		return NO;
 	}
+	FxRect drawBounds = kFxRect_Empty;
+	BOOL drawsInBounds = FxGripShaderDrawBounds(geometry, &drawBounds);
 
 	// The host delivers a scheduled input with no surface when the input is empty: an
 	// unset image well, or a time outside the clip. It binds as transparent black.
@@ -1382,6 +1469,17 @@ id _Nullable FxGripShaderEntryOrError(id entry, NSError **error)
 		}
 	}
 
+	id<MTLTexture> backgroundTexture = nil;
+	FxGripShaderPipelineState *backgroundState = nil;
+	if (drawsInBounds && sourceImages.firstObject.parameterID == 0 && sourceTextures.firstObject != emptyTexture) {
+		backgroundTexture = sourceTextures.firstObject;
+		backgroundState = [FxGripShaderPipeline.backgroundPipeline stateForDevice:device pixelFormat:outputTexture.pixelFormat
+																		   values:NARC_AUTORELEASE([FxGripShaderValues new]) error:error];
+		if (backgroundState == nil) {
+			return NO;
+		}
+	}
+
 	FxGripMTLCommandQueue *commandQueue = [FxGripMTLDeviceCache scopedCommandQueueForImageTile:destinationImage];
 	id<MTLCommandBuffer> commandBuffer = [commandQueue commandBuffer];
 	if (commandBuffer == nil) {
@@ -1404,18 +1502,17 @@ id _Nullable FxGripShaderEntryOrError(id entry, NSError **error)
 			if (texture == emptyTexture) {
 				continue;
 			}
-			id<MTLTexture> conversion = [converted objectForKey:texture];
+			id<MTLTexture> conversion = [self convertedTexture:texture matrix:toShader gamma:gamma converted:converted commandBuffer:commandBuffer error:error];
 			if (conversion == nil) {
-				conversion = FxGripShaderIntermediateTexture(texture, MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead, device);
-				if (conversion == nil) {
-					return FxGripShaderFail(error, kFxGripError_ShaderRenderFailed, @"The primaries conversion texture fails to allocate.", nil);
-				}
-				if (![converter encodeConversionFrom:texture to:conversion matrix:toShader gamma:gamma commandBuffer:commandBuffer error:error]) {
-					return NO;
-				}
-				[converted setObject:conversion forKey:texture];
+				return NO;
 			}
 			boundTextures[index] = conversion;
+		}
+		if (backgroundTexture != nil) {
+			backgroundTexture = [self convertedTexture:backgroundTexture matrix:toShader gamma:gamma converted:converted commandBuffer:commandBuffer error:error];
+			if (backgroundTexture == nil) {
+				return NO;
+			}
 		}
 		target = FxGripShaderIntermediateTexture(outputTexture, MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead, device);
 		if (target == nil) {
@@ -1427,9 +1524,24 @@ id _Nullable FxGripShaderEntryOrError(id entry, NSError **error)
 	for (NSNumber *index in boundTextures) {
 		textureCount = MAX(textureCount, index.unsignedIntegerValue + 1);
 	}
-	FxGripShaderTile tile = FxGripShaderMakeTile(destinationImage, boundTiles, textureCount, pixelScale);
+	FxGripShaderTile tile = FxGripShaderMakeTile(geometry, boundTiles, textureCount, pixelScale);
 
 	id<MTLRenderCommandEncoder> encoder = FxGripShaderRenderEncoder(target, commandBuffer);
+	if (backgroundTexture != nil) {
+		FxGripShaderTile backgroundTile = FxGripShaderMakeTile(geometry, @{ @0: sourceImages.firstObject }, 1, pixelScale);
+		[encoder setRenderPipelineState:backgroundState.renderPipelineState];
+		[encoder setVertexBytes:&backgroundTile length:sizeof(backgroundTile) atIndex:0];
+		[encoder setFragmentTexture:backgroundTexture atIndex:0];
+		[encoder drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
+	}
+	BOOL draws = YES;
+	if (drawsInBounds) {
+		MTLScissorRect texels = FxGripShaderDrawTexels(drawBounds, destinationImage, target);
+		draws = texels.width > 0 && texels.height > 0;
+		if (draws) {
+			[encoder setScissorRect:texels];
+		}
+	}
 	[encoder setRenderPipelineState:state.renderPipelineState];
 	[encoder setVertexBytes:&tile length:sizeof(tile) atIndex:0];
 	[encoder setFragmentBytes:&tile length:sizeof(tile) atIndex:kFxGripShaderTileBufferIndex];
@@ -1443,7 +1555,9 @@ id _Nullable FxGripShaderEntryOrError(id entry, NSError **error)
 	} else if (uniforms != nil) {
 		[encoder setFragmentBytes:uniforms.bytes length:uniforms.length atIndex:kFxGripShaderUniformBufferIndex];
 	}
-	[encoder drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
+	if (draws) {
+		[encoder drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
+	}
 	[encoder endEncoding];
 
 	if (converts) {

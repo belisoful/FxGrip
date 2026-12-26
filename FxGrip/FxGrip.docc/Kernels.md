@@ -83,7 +83,8 @@ the tile, and the kernel returns early outside it through `gripInsideTile`.
   order across every texture global, the destination included.
 
 Through `gripImagePixel`, `gripImageCoord`, `gripTexCoord`, `pixelUnits`, and `pixelScale` keep the meaning they
-have in the fragment path (see "Coordinates and pixel transforms" in <doc:Shaders>).
+have in the fragment path (see "Coordinates and pixel transforms" in <doc:Shaders>). `gripTexCoord`
+follows the image the metadata places (see "Placing an image" in <doc:Shaders>).
 
 ### The worked example
 

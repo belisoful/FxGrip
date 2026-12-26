@@ -86,8 +86,8 @@ fragment float4 fxGripShaderFragment(FxGripShaderVertexOut in [[stage_in]],
 }
 ```
 
-A source may hold several blocks. Their `parameters`, `values`, and `frames` arrays concatenate in source
-order, and any other top-level key may appear in one block only. Top-level keys the scanner does not recognize
+A source may hold several blocks. Their `parameters`, `values`, `frames`, `placements`, and
+`drawAreas` arrays concatenate in source order, and any other top-level key may appear in one block only. Top-level keys the scanner does not recognize
 pass through in ``FxGripShaderMetadata/properties``.
 
 ### Parameter records
@@ -98,8 +98,9 @@ vocabulary:
 - `key` → the C identifier of the shader symbol the value binds to.
 - `constant` → binds the value as a Metal function constant, by the name in `key`.
 - `allowContinuousConstant` → permits a continuous type as a function constant.
-- `pixelUnits` → marks a float or integer value as a length in image-space units, which the
-  render scales to destination pixels. It requires `key`.
+- `pixelUnits` → converts the value to destination pixels for the render. A float or integer is a
+  length in image-space units. A point becomes the pixel it names, in the space of `imagePixel`. It
+  requires `key`.
 
 The `id` is the parameter's identity in saved projects, and `key` is its binding to the shader.
 Renaming a shader symbol changes `key` and leaves saved values intact. IDs run from 1 through
@@ -194,6 +195,95 @@ starts its list with ``FxGripShaderEffect/shaderInputRequestsWithPluginCoder:atT
 has no source clip, and an ``FxGripShaderGenerator`` whose shader declares frames refuses parameter
 creation. A kernel declares frames the same way, and each binds the `Texture2D` its key names.
 
+### Placing an image
+
+A picture-in-picture effect shows an image parameter's image at a point and a scale. The `placements`
+array declares it, and the effect computes the bounds, the source tiles, and the coordinates:
+
+```metal
+/* FxGripShader
+{
+    parameters: [
+        { id: 1, type: "imageref", name: "Image", key: "overlay" },
+        { id: 2, type: "point", name: "Location", key: "location", x: 0.33, y: 0.66 },
+        { id: 3, type: "percent", name: "Scale", key: "scale", default: 0.25, minimum: 0, maximum: 1 },
+    ],
+    placements: [
+        { image: "overlay", position: "location", scale: "scale" },
+    ],
+}
+*/
+
+fragment float4 fxGripShaderFragment(FxGripShaderVertexOut in [[stage_in]],
+                                     texture2d<float> source [[texture(0)]],
+                                     texture2d<float> overlay [[texture(1)]],
+                                     constant FxGripShaderTile &tile [[buffer(1)]])
+{
+    constexpr sampler bilinear(filter::linear, address::clamp_to_zero);
+    float4 over = overlay.sample(bilinear, fxGripShaderTexCoord(tile, 1, in.imagePixel));
+    return over + source.sample(bilinear, in.texCoord) * (1.0 - over.a);
+}
+```
+
+A placement has these keys, and any other key fails the scan:
+
+- `image` → the `key` of the image parameter. An image has one placement.
+- `position` → the `key` of a point parameter or value, the center of the image. A point is a fraction
+  of the source clip's image, or of the frame in a generator.
+- `scale` → the `key` of a float or percent parameter or value, 1 for the image's own size. It is
+  optional. A scale of 0 or less hides the image.
+
+`fxGripShaderTexCoord` returns the coordinate in the placed image, below 0 or above 1 where the output
+does not show it, so a sampler that clamps to zero draws nothing there. The output grows to hold the
+placed image, and each output tile loads the region of the image it shows. A kernel reads the same
+coordinate from `gripTexCoord`.
+
+### Draw areas
+
+A shader that draws a shape runs for every pixel of the frame, though most of them show the source. The
+`drawAreas` array declares where the shape is:
+
+```metal
+/* FxGripShader
+{
+    parameters: [
+        { id: 1, type: "point", name: "Lower Left", key: "lowerLeft", pixelUnits: true, x: 0.25, y: 0.25 },
+        { id: 2, type: "point", name: "Upper Right", key: "upperRight", pixelUnits: true, x: 0.75, y: 0.75 },
+    ],
+    drawAreas: [
+        { corners: ["lowerLeft", "upperRight"] },
+    ],
+}
+*/
+
+struct BoxUniforms {
+    float2 lowerLeft;
+    float2 upperRight;
+};
+
+fragment float4 fxGripShaderFragment(FxGripShaderVertexOut in [[stage_in]],
+                                     texture2d<float> source [[texture(0)]],
+                                     constant BoxUniforms &box [[buffer(0)]])
+{
+    constexpr sampler bilinear(filter::linear, address::clamp_to_zero);
+    float coverage = fxGripShaderRect(in.imagePixel, box.lowerLeft, box.upperRight);
+    return mix(source.sample(bilinear, in.texCoord), float4(1.0, 0.5, 0.0, 1.0), coverage);
+}
+```
+
+An area has one of these forms, and any other key fails the scan:
+
+- `corners` → the keys of two point parameters or values, at opposite corners in either order.
+- `center` and `radius` → the key of a point parameter or value, and the key of a float or integer
+  that holds a length in image-space units.
+
+The areas have these effects:
+
+- The output → grows to hold every area.
+- The fragment function → runs inside the smallest rectangle that holds every area. Outside it, an
+  effect shows its first source image and a generator is transparent.
+- A kernel → grows its output the same way, and runs for the whole tile.
+
 ### Custom parameter types
 
 `type` names any type FxGrip defines, or a parameter class of your own. Register the class before
@@ -266,7 +356,7 @@ float2 size = tile.imageBounds.zw - tile.imageBounds.xy;
 ```
 
 At a proxy resolution the host renders fewer pixels per image-space unit. `tile.pixelScale`
-holds the destination's pixels per image-space unit along x and y. A record that sets
+holds the destination's pixels per image-space unit along x and y. A float or integer that sets
 `pixelUnits` has its value multiplied by `tile.pixelScale.x` before the pipeline sets the
 constants and packs the uniforms, so a radius declared in full-resolution pixels covers the same
 part of the image at every resolution. A shader that scales x and y separately reads
@@ -448,6 +538,14 @@ a broken shader reports the same error on every render without compiling again.
 - ``kFxGripShaderProperty_Frames``
 - ``kFxGripShaderProperty_Offset``
 - ``kFxGripShaderProperty_OffsetParameter``
+- ``kFxGripShaderProperty_Placements``
+- ``kFxGripShaderProperty_Image``
+- ``kFxGripShaderProperty_Position``
+- ``kFxGripShaderProperty_Scale``
+- ``kFxGripShaderProperty_DrawAreas``
+- ``kFxGripShaderProperty_Corners``
+- ``kFxGripShaderProperty_Center``
+- ``kFxGripShaderProperty_Radius``
 - ``kFxGripShaderProperty_ColorSpace``
 - ``kFxGripShaderProperty_Transfer``
 - ``kFxGripShaderProperty_Primaries``

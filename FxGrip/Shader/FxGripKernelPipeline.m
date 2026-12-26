@@ -487,7 +487,8 @@
 		return FxGripShaderFail(error, kFxGripError_ShaderRenderFailed, @"The destination tile has no Metal texture.", nil);
 	}
 	simd_float2 pixelScale = FxGripShaderPixelScale(destinationImage.pixelTransform);
-	FxGripShaderValues *boundValues = FxGripShaderValuesScaledToPixels(values, _pixelUnitKeys, pixelScale.x);
+	FxGripShaderGeometry geometry = { self.metadata, values, sourceImages, destinationImage };
+	FxGripShaderValues *boundValues = FxGripShaderValuesInPixels(geometry, _pixelUnitKeys, pixelScale.x);
 	FxGripKernelPipelineState *state = [self stateForDevice:device values:boundValues error:error];
 	if (state == nil) {
 		return NO;
@@ -602,7 +603,7 @@
 	for (NSNumber *index in boundTextures) {
 		textureCount = MAX(textureCount, index.unsignedIntegerValue + 1);
 	}
-	FxGripShaderTile tile = FxGripShaderMakeTile(destinationImage, boundTiles, textureCount, pixelScale);
+	FxGripShaderTile tile = FxGripShaderMakeTile(geometry, boundTiles, textureCount, pixelScale);
 
 	id<MTLComputeCommandEncoder> encoder = [commandBuffer computeCommandEncoder];
 	encoder.label = self.layout.entryPointName;

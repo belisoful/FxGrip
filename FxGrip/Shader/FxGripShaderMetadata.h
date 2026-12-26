@@ -38,6 +38,10 @@ NS_ASSUME_NONNULL_BEGIN
 #define kFxGripShaderProperty_Values			@"values"
 /*! The top-level metadata key for the array of source frames the render needs at other times. */
 #define kFxGripShaderProperty_Frames			@"frames"
+/*! The top-level metadata key for the array of image parameters the output shows at a point and a scale. */
+#define kFxGripShaderProperty_Placements		@"placements"
+/*! The top-level metadata key for the array of areas that bound where the shader draws. */
+#define kFxGripShaderProperty_DrawAreas			@"drawAreas"
 /*! The top-level metadata key for the color space the shader expects. */
 #define kFxGripShaderProperty_ColorSpace		@"colorSpace"
 /*! The color-space key for the transfer function: "linear" or "gamma". */
@@ -51,13 +55,27 @@ NS_ASSUME_NONNULL_BEGIN
 #define kFxGripShaderProperty_Constant			@"constant"
 /*! The parameter key that permits a continuous parameter type as a function constant. */
 #define kFxGripShaderProperty_AllowContinuousConstant	@"allowContinuousConstant"
-/*! The parameter key that marks a float or integer value as a length the render scales to destination pixels. */
+/*! The parameter key that converts a float or integer length, or a point's position, to destination pixels for the render. */
 #define kFxGripShaderProperty_PixelUnits		@"pixelUnits"
 
 /*! The frame key for the signed number of frames from the render time: -1 is the previous frame and 1 is the next. */
 #define kFxGripShaderProperty_Offset			@"offset"
 /*! The frame key naming the integer parameter or value the offset is multiplied by. */
 #define kFxGripShaderProperty_OffsetParameter	@"offsetParameter"
+
+/*! The placement key naming the image parameter whose image the output shows. */
+#define kFxGripShaderProperty_Image				@"image"
+/*! The placement key naming the point parameter or value that holds the center of the image. */
+#define kFxGripShaderProperty_Position			@"position"
+/*! The placement key naming the float or percent parameter or value that scales the image. */
+#define kFxGripShaderProperty_Scale				@"scale"
+
+/*! The draw-area key for the names of two point parameters or values at opposite corners of a rectangle. */
+#define kFxGripShaderProperty_Corners			@"corners"
+/*! The draw-area key naming the point parameter or value at the center of a circle. */
+#define kFxGripShaderProperty_Center			@"center"
+/*! The draw-area key naming the float or integer parameter or value that holds a circle's radius in image-space units. */
+#define kFxGripShaderProperty_Radius			@"radius"
 
 /*! The transfer value for linear-light processing. */
 #define kFxGripShaderTransfer_Linear			@"linear"
@@ -98,9 +116,10 @@ typedef FxParameterType (^FxGripShaderTypeResolver)(NSString *typeName);
 				same place the Metal compiler ends it. The body is JSON5, so it accepts trailing
 				commas and line comments. A parameter record uses the parameter configuration
 				vocabulary the rest of FxGrip uses, so every parameter type FxGrip creates is available
-				to a shader. A source may hold several blocks. Their parameter, value, and frame arrays
-				concatenate in source order. Any other top-level key may appear in one block only. Top-level keys the scanner does
-				not recognize pass through in properties. Validation applies these rules:
+				to a shader. A source may hold several blocks. Their parameter, value, frame,
+				placement, and draw-area arrays concatenate in source order. Any other top-level key
+				may appear in one block only. Top-level keys the scanner does not recognize pass
+				through in properties. Validation applies these rules:
 
 	- `id` → required; an integer from 1 through kFxGripShaderParameterIdMaximum; unique.
 	- `type` → required; a type name or number that resolves to a parameter type. The name of a custom
@@ -112,7 +131,7 @@ typedef FxParameterType (^FxGripShaderTypeResolver)(NSString *typeName);
 	- A continuous type (float, percent, angle, rgb, rgba, point) → allowed as a constant only
 	  with `allowContinuousConstant`, because each distinct value compiles a pipeline.
 	- Any other type → never a constant.
-	- `pixelUnits` → optional boolean; requires `key`; true only on a float or integer type.
+	- `pixelUnits` → optional boolean; requires `key`; true only on a float, integer, or point type.
 	- A group's nested parameters → an array whose children follow the same rules.
 	- `values` → an array of objects, each a value the plug-in computes for the render. A value needs
 	  a `key` no parameter or other value has and a `type` that binds to a uniform member. It takes
@@ -122,6 +141,12 @@ typedef FxParameterType (^FxGripShaderTypeResolver)(NSString *typeName);
 	  frame needs a `key` no parameter, value, or other frame has, and an `offset`, a nonzero 32-bit
 	  integer. `offsetParameter` is optional and holds the key of an integer parameter or value. A
 	  frame has no other key.
+	- `placements` → an array of objects, each with the `image` key of an image parameter no other
+	  placement has and the `position` key of a point parameter or value. `scale` is optional and
+	  holds the key of a float or percent parameter or value. A placement has no other key.
+	- `drawAreas` → an array of objects. An area holds either `corners`, the keys of two point
+	  parameters or values, or `center`, the key of one, with `radius`, the key of a float or integer
+	  parameter or value. An area has no other key.
 	- `colorSpace` → an object holding only `transfer` and `primaries`.
 	- `version` → optional; an integer from 1 through kFxGripShaderMetadataVersion.
 */
@@ -169,7 +194,13 @@ typedef FxParameterType (^FxGripShaderTypeResolver)(NSString *typeName);
 /*! The records of the source frames the render needs at other times, in source order. */
 @property (readonly, copy) NSArray<NSDictionary<NSString *, id> *> *frames;
 
-/*! The merged top-level keys of every block, with parameters, values, and frames concatenated. */
+/*! The records of the image parameters the output shows at a point and a scale, in source order. */
+@property (readonly, copy) NSArray<NSDictionary<NSString *, id> *> *placements;
+
+/*! The records of the areas that bound where the shader draws, in source order. */
+@property (readonly, copy) NSArray<NSDictionary<NSString *, id> *> *drawAreas;
+
+/*! The merged top-level keys of every block, with each array the scanner recognizes concatenated. */
 @property (readonly, copy) NSDictionary<NSString *, id> *properties;
 
 /*! The number of metadata blocks in the source. */

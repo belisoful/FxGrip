@@ -20,6 +20,7 @@
 #import <simd/simd.h>
 #import <FxPlug/FxPlugSDK.h>
 #import "FxGripShaderPipeline.h"
+#import "FxGripShaderGeometry.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -68,9 +69,10 @@ simd_float2 FxGripShaderPixelScale(FxMatrix44 *_Nullable pixelTransform);
 /*!
 	The tile for a destination image. boundTiles maps each texture index with a source tile to that
 	tile; every other index below kFxGripShaderTextureMapLimit maps the destination onto 0 through 1.
-	The row order of each texture comes from its tile's imageOrigin.
+	The row order of each texture comes from its tile's imageOrigin. The map of an image the metadata
+	places leads from the destination to where the output shows that image.
 */
-FxGripShaderTile FxGripShaderMakeTile(FxImageTile *destinationImage,
+FxGripShaderTile FxGripShaderMakeTile(FxGripShaderGeometry geometry,
 									  NSDictionary<NSNumber *, FxImageTile *> *boundTiles,
 									  NSUInteger textureCount,
 									  simd_float2 pixelScale);
@@ -94,8 +96,11 @@ NSSet<NSString *> *FxGripShaderPixelUnitKeys(FxGripShaderMetadata *metadata);
 /*! The canonical text of the constant keys' values, which keys a pipeline cache. */
 NSString *FxGripShaderConstantSignature(NSArray<NSString *> *constantKeys, FxGripShaderValues *values);
 
-/*! A copy of the values with each pixel-unit key multiplied by pixelScale; the values themselves when nothing scales. */
-FxGripShaderValues *FxGripShaderValuesScaledToPixels(FxGripShaderValues *values, NSSet<NSString *> *pixelUnitKeys, float pixelScale);
+/*!
+	A copy of the geometry's values with each pixel-unit length multiplied by pixelScale and each pixel-unit
+	point moved to the destination pixel it names; the values themselves when no key sets pixelUnits.
+*/
+FxGripShaderValues *FxGripShaderValuesInPixels(FxGripShaderGeometry geometry, NSSet<NSString *> *pixelUnitKeys, float pixelScale);
 
 /*! A transparent black 1×1 texture, for a texture argument whose parameter supplies no image. */
 id<MTLTexture> _Nullable FxGripShaderEmptyTexture(id<MTLDevice> device);

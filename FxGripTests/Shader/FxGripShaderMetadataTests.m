@@ -426,6 +426,62 @@ static NSString *FxGripShaderParameterBlock(NSString *parameter)
 	}
 }
 
+/*! Metadata with one record of each type the placements and draw areas name, and a body of further keys. */
+- (NSString *)geometryBlock:(NSString *)body
+{
+	return FxGripShaderBlock([NSString stringWithFormat:
+		@"{ parameters: [ { id: 1, type: \"imageref\", name: \"I\", key: \"image\" }, { id: 2, type: \"point\", name: \"P\", key: \"point\" },"
+		@"                { id: 3, type: \"percent\", name: \"S\", key: \"percent\" }, { id: 4, type: \"float\", name: \"F\", key: \"length\" },"
+		@"                { id: 5, type: \"imageref\", name: \"J\", key: \"other\" } ],"
+		@"  values: [ { key: \"computed\", type: \"point\" } ], %@ }", body]);
+}
+
+/*! @abstract Placements and draw areas join across blocks in source order and name parameters or values. */
+- (void)testPlacementsAndDrawAreasJoinInSourceOrder
+{
+	NSArray<NSString *> *blocks = @[
+		FxGripShaderBlock(@"{ placements: [ { image: \"image\", position: \"point\", scale: \"percent\" } ], drawAreas: [ { corners: [ \"point\", \"computed\" ] } ] }"),
+		[self geometryBlock:@"placements: [ { image: \"other\", position: \"computed\" } ], drawAreas: [ { center: \"point\", radius: \"length\" } ]"]];
+	FxGripShaderMetadata *metadata = [self scan:[blocks componentsJoinedByString:@"\n"]];
+
+	NSArray *images = [metadata.placements valueForKey:kFxGripShaderProperty_Image];
+	NSArray *expectedImages = @[ @"image", @"other" ];
+	XCTAssertEqualObjects(images, expectedImages);
+	XCTAssertEqual(metadata.drawAreas.count, (NSUInteger)2);
+	XCTAssertEqualObjects(metadata.drawAreas.lastObject[kFxGripShaderProperty_Radius], @"length");
+	XCTAssertEqualObjects(metadata.properties[kFxGripShaderProperty_Placements], metadata.placements);
+	XCTAssertEqualObjects(metadata.properties[kFxGripShaderProperty_DrawAreas], metadata.drawAreas);
+	XCTAssertEqualObjects([self scan:FxGripShaderBlock(@"{}")].placements, @[]);
+	XCTAssertEqualObjects([self scan:FxGripShaderBlock(@"{}")].drawAreas, @[]);
+}
+
+/*! @abstract A placement names an image parameter once, a point, and an optional float or percent, and nothing else. */
+- (void)testPlacementsAreValidated
+{
+	for (NSString *placements in @[@"4", @"[ 4 ]", @"[ {} ]", @"[ { image: \"image\" } ]", @"[ { position: \"point\" } ]",
+								   @"[ { image: \"point\", position: \"point\" } ]", @"[ { image: \"missing\", position: \"point\" } ]",
+								   @"[ { image: 1, position: \"point\" } ]", @"[ { image: \"image\", position: \"length\" } ]",
+								   @"[ { image: \"image\", position: \"point\", scale: \"point\" } ]",
+								   @"[ { image: \"image\", position: \"point\", size: \"length\" } ]",
+								   @"[ { image: \"image\", position: \"point\" }, { image: \"image\", position: \"computed\" } ]"]) {
+		NSError *error = [self invalidScanning:[self geometryBlock:[@"placements: " stringByAppendingString:placements]]];
+		XCTAssertEqualObjects(error.userInfo[FxGripShaderMetadataErrorLineKey], @1, @"%@", placements);
+	}
+}
+
+/*! @abstract A draw area names two corner points, or a center point and a radius, and nothing else. */
+- (void)testDrawAreasAreValidated
+{
+	for (NSString *areas in @[@"4", @"[ 4 ]", @"[ {} ]", @"[ { corners: \"point\" } ]", @"[ { corners: [ \"point\" ] } ]",
+							  @"[ { corners: [ \"point\", \"length\" ] } ]", @"[ { corners: [ \"point\", \"computed\", \"point\" ] } ]",
+							  @"[ { corners: [ \"point\", \"computed\" ], radius: \"length\" } ]",
+							  @"[ { center: \"point\" } ]", @"[ { radius: \"length\" } ]", @"[ { center: \"length\", radius: \"length\" } ]",
+							  @"[ { center: \"point\", radius: \"percent\" } ]", @"[ { center: \"point\", radius: 4 } ]"]) {
+		NSError *error = [self invalidScanning:[self geometryBlock:[@"drawAreas: " stringByAppendingString:areas]]];
+		XCTAssertEqualObjects(error.userInfo[FxGripShaderMetadataErrorLineKey], @1, @"%@", areas);
+	}
+}
+
 /*! @abstract A discrete type may be a constant. */
 - (void)testADiscreteTypeMayBeAConstant
 {
@@ -477,7 +533,7 @@ static NSString *FxGripShaderParameterBlock(NSString *parameter)
 
 #pragma mark Pixel units
 
-/*! @abstract A float or integer record with a key may set pixelUnits. */
+/*! @abstract A float, integer, or point record with a key may set pixelUnits. */
 - (void)testAFloatOrIntegerMayUsePixelUnits
 {
 	FxGripShaderMetadata *metadata = [self scan:FxGripShaderBlock(
@@ -490,12 +546,12 @@ static NSString *FxGripShaderParameterBlock(NSString *parameter)
 	XCTAssertEqualObjects([metadata parameterForKey:@"radius"][kFxGripShaderProperty_PixelUnits], @YES);
 }
 
-/*! @abstract pixelUnits must be a boolean, needs a key, and applies only to a float or integer. */
+/*! @abstract pixelUnits must be a boolean, needs a key, and applies only to a float, integer, or point. */
 - (void)testPixelUnitsIsValidated
 {
 	[self invalidScanning:FxGripShaderParameterBlock(@"{ id: 1, type: \"float\", name: \"R\", key: \"r\", pixelUnits: 1 }")];
 	[self invalidScanning:FxGripShaderParameterBlock(@"{ id: 1, type: \"float\", name: \"R\", pixelUnits: true }")];
-	NSError *error = [self invalidScanning:FxGripShaderParameterBlock(@"{ id: 1, type: \"point\", name: \"C\", key: \"c\", pixelUnits: true }")];
+	NSError *error = [self invalidScanning:FxGripShaderParameterBlock(@"{ id: 1, type: \"rgb\", name: \"C\", key: \"c\", pixelUnits: true }")];
 
 	XCTAssertTrue([error.localizedDescription containsString:@"pixelUnits"]);
 }

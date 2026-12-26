@@ -48,7 +48,9 @@ NS_ASSUME_NONNULL_BEGIN
 	the primaries when the metadata declares rec709 or rec2020. An effect with no shader
 	pipeline passes its first source image through. An effect whose metadata declares frames
 	schedules the current frame and each declared frame as inputs. The geometry callbacks keep the inherited
-	default bounds. FxGripKernelEffect subclasses this effect to render a Slang compute
+	default bounds unless the metadata declares placements or draw areas. The output then covers the
+	sources, each placed image where the output shows it, and the draw areas, and a placed image loads the
+	region a tile shows. A subclass that overrides a geometry callback calls super to start from these. FxGripKernelEffect subclasses this effect to render a Slang compute
 	kernel in place of a fragment function.
 */
 @interface FxGripShaderEffect : FxGripTileableEffect <FxGripTileableEffectCoderState>

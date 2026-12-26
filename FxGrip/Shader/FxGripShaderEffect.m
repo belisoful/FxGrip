@@ -14,6 +14,7 @@
 
 #import "FxGripShaderEffect.h"
 #import "FxGripShaderEffectInternal.h"
+#import "FxGripShaderGeometry.h"
 #import "FxGripTileableEffect+Parameters.h"
 #import "FxGripTileableEffect+ColorGamut.h"
 #import "FxGripTileableEffect+Timing.h"
@@ -280,6 +281,12 @@
 					  atTime:(CMTime)renderTime
 					   error:(NSError * _Nullable *)outError
 {
+	FxGripShaderMetadata *metadata = self.shaderMetadata;
+	if (metadata.placements.count > 0 || metadata.drawAreas.count > 0) {
+		FxGripShaderValues *values = [self shaderValuesInCoder:pluginCoder];
+		FxGripShaderGeometry geometry = { metadata, values, sourceImages, destinationImage };
+		*destinationImageRect = FxGripShaderDestinationImageRect(geometry);
+	}
 	return YES;
 }
 
@@ -292,6 +299,17 @@
 				atTime:(CMTime)renderTime
 				 error:(NSError * _Nullable *)outError
 {
+	FxGripShaderMetadata *metadata = self.shaderMetadata;
+	if (metadata.placements.count == 0 || sourceImageIndex >= sourceImages.count) {
+		return YES;
+	}
+	FxGripShaderValues *values = [self shaderValuesInCoder:pluginCoder];
+	FxGripShaderGeometry geometry = { metadata, values, sourceImages, destinationImage };
+	FxImageTile *sourceImage = sourceImages[sourceImageIndex];
+	CGAffineTransform placement = CGAffineTransformIdentity;
+	if (FxGripShaderPlacementOfTile(geometry, sourceImage, &placement)) {
+		*sourceTileRect = FxGripShaderPlacedTileRect(geometry, sourceImage, placement, destinationTileRect);
+	}
 	return YES;
 }
 
