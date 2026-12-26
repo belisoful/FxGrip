@@ -99,7 +99,7 @@ static uint64_t FxGripMLFingerprintRows(uint64_t head, const uint8_t *base, size
 	SUPER_DEALLOC();
 }
 
-/*! Adds the FxGripMLCache extension to the inherited extensions so per-frame results persist. */
+/*! Adds the FxGripMLCache extension to the inherited extensions that holds per-frame results. */
 - (NSMutableArray<id<FxGripExtension>> *)loadExtensions
 {
 	NSMutableArray<id<FxGripExtension>> *extensions = [super loadExtensions];
@@ -378,6 +378,41 @@ static uint64_t FxGripMLFingerprintRows(uint64_t head, const uint8_t *base, size
 		[cache removeObjectForKey:FxGripMLCacheSourceKey(frameIndex.integerValue)];
 	}
 	[cache setObject:signature forKey:FxGripMLCacheSignatureKey];
+}
+
+#pragma mark Coder state
+
+/*! The ML pass encodes no state of its own. */
+- (BOOL)pluginCoder:(NSCoder * _Nonnull)coder
+			 atTime:(CMTime)renderTime
+			quality:(FxQuality)qualityLevel
+			  error:(NSError * _Nullable *)outError
+{
+	return YES;
+}
+
+/*! Keeps the base's bounds, the union of the sources. */
+- (BOOL)destinationImageRect:(FxRect *)destinationImageRect
+				sourceImages:(NSArray<FxImageTile *> *)sourceImages
+			destinationImage:(nonnull FxImageTile *)destinationImage
+				 pluginCoder:(NSCoder * _Nonnull)pluginCoder
+					  atTime:(CMTime)renderTime
+					   error:(NSError * _Nullable *)outError
+{
+	return YES;
+}
+
+/*! Keeps the base's region, which matches the destination tile. */
+- (BOOL)sourceTileRect:(FxRect *)sourceTileRect
+	  sourceImageIndex:(NSUInteger)sourceImageIndex
+		  sourceImages:(NSArray<FxImageTile *> *)sourceImages
+   destinationTileRect:(FxRect)destinationTileRect
+	  destinationImage:(FxImageTile *)destinationImage
+		   pluginCoder:(NSCoder * _Nonnull)pluginCoder
+				atTime:(CMTime)renderTime
+				 error:(NSError * _Nullable *)outError
+{
+	return YES;
 }
 
 /*! The FxGrip render entry point. Runs the ML pass on the first source tile. */

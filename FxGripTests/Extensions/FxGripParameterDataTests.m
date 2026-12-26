@@ -613,7 +613,7 @@ static NSMutableDictionary *FxGripPDataTestParameterUserInfo(FxParameterId param
 															   self.effect, nil)];
 
 	XCTAssertTrue(self.extension.isLoaded);
-	XCTAssertTrue(self.extension.data == stored);
+	XCTAssertEqualObjects(self.extension.data, stored);
 	XCTAssertEqual(self.getAPI.lastRequestedParameter, (FxParameterId)kFxParameterId_ParameterData);
 	XCTAssertEqualObjects([self.extension storedSelector:kPDataTestParamA], @"storedSelector");
 }
@@ -640,6 +640,58 @@ static NSMutableDictionary *FxGripPDataTestParameterUserInfo(FxParameterId param
 
 	XCTAssertFalse(self.extension.isLoaded);
 	XCTAssertEqual(self.getAPI.requestCount, (NSUInteger)1);
+}
+
+/*! @abstract A document's records arrive as immutable dictionaries, and the store still takes later changes. */
+- (void)testRecordsReadFromTheDocumentTakeLaterChanges
+{
+	self.getAPI.storedValue = @{ @(kPDataTestParamA): @{ kFxParameterProperty_Name: @"Stored" } };
+
+	[self.extension extAddedToDocument:FxGripPDataTestNotification(FxGripTileableEffectAddedToDocumentName,
+															   self.effect, nil)];
+	[self.extension setObject:@"value" forKey:@"custom" toParameter:kPDataTestParamA];
+	[self seedParameter:kPDataTestParamB];
+
+	XCTAssertEqualObjects([self.extension objectForKey:@"custom" fromParameter:kPDataTestParamA], @"value");
+	XCTAssertEqual(self.extension.data.count, (NSUInteger)2);
+}
+
+/*! @abstract A document value that is no dictionary leaves the store unloaded, and an entry that is no record is skipped. */
+- (void)testAValueThatHoldsNoRecordsIsNotAdopted
+{
+	self.getAPI.storedValue = @"not a store";
+	[self.extension extAddedToDocument:FxGripPDataTestNotification(FxGripTileableEffectAddedToDocumentName,
+															   self.effect, nil)];
+	XCTAssertFalse(self.extension.isLoaded);
+
+	self.getAPI.storedValue = @{ @(kPDataTestParamA): @"not a record", @"text": @{}, @(kPDataTestParamB): @{} };
+	[self.extension extAddedToDocument:FxGripPDataTestNotification(FxGripTileableEffectAddedToDocumentName,
+															   self.effect, nil)];
+	XCTAssertEqualObjects(self.extension.data, @{ @(kPDataTestParamB): @{} });
+}
+
+/*! @abstract A flush leaves out the entries the document cannot give back, so the rest of the store survives an archive. */
+- (void)testAFlushWritesOnlyEntriesTheDocumentGivesBack
+{
+	[self seedParameter:kPDataTestParamA];
+	[self.extension setObject:@[@"One", @"Two"] forKey:kFxParameterProperty_MenuItems toParameter:kPDataTestParamA];
+	[self.extension setObject:NSObject.new forKey:@"object" toParameter:kPDataTestParamA];
+	[self.extension setObject:@[@"One", NSObject.new] forKey:@"mixed" toParameter:kPDataTestParamA];
+	[self.extension setObject:[NSAttributedString.alloc initWithString:@"text"] forKey:kFxParameterProperty_Default toParameter:kPDataTestParamA];
+
+	[self.extension extFlush:FxGripPDataTestNotification(FxGripTileableEffectFlushName, self.effect, nil)];
+
+	NSError *error = nil;
+	NSData *archived = [NSKeyedArchiver archivedDataWithRootObject:self.setAPI.values.lastObject requiringSecureCoding:YES error:&error];
+	XCTAssertNotNil(archived, @"%@", error);
+	NSDictionary *read = [NSKeyedUnarchiver unarchivedObjectOfClasses:self.extension.dataClasses fromData:archived error:&error];
+	NSDictionary *record = read[@(kPDataTestParamA)];
+	XCTAssertEqualObjects(record[kFxParameterProperty_Name], @"Test Parameter", @"%@", error);
+	XCTAssertEqualObjects(record[kFxParameterProperty_MenuItems], (@[@"One", @"Two"]));
+	XCTAssertNil(record[@"object"]);
+	XCTAssertNil(record[@"mixed"]);
+	XCTAssertNil(record[kFxParameterProperty_Default]);
+	XCTAssertNotNil([self.extension objectForKey:@"object" fromParameter:kPDataTestParamA]);
 }
 
 #pragma mark Direct Record Access

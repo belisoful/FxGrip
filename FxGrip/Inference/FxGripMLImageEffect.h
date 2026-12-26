@@ -47,7 +47,7 @@ NS_ASSUME_NONNULL_BEGIN
 	as safe to run per frame with a heavy model until that caching is in place.
  @todo this should support one or multiple prior frames, or have that feature in a separate class (or sub class)
 */
-@interface FxGripMLImageEffect : FxGripTileableEffect
+@interface FxGripMLImageEffect : FxGripTileableEffect <FxGripTileableEffectCoderState>
 
 /*! The engine that runs the model. Defaults to defaultInferenceBackend; setting nil restores that
 	default. */
@@ -81,8 +81,8 @@ NS_ASSUME_NONNULL_BEGIN
 				result and reuses it on the next render of the same frame with the same source. An
 				edit upstream of the effect changes the source of a frame, and that frame runs
 				again while the others stay cached. The FxGripMLCache extension
-				persists the cache and spills it to the project media folder, so an expensive
-				result survives a reopen. Switching the backend or changing a parameter changes
+				holds the cache for the life of the instance and spills it to the project media
+				folder when there is one. Switching the backend or changing a parameter changes
 				the cache signature and clears the cache.
 */
 @property (nonatomic, assign) BOOL cacheEnabled;

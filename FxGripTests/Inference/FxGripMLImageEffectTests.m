@@ -10,6 +10,9 @@
 
 #import <XCTest/XCTest.h>
 #import <FxGrip/FxGripMLImageEffect.h>
+#import <FxGrip/FxGripMLImageGenerator.h>
+#import <FxGrip/FxGripMLVideoEffect.h>
+#import <FxGrip/FxGripMLVideoGenerator.h>
 #import <FxGrip/FxGripInferenceBackend.h>
 #import <FxGrip/FxGripInferenceRequest.h>
 #import <FxGrip/FxGripInferenceResult.h>
@@ -894,6 +897,37 @@ static CMTime FxGripMLCacheFrame(int64_t value)
 }
 
 #pragma mark The render entry point
+
+/*! @abstract The host's own render call reaches the model through the plugin state, and the output lands in the destination tile. */
+- (void)testTheHostRenderCallRunsTheModel
+{
+	XCTSkipIf(self.device == nil, @"No Metal device.");
+	FxGripMLStubBackend *backend = FxGripMLStubBackend.new;
+	backend.stagedResult = [FxGripInferenceResult resultWithOutputs:@{ @"image": @"OUTPUT" }];
+	FxGripMLTestEffect *effect = [FxGripMLTestEffect.alloc initWithAPIManager:(id _Nonnull)nil];
+	effect.inferenceBackend = backend;
+	effect.cacheEnabled = NO;
+	FxImageTile *source = [self tileWithBounds:(FxRect){ 0, 0, 8, 8 }];
+	FxImageTile *destination = [self tileWithBounds:(FxRect){ 0, 0, 8, 8 }];
+	NSData *state = nil;
+	NSError *error = nil;
+
+	XCTAssertTrue([effect pluginState:&state atTime:FxGripMLTestTime() quality:kFxQuality_HIGH error:&error], @"%@", error);
+	XCTAssertTrue([effect renderDestinationImage:destination sourceImages:@[source] pluginState:state
+										  atTime:FxGripMLTestTime() error:&error], @"%@", error);
+
+	XCTAssertEqual(backend.runCount, (NSUInteger)1);
+	XCTAssertEqualObjects(effect.capturedOutput, @"OUTPUT");
+}
+
+/*! @abstract Every ML effect takes the coder render path, which the base checks before it calls the pass. */
+- (void)testEveryMLEffectTakesTheCoderRenderPath
+{
+	for (Class effectClass in @[ FxGripMLImageEffect.class, FxGripMLImageGenerator.class,
+								 FxGripMLVideoEffect.class, FxGripMLVideoGenerator.class ]) {
+		XCTAssertTrue([effectClass conformsToProtocol:@protocol(FxGripTileableEffectCoderState)], @"%@", effectClass);
+	}
+}
 
 /*! @abstract renderDestinationImage:sourceImages:pluginCoder:atTime:error: runs the pass on the first source tile. */
 - (void)testTheRenderEntryPointUsesTheFirstSourceTile

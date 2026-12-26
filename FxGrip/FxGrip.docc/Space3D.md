@@ -155,7 +155,9 @@ own). The same frame reproduces in any order.
 Three modes trade cost against storage. `Recompute` runs the whole catch-up on every render.
 `SessionCache` memoizes each step's body transforms and replays them, so the simulation runs once
 per step. Adding the ``FxGripPhysicsBake`` extension swaps the session store for one backed by an
-`FxGripFrameData`, so the bake fills lazily as frames render and persists with the document; the
+`FxGripFrameData`, so the bake fills lazily as frames render. The extension loads a bake the document
+holds. The framework does not write one: an effect that keeps its bake writes `physicsBakeData` to the
+`kFxParameterId_PhysicsBake` parameter inside a host callback that allows a write. The
 records are a transform per dynamic body per frame and stay inline with no media-folder spill. A
 body is cached by its node name, so name any body to bake.
 

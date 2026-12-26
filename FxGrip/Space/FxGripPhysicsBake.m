@@ -24,7 +24,7 @@
 #import "FxGrip_ARC.h"
 
 /*!
-	@abstract	The extension that persists per-frame body transforms with the document.
+	@abstract	The extension that owns per-frame body transforms.
 	@discussion	Introduced in FxGrip 0.1.0. The extension owns an FxGripFrameData, adds the hidden bake
 				parameter, and wires the frame data into the physics backend's simulation store.
 */

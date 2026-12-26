@@ -7,7 +7,7 @@
 	@abstract   The extension that owns an ML effect's per-frame inference cache.
 	@discussion Introduced in FxGrip 0.1.0. The extension registers a hidden custom parameter whose
 	            value is an FxGripFrameData, loads it from the document, and attaches the project
-	            media cache so cached inference outputs spill to disk and survive a reopen.
+	            media cache so cached inference outputs spill to disk.
 */
 
 #ifndef FxGripMLCache_h
@@ -24,8 +24,9 @@
 				(`kFxParameterId_MLCache`) whose value is an FxGripFrameData, loads it from the
 				document when the effect is added, and attaches the project media cache so cached
 				frames spill to disk. The records are FxGripImageBuffer copies of inference
-				outputs, keyed by frame, so a multi-second model runs once per frame and survives
-				a reopen.
+				outputs, keyed by frame, so a multi-second model runs once per frame. The framework
+				does not write the parameter: the cache lasts as long as the instance unless the
+				effect writes mlCacheData.
 
 	FxGripMLImageEffect loads this extension and reads and writes the cache through
 	the effect's mlCacheData.

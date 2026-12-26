@@ -4,11 +4,11 @@
 	@author     belisoful
 	@date       2026-09-06
 	@header     FxGripPhysicsBake
-	@abstract   The extension that persists a deterministic physics simulation with the document.
+	@abstract   The extension that owns the frames of a deterministic physics simulation.
 	@discussion Introduced in FxGrip 0.1.0. This file declares the custom-parameter extension that stores
 	            per-frame body transforms and the effect-side category that loads and reads it. The
 	            bake backs the physics backend's simulation store, so the simulation fills lazily as
-	            frames render and survives a document reopen.
+	            frames render.
 */
 
 #ifndef FxGripPhysicsBake_h
@@ -20,13 +20,13 @@
 
 /*!
 	@class      FxGripPhysicsBake
-	@abstract   The extension that persists a physics simulation's per-frame body transforms with the
-				document.
+	@abstract   The extension that owns a physics simulation's per-frame body transforms.
 	@discussion Introduced in FxGrip 0.1.0. Registers the hidden Physics Bake custom parameter
 				(`kFxParameterId_PhysicsBake`) whose value is an `FxGripFrameData`, loads it from the
 				document when the effect is added, and hands an `FxGripFrameData`-backed store to the
 				effect's `installPhysicsSimulationStore:`. The catch-up simulation then fills the
-				store lazily as frames render, and the bake survives a reopen. The records are small
+				store lazily as frames render. The framework does not write the parameter: an effect
+				that keeps its bake with the document writes physicsBakeData. The records are small
 				(a body transform per dynamic body per frame), so they stay inline in the parameter
 				with no media-folder spill.
 
@@ -37,7 +37,7 @@
 
 	A space effect opts in by adding this extension in `loadExtensions`
 	(`newPhysicsBakeExtension`). Without it, a physics backend uses its default in-memory
-	session cache, which does not persist.
+	session cache.
 */
 @interface FxGripPhysicsBake : FxGripCustomExtension
 

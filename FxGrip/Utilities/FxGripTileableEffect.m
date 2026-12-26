@@ -29,6 +29,7 @@
 #import <BEFoundation/BEMutable.h>
 #import <BEFoundation/NSNotification+MutableUserInfo.h>
 #import "FxGripParameterData.h"
+#import "FxGripCustomExtension.h"
 
 #import "FxGripPluginInfo.h"
 #import "FxGripInstanceTracker.h"
@@ -855,8 +856,11 @@
 	@param		parameterID	The custom parameter's ID.
 	@return		The set of value classes, or nil when the parameter declares none.
 	@discussion	Introduced in FxGrip 0.1.0. The instance-meta parameter contributes
-				FxGripMetaManager and its registered classes. Any other custom parameter reads its
-				value classes from the parameter class registered for its configured type. */
+				FxGripMetaManager and its registered classes. The parameter of an installed
+				custom extension contributes the extension's dataClasses. Any other custom
+				parameter reads its value classes from the parameter class registered for its
+				configured type. Final Cut Pro answers a read with nil when a class in the value
+				is not declared here (Q-FCP-016). */
 // @optional
 - (NSSet<Class>*)classesForCustomParameterID:(UInt32)parameterID
 {
@@ -864,6 +868,12 @@
 		NSMutableSet<Class> *classes = [NSMutableSet setWithObject:FxGripMetaManager.class];
 		[classes unionSet:FxGripMetaManager.classesForParameter.set];
 		return classes.copy;
+	}
+	for (id<FxGripExtension> extension in self.extensions.allValues) {
+		if ([extension isKindOfClass:FxGripCustomExtension.class]
+			&& ((FxGripCustomExtension *)extension).parameterID == parameterID) {
+			return ((FxGripCustomExtension *)extension).dataClasses;
+		}
 	}
 	// The parameter class registered for the configured type declares its value classes.
 	NSDictionary *configuration = [self configurationForParameter:parameterID];

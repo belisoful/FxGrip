@@ -1,6 +1,6 @@
 # ML Cache
 
-Own an ML effect's per-frame inference cache, backed by the project media cache so results survive a reopen.
+Own an ML effect's per-frame inference cache, so a model runs once per frame.
 
 ## Overview
 
@@ -12,7 +12,12 @@ inference outputs, keyed by frame, so a multi-second model runs once per frame. 
 
 The extension registers a hidden custom parameter (`kFxParameterId_MLCache`) whose value is
 the frame data, loads it from the document when the effect is added, and attaches the project
-media cache so cached frames spill to disk and survive a reopen.
+media cache so cached frames spill to disk.
+
+The framework does not write the parameter, so the cache lasts as long as the effect instance. An
+effect that keeps its cache with the document writes `mlCacheData` to the parameter inside a host
+callback that allows a write. The records of a store without a media folder go into the document
+whole.
 
 ## What it observes
 

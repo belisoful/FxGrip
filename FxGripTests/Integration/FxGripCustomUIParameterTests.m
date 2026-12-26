@@ -10,6 +10,7 @@
 
 #import <XCTest/XCTest.h>
 #import <AppKit/AppKit.h>
+#import <Metal/Metal.h>
 #import "FxGripParameterClassTestSupport.h"
 #import <FxGrip/FxGripTypes.h>
 #import <FxGrip/FxGripAPINotifications.h>
@@ -27,6 +28,13 @@
 #import <FxGrip/FxGripTileableEffect.h>
 #import <FxGrip/FxGripTileableEffect+CustomUI.h>
 #import <FxGrip/FxGripTileableEffect+Parameters.h>
+#import <FxGrip/FxGripAnalysis.h>
+#import <FxGrip/FxGripFrameData.h>
+#import <FxGrip/FxGripImageBuffer.h>
+#import <FxGrip/FxGripMLCache.h>
+#import <FxGrip/FxGripMLClip.h>
+#import <FxGrip/FxGripParameterData.h>
+#import <FxGrip/FxGripPhysicsBake.h>
 
 #pragma mark - Probes for the classes behind the uninstallable header
 
@@ -257,6 +265,22 @@ static Class FxGripCustomUITestRandomViewClass(void)
 - (id<FxGripParameter>)objectAtIndexedSubscript:(NSInteger)index
 {
 	return self.stagedParameters[@(index)];
+}
+
+@end
+
+/*! Installs every extension that keeps its data in a hidden custom parameter. */
+@interface FxGripCustomUITestHiddenDataEffect : FxGripCustomUITestHostEffect
+@end
+
+@implementation FxGripCustomUITestHiddenDataEffect
+
+- (NSMutableArray<id<FxGripExtension>> *)loadExtensions
+{
+	NSMutableArray *extensions = [super loadExtensions];
+	[extensions addObjectsFromArray:@[ FxGripMLClip.new, FxGripMLCache.new, FxGripAnalysis.new,
+									   FxGripPhysicsBake.new, FxGripParameterData.new ]];
+	return extensions;
 }
 
 @end
@@ -614,6 +638,61 @@ static Class FxGripCustomUITestRandomViewClass(void)
 	FxGripCustomUITestHostEffect *effect = [self makeConfiguredEffect];
 
 	XCTAssertNil([effect classesForCustomParameterID:kCustomUITestUnconfigured]);
+}
+
+/*! A frame store with a header entry, a dictionary record and an image record. */
+- (FxGripFrameData *)makeFrameData
+{
+	FxGripFrameData *frameData = FxGripFrameData.new;
+	[frameData setObject:@{ @"value": @1, @"timescale": @24 } forKey:kFxGripFrameDataKey_FrameDuration];
+	[frameData setRecord:@{ @"transforms": [NSData dataWithBytes:"abcd" length:4] } atIndex:3];
+	id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+	if (device != nil) {
+		MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA16Float width:4 height:4 mipmapped:NO];
+		descriptor.storageMode = MTLStorageModeShared;
+		[frameData setRecord:[FxGripImageBuffer bufferWithTexture:[device newTextureWithDescriptor:descriptor]
+													  compression:FxGripCompressionNone] atIndex:4];
+	}
+	return frameData;
+}
+
+/*! @abstract The value of every hidden data parameter survives a secure archive read with the classes the effect declares for it (Q-FCP-016). */
+- (void)testHiddenDataSurvivesAnArchiveReadWithTheDeclaredClasses
+{
+	FxGripCustomUITestHiddenDataEffect *effect = [FxGripCustomUITestHiddenDataEffect.alloc initWithAPIManager:(id _Nonnull)nil];
+	FxGripFrameData *frameData = [self makeFrameData];
+	NSDictionary<NSNumber *, id> *values = @{
+		@(kFxParameterId_MLClip): @{ @"clipURL": @"file:///clip.mov" },
+		@(kFxParameterId_MLCache): frameData,
+		@(kFxParameterId_AnalysisData): frameData,
+		@(kFxParameterId_PhysicsBake): frameData,
+		@(kFxParameterId_ParameterData): @{ @5: @{ kFxParameterProperty_Name: @"Level", kFxParameterProperty_MenuItems: @[@"One"] } },
+	};
+	for (NSNumber *parameterID in values) {
+		NSSet<Class> *classes = [effect classesForCustomParameterID:parameterID.unsignedIntValue];
+		XCTAssertNotNil(classes, @"%@", parameterID);
+		NSError *error = nil;
+		NSData *archived = [NSKeyedArchiver archivedDataWithRootObject:values[parameterID] requiringSecureCoding:YES error:&error];
+		XCTAssertNotNil(archived, @"%@ %@", parameterID, error);
+		id read = classes != nil ? [NSKeyedUnarchiver unarchivedObjectOfClasses:classes fromData:archived error:&error] : nil;
+		XCTAssertNotNil(read, @"%@ %@", parameterID, error);
+		if (values[parameterID] == frameData) {
+			XCTAssertTrue([read isKindOfClass:FxGripFrameData.class], @"%@", parameterID);
+			XCTAssertEqualObjects([read frameIndexes], frameData.frameIndexes, @"%@", parameterID);
+			XCTAssertEqualObjects([read recordAtIndex:3], [frameData recordAtIndex:3], @"%@", parameterID);
+		} else {
+			XCTAssertEqualObjects(read, values[parameterID], @"%@", parameterID);
+		}
+	}
+}
+
+/*! @abstract The parameter of an extension that is not installed declares no value classes. */
+- (void)testAnExtensionThatIsNotInstalledDeclaresNoClasses
+{
+	FxGripCustomUITestHostEffect *effect = [self makeConfiguredEffect];
+
+	XCTAssertNil([effect classesForCustomParameterID:kFxParameterId_MLCache]);
+	XCTAssertNil([effect classesForCustomParameterID:kFxParameterId_AnalysisData]);
 }
 
 #pragma mark Parameter views

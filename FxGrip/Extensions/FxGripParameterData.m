@@ -228,17 +228,29 @@
 	@method		extAddedToDocument:
 	@abstract	Loads the stored records from the document's custom parameter.
 	@discussion	Introduced in FxGrip 0.1.0. The store is loaded only when it was not already seeded
-				before the document load. */
+				before the document load. The host decodes immutable dictionaries, so the store
+				holds mutable copies of the records. An entry that is no record is skipped. */
 - (void)extAddedToDocument:(nonnull NSNotification*)notification
 {
 	_documentAdded = YES;
 	if (!self.isLoaded) {
-		id <NSCopying, NSSecureCoding> object = nil;
+		NSObject<NSCopying, NSSecureCoding> *object = nil;
 		
 		[self.effect.apiManager.paramGetAPIv6 getCustomParameterValue:&object fromParameter:self.parameterID atTime:kCMTimeZero];
+		if (![object isKindOfClass:NSDictionary.class]) {
+			return;
+		}
+		NSDictionary *stored = (NSDictionary *)object;
+		NSMutableDictionary<NSNumber*, NSMutableDictionary<NSString*, id>*> *records = [NSMutableDictionary dictionaryWithCapacity:stored.count];
+		for (id pid in stored) {
+			id record = stored[pid];
+			if ([pid isKindOfClass:NSNumber.class] && [record isKindOfClass:NSDictionary.class]) {
+				records[pid] = [NSMutableDictionary dictionaryWithDictionary:record];
+			}
+		}
 		@synchronized (self) {
 			if (!_pData) {
-				_pData = (NSMutableDictionary<NSNumber*, NSMutableDictionary<NSString*, id>*>*)object;
+				_pData = NARC_RETAIN(records);
 			}
 		}
 	}
@@ -358,10 +370,23 @@
 }
 
 
+/*! YES when a value survives a secure archive read with classes. One entry that does not, such as a
+	tagged menu entry or the default value of a custom parameter, makes the host read the whole
+	store as nil. */
+static BOOL FxGripParameterDataIsStorable(id value, NSSet<Class> *classes)
+{
+	if ([value isKindOfClass:NSString.class] || [value isKindOfClass:NSNumber.class]) {
+		return YES;
+	}
+	NSData *archived = [NSKeyedArchiver archivedDataWithRootObject:value requiringSecureCoding:YES error:NULL];
+	return archived != nil && [NSKeyedUnarchiver unarchivedObjectOfClasses:classes fromData:archived error:NULL] != nil;
+}
+
 /*!
 	@method		extFlush:
 	@abstract	Persists the store to the custom parameter when it has unsaved changes.
-	@discussion	Introduced in FxGrip 0.1.0. Returns when the store is clean or absent. */
+	@discussion	Introduced in FxGrip 0.1.0. Returns when the store is clean or absent. An entry the
+				document cannot give back stays out of the written value and remains in the store. */
 - (void)extFlush:(nonnull NSNotification*)notification
 {
 	NSMutableDictionary<NSNumber*, NSMutableDictionary<NSString*, id>*> *snapshot = nil;
@@ -374,6 +399,14 @@
 		snapshot = [NSMutableDictionary dictionaryWithCapacity:_pData.count];
 		for (NSNumber *pid in _pData) {
 			snapshot[pid] = NARC_AUTORELEASE([_pData[pid] mutableCopy]);
+		}
+	}
+	NSSet<Class> *classes = self.dataClasses;
+	for (NSMutableDictionary<NSString*, id> *record in snapshot.objectEnumerator) {
+		for (NSString *key in record.allKeys) {
+			if (!FxGripParameterDataIsStorable(record[key], classes)) {
+				[record removeObjectForKey:key];
+			}
 		}
 	}
 	// The host may answer by asking for render state on another thread, which reads the records, so the

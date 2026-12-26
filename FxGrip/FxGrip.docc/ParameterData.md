@@ -21,12 +21,14 @@ record keys alias the parameter property keys the payloads carry: `kExtParameter
 - Add parameters → registers the hidden ParameterData custom parameter. It carries no state,
   is never presented or animated, and stays out of the debug view.
 - Parameter add → copies the parameter's configuration into the store, keyed by ID.
-- Added to document → loads the stored records from the custom parameter.
+- Added to document → loads the stored records from the custom parameter when the add pass seeded
+  none, as for a duplicated instance. Seeded records stay.
 - Get flags → merges the stored app-mask flag bits into the flags the read reports.
 - Set flags → recaptures the app-mask flags on a write, dropping temporary bits first.
 - Set menu → recaptures the menu items on a write.
 - Parameter remove → drops the parameter's record.
-- Flush → persists the store to the custom parameter when it has unsaved changes.
+- Flush → persists the store to the custom parameter when it has unsaved changes. An entry that a
+  secure archive cannot give back, such as a tagged menu entry, stays out of the written value.
 
 ## Notification priorities
 

@@ -49,6 +49,10 @@ Foundation and FxGrip value types. A subclass adds its own value classes by over
 `dataClasses` and unioning them onto `super.dataClasses`. `addParameter:toEffect:` adds a
 custom parameter described by a dictionary to the effect.
 
+The effect answers the host's `classesForCustomParameterID:` with the `dataClasses` of the
+installed extension that owns the parameter. Final Cut Pro reads a value as nil when it holds an
+object of an undeclared class.
+
 ## The toggle extension
 
 ``FxGripToggleExtension`` is an ``FxGripParameterExtension-class`` that conforms to

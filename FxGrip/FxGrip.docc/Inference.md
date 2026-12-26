@@ -144,8 +144,8 @@ enum : UInt32 {
 
 Inference is too slow to run per frame, and a model's output is a pure function of the frame
 and parameters. ``FxGripMLImageEffect`` caches each output by frame through the
-``FxGripMLCache`` extension, which stores results in the project media folder so an expensive
-result survives a reopen. Switching the backend or changing a parameter clears the cache.
+``FxGripMLCache`` extension for the life of the effect instance. Large outputs go to the project
+media folder when there is one. Switching the backend or changing a parameter clears the cache.
 Each stored output carries a fingerprint of its source pixels
 (`cacheSourceFingerprintForTile:`). A render whose source differs at that frame runs the model
 again and replaces the one output. An output stored without a fingerprint also runs again.
