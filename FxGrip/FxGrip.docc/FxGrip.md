@@ -113,6 +113,7 @@ FxGrip is adoptable in layers. A plug-in links one utility, wraps the host API, 
 - <doc:Licensing>
 - <doc:Analysis>
 - <doc:MLCache>
+- <doc:MLClip>
 - <doc:Window>
 
 ### Utility classes

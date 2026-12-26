@@ -167,6 +167,7 @@ extensions come through. ``extensionsFlush`` runs the pending flush across all o
 - ``newLicensingExtension``
 - ``newMetaExtension``
 - ``newMLCacheExtension``
+- ``newMLClipExtension``
 - ``newParameterDataExtension``
 - ``newPhysicsBakeExtension``
 - ``newRegressionExtension``
@@ -186,6 +187,7 @@ extensions come through. ``extensionsFlush`` runs the pending flush across all o
 - ``hasDebugMenu``
 - ``hasMeta``
 - ``hasMLCache``
+- ``hasMLClip``
 - ``hasPhysicsBake``
 - ``hasWindowExtension``
 - ``isGoogleAnalyticsInstalled``

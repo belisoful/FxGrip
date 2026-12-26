@@ -13,6 +13,8 @@
 */
 
 #import "FxGripMLVideoEffect.h"
+#import "FxGripMLVideoEffect+Clip.h"
+#import "FxGripMLClip.h"
 #import "FxGripInferenceRequest.h"
 #import "FxGripInferenceResult.h"
 #import "FxGripErrors.h"
@@ -54,6 +56,14 @@
 	NARC_RELEASE(_generationError);
 	NARC_RELEASE(_generationQueue);
 	SUPER_DEALLOC();
+}
+
+/*! Adds the FxGripMLClip extension to the inherited extensions so the clip is saved with the effect. */
+- (NSMutableArray<id<FxGripExtension>> *)loadExtensions
+{
+	NSMutableArray<id<FxGripExtension>> *extensions = [super loadExtensions];
+	[extensions addObject:(id<FxGripExtension>)[self newMLClipExtension]];
+	return extensions;
 }
 
 #pragma mark State
@@ -106,7 +116,7 @@
 	}
 }
 
-/*! Moves the state under the lock and fires the change hook outside it. */
+/*! Moves the state under the lock, then saves a clip that changed and fires the change hook outside it. */
 - (void)moveToState:(FxGripMLVideoState)state
 		   progress:(double)progress
 			clipURL:(nullable NSURL *)clipURL
@@ -122,7 +132,29 @@
 	NARC_RELEASE(_generationError);
 	_generationError = retainedError;
 	[_stateLock unlock];
+	[self.mlClip saveClip];
 	[self generationStateDidChange];
+}
+
+- (void)fxg_restoreClipURL:(NSURL *)clipURL
+{
+	[_stateLock lock];
+	if (_generationToken == 0) {
+		_state = FxGripMLVideoStateReady;
+		_progress = 1.0;
+		NARC_RELEASE(_clipURL);
+		_clipURL = [clipURL copy];
+	}
+	[_stateLock unlock];
+}
+
+- (BOOL)fxg_getSettledClipURL:(NSURL * _Nullable * _Nonnull)clipURL
+{
+	[_stateLock lock];
+	*clipURL = NARC_RETAIN_AUTORELEASE(_clipURL);
+	BOOL settled = _state != FxGripMLVideoStateGenerating;
+	[_stateLock unlock];
+	return settled;
 }
 
 /*! The state-change hook. The default does nothing; a subclass mirrors the state and invalidates. */

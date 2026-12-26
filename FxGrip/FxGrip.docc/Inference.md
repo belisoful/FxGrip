@@ -52,6 +52,12 @@ frame samples the generated clip through
 renderFrameFromGeneratedClip:toDestinationTile:atTime:error:. The clip output is read as an
 NSURL, a path string, or any object with a fileURL, which admits an InferKit video asset.
 
+The ``FxGripMLClip`` extension saves the clip's URL in a hidden custom parameter. A reopened or
+duplicated effect is ready with its clip, without a run and without a call to
+generationStateDidChange. The document keeps the previous clip while a generation runs. A failed
+run, a cancel, and a reset remove it. The clip file stays where the backend wrote it, so a backend
+writes it to a folder that outlives the session.
+
 ``FxGripMLImageGenerator`` and ``FxGripMLVideoGenerator`` are the generator counterparts: no
 source clip, the generator tile geometry, and a placeholder seam in place of the
 source-unchanged fallback.
@@ -153,6 +159,7 @@ again and replaces the one output. An output stored without a fingerprint also r
 - ``FxGripMLImageGenerator``
 - ``FxGripMLVideoGenerator``
 - ``FxGripMLCache``
+- ``FxGripMLClip``
 
 ### The seam
 

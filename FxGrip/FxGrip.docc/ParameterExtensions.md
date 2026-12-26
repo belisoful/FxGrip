@@ -13,8 +13,8 @@ to the effect and behaves as one of its parameters. Three base classes cover the
 - ``FxGripCustomExtension`` models a custom-value parameter.
 - ``FxGripToggleExtension`` models a boolean toggle parameter.
 
-The stock extensions ``FxGripMeta``, ``FxGripParameterData``, ``FxGripMLCache``, and
-``FxGripAnalysis`` subclass ``FxGripCustomExtension``.
+The stock extensions ``FxGripMeta``, ``FxGripParameterData``, ``FxGripMLCache``,
+``FxGripMLClip``, and ``FxGripAnalysis`` subclass ``FxGripCustomExtension``.
 
 ## The base parameter extension
 

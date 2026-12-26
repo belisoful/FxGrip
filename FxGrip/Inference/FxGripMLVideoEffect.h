@@ -10,7 +10,8 @@
 	            owns that lifecycle: the state moves Idle to Generating to Ready or Failed on the
 	            generation queue. While the clip is not ready, rendering draws the source unchanged.
 	            Once ready, rendering delegates each frame to the clip-sampling seam. The per-frame
-	            cache is disabled because the clip file is the cache.
+	            cache is disabled because the clip file is the cache. The document holds the clip's
+	            location, so a ready clip survives a reopen.
 */
 
 #ifndef FxGripMLVideoEffect_h
@@ -53,6 +54,12 @@ typedef NS_ENUM(NSInteger, FxGripMLVideoState) {
 	a file-path or URL string, or any object with a fileURL, which admits an InferKit
 	video asset without naming its class. The per-frame cache is disabled; the clip
 	file is the cache.
+
+	The FxGripMLClip extension saves the clip's URL in a hidden parameter. An effect that
+	joins its document with a saved clip is ready at once, and generationStateDidChange does
+	not fire. The document keeps the previous clip while a generation runs. A failed run, a
+	cancel, and a reset remove it. A clip file that is gone renders as
+	renderFrameFromGeneratedClip:toDestinationTile:atTime:error: decides.
 */
 @interface FxGripMLVideoEffect : FxGripMLImageEffect
 

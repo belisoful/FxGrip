@@ -812,6 +812,7 @@ typedef NS_ENUM(NSInteger, FxParameterType) {
 #define kFxParameterId_TopLevelGroup		0
 
 
+#define kFxParameterId_MLClip				(9990)
 #define kFxParameterId_AboutMenu			(9991)
 #define kFxParameterId_PhysicsBake			(9992)
 #define kFxParameterId_MLCache				(9993)

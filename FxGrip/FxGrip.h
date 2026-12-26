@@ -50,6 +50,7 @@ FOUNDATION_EXPORT const unsigned char FxGripVersionString[];
 #import <FxGrip/FxGripMeta.h>
 #import <FxGrip/FxGripAnalysis.h>
 #import <FxGrip/FxGripMLCache.h>
+#import <FxGrip/FxGripMLClip.h>
 #import <FxGrip/FxGripWindow.h>
 #import <FxGrip/FxGripExtensionSystem.h>
 #import <FxGrip/FxGripParameterData.h>

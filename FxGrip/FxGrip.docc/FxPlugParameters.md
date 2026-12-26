@@ -290,6 +290,7 @@ per-class defaults appear with each class in <doc:StandardValueParameters>.
 - ``kFxParameterId_InstanceMeta``
 - ``kFxParameterId_Licensing``
 - ``kFxParameterId_MLCache``
+- ``kFxParameterId_MLClip``
 - ``kFxParameterId_Maximum``
 - ``kFxParameterId_Minimum``
 - ``kFxParameterId_None``
