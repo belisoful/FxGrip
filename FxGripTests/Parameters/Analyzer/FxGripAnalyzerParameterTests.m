@@ -73,8 +73,6 @@ static const FxParameterId kAnalyzerTestParameter = 61;
 @property (nonatomic, strong) FxGripAnalyzerTestAPIManager *stubAPIManager;
 @end
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wprotocol"
 @implementation FxGripAnalyzerTestEffect
 
 - (NSPriorityNotificationCenter *)notifier
@@ -104,7 +102,6 @@ static const FxParameterId kAnalyzerTestParameter = 61;
 }
 
 @end
-#pragma clang diagnostic pop
 
 @interface FxGripAnalyzerParameterTests : XCTestCase
 @property (nonatomic, strong) FxGripParamClassTestEffect *effect;

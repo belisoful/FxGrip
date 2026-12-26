@@ -37,6 +37,29 @@
 */
 @interface FxGripTileableEffect (Analyze)
 
+#pragma mark FxAnalyzer
+
+/*! Reports the time range the pass covers. The default requests the whole input; override to narrow it. */
+- (BOOL)desiredAnalysisTimeRange:(CMTimeRange *_Nonnull)desiredRange
+		   forInputWithTimeRange:(CMTimeRange)inputTimeRange
+						   error:(NSError *_Nullable *_Nullable)error;
+
+/*! Prepares the pass and stores the frame duration with the frame data. An override calls super. */
+- (BOOL)setupAnalysisForTimeRange:(CMTimeRange)analysisRange
+					frameDuration:(CMTime)frameDuration
+							error:(NSError *_Nullable *_Nullable)error;
+
+/*! Analyzes one frame through analyzeImageTile:atTime:frameIndex:error:, stores its record, and runs the
+	object trackers. A subclass overrides that hook in place of this method. */
+- (BOOL)analyzeFrame:(nonnull FxImageTile *)frame
+			  atTime:(CMTime)frameTime
+			   error:(NSError *_Nullable *_Nullable)error;
+
+/*! Ends the pass and persists the frame data. An override calls super. */
+- (BOOL)cleanupAnalysis:(NSError *_Nullable *_Nullable)error;
+
+#pragma mark The per-frame record
+
 /*!
 	@method     analyzeImageTile:atTime:frameIndex:error:
 	@abstract   Computes the per-frame record for one analyzed frame. Override to analyze.

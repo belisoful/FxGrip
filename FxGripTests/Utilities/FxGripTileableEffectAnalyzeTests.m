@@ -25,18 +25,6 @@
 #import <FxGrip/FxTileImage+FxGrip.h>
 #import "FxGripParameterClassTestSupport.h"
 
-/*! The FxAnalyzer callbacks the Analyze category implements on the base but declares nowhere. */
-@interface FxGripTileableEffect (FxGripTileableEffectAnalyzeTests)
-- (BOOL)desiredAnalysisTimeRange:(CMTimeRange *)desiredRange
-		   forInputWithTimeRange:(CMTimeRange)inputTimeRange
-						   error:(NSError * _Nullable * _Nullable)error;
-- (BOOL)setupAnalysisForTimeRange:(CMTimeRange)analysisRange
-					frameDuration:(CMTime)frameDuration
-							error:(NSError * _Nullable * _Nullable)error;
-- (BOOL)analyzeFrame:(FxImageTile *)frame atTime:(CMTime)frameTime error:(NSError * _Nullable * _Nullable)error;
-- (BOOL)cleanupAnalysis:(NSError * _Nullable * _Nullable)error;
-@end
-
 static const FxParameterId kAnalyzeTestFloat = 21;
 static const FxParameterId kAnalyzeTestTracker = 22;
 
@@ -79,9 +67,10 @@ static CMTime FxGripAnalyzeTestTime(int64_t value, int32_t timescale)
 @property (nonatomic, strong, nullable) FxImageTile *lastAnalyzedTile;
 @end
 
-// The host-called FxAnalyzer methods live on the real base's Analyze category.
+// The Analyze category declares the FxAnalyzer methods, so an effect that adopts the protocol and
+// implements only the record hook compiles without a protocol warning.
 #pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wprotocol"
+#pragma clang diagnostic error "-Wprotocol"
 @implementation FxGripAnalyzeTestEffect
 
 - (id<NSSecureCoding, NSCopying>)analyzeImageTile:(FxImageTile *)frame
