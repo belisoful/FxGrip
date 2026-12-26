@@ -21,6 +21,7 @@
 #import <FxGrip/FxGripWorkflowRelay.h>
 #import <FxGrip/FxGripFCPXMLStoryElement.h>
 #import <FxGrip/FxGripErrors.h>
+#import "FxGripHostIdentityTestSupport.h"
 
 static NSString *const kRelayTestPlugin = @"BBBBBBBB-1111-2222-3333-444444444444";
 
@@ -74,6 +75,8 @@ static NSString *const kRelayTestPlugin = @"BBBBBBBB-1111-2222-3333-444444444444
 @property (nonatomic, copy) NSString *pluginDisplayName;
 @property (nonatomic, copy) NSString *pluginStringVersion;
 @property (nonatomic, assign) NSUInteger projectDocumentID;
+/*! How often the document ID is read. Each read is a host request that can deadlock Final Cut Pro. */
+@property (nonatomic, assign) NSUInteger documentIDReads;
 @property (nonatomic, assign) CMTime effectInPointOfTimeLine;
 @property (nonatomic, assign) CMTime effectOutPointOfTimeLine;
 @property (nonatomic, strong) FxGripRelayTestAccessor *accessor;
@@ -108,6 +111,7 @@ static NSString *const kRelayTestPlugin = @"BBBBBBBB-1111-2222-3333-444444444444
 	return self;
 }
 - (id)effectBase { return self; }
+- (NSUInteger)projectDocumentID { self.documentIDReads += 1; return _projectDocumentID; }
 - (NSNotificationCenter *)notifier { return _notifier; }
 - (id)startContextFlush { self.contextCount += 1; return self.accessor; }
 - (id)startContext { self.contextCount += 1; return self.accessor; }
@@ -204,6 +208,51 @@ static NSString *const kRelayTestPlugin = @"BBBBBBBB-1111-2222-3333-444444444444
 
 #pragma mark Registration and status
 
+/*! Final Cut Pro answers the document ID request under its library lock on the plug-in
+	connection's serial queue, and a request the relay sent as the instance joined its document
+	deadlocked it. The relay asks for no document ID at any point of its life. */
+- (void)testNeverReadsTheDocumentID
+{
+	[self loadAndAdd];
+	[self.relay extParameterChanged:[NSNotification notificationWithName:@"changed" object:self.effect]];
+	[self.relay heartbeat];
+	[self.mailbox enqueueDocument:self.document forPluginUUID:kRelayTestPlugin sessionID:11 sender:nil name:nil error:NULL];
+	XCTAssertEqual([self.relay processInbox], (NSUInteger)1);
+	XCTAssertNotNil([self.relay publishCaptureNamed:nil options:0 error:NULL]);
+
+	XCTAssertEqual(self.effect.documentIDReads, (NSUInteger)0);
+	XCTAssertEqual(self.relay.instanceRecord.documentID, (NSUInteger)0);
+}
+
+/*! A plug-in that knows its document ID sets it on the record, and the heartbeat writes it. */
+- (void)testKeepsADocumentIDThePluginSets
+{
+	[self loadAndAdd];
+	self.relay.instanceRecord.documentID = 9;
+	[self.relay heartbeat];
+
+	FxGripWorkflowInstanceRecord *stored = [self.mailbox instanceRecordsForPluginUUID:kRelayTestPlugin].firstObject;
+	XCTAssertEqual(stored.documentID, (NSUInteger)9);
+	XCTAssertEqual(self.effect.documentIDReads, (NSUInteger)0);
+}
+
+/*! The record names the host from whichever principal delegate FxPlug reported it to. */
+- (void)testRecordsTheConnectedHostFromEitherPrincipalDelegate
+{
+	[FxGripHostIdentityTestSupport connectPrincipalDelegateHost:@"com.apple.FinalCut" pluginInfoHost:nil forTest:self];
+	[self loadAndAdd];
+	XCTAssertEqualObjects(self.relay.instanceRecord.hostBundleIdentifier, @"com.apple.FinalCut");
+
+	[FxGripHostIdentityTestSupport connectPrincipalDelegateHost:nil pluginInfoHost:@"com.apple.motionapp" forTest:self];
+	FxGripWorkflowRelay *second = [self secondRelayWithEffect:[[FxGripRelayTestEffect alloc] init]];
+	XCTAssertEqualObjects(second.instanceRecord.hostBundleIdentifier, @"com.apple.motionapp");
+
+	[FxGripHostIdentityTestSupport connectPrincipalDelegateHost:nil pluginInfoHost:nil forTest:self];
+	FxGripRelayTestEffect *thirdEffect = [[FxGripRelayTestEffect alloc] init];
+	FxGripWorkflowRelay *third = [self secondRelayWithEffect:thirdEffect];
+	XCTAssertNil(third.instanceRecord.hostBundleIdentifier);
+}
+
 - (void)testRegistersTheInstanceAndRefreshesOnParameterChange
 {
 	[self loadAndAdd];
@@ -212,7 +261,7 @@ static NSString *const kRelayTestPlugin = @"BBBBBBBB-1111-2222-3333-444444444444
 	XCTAssertEqual(record.sessionID, (UInt64)11);
 	XCTAssertEqualObjects(record.pluginDisplayName, @"Grip");
 	XCTAssertEqualObjects(record.pluginVersion, @"1.2");
-	XCTAssertEqual(record.documentID, (NSUInteger)5);
+	XCTAssertEqual(record.documentID, (NSUInteger)0, @"the relay leaves the document ID alone");
 	XCTAssertEqual(CMTimeCompare(record.timelineInPoint, CMTimeMake(1, 1)), 0);
 	NSArray *stored = [self.mailbox instanceRecordsForPluginUUID:kRelayTestPlugin];
 	XCTAssertEqual(stored.count, (NSUInteger)1);

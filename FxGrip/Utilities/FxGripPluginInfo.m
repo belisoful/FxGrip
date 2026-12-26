@@ -27,6 +27,7 @@
 #import "FxGripPrincipalDelegate.h"
 #import <objc/runtime.h>
 #import <FxGrip/FxGripTypes.h>
+#import <FxGrip/FxGripFinalCutPro.h>
 #import "FxGrip_ARC.h"
 #include <BEFoundation/BESingleton.h>
 
@@ -95,6 +96,23 @@ BOOL FxGripHostBundleIdentifierIsMotion(NSString * _Nullable hostBundleIdentifie
 {
 	return [hostBundleIdentifier isEqualToString:@"com.apple.motionapp"]
 		|| [hostBundleIdentifier isEqualToString:@"com.apple.motionappApp"];
+}
+
+/*! @abstract YES when the identifier names Final Cut Pro or its trial. */
+BOOL FxGripHostBundleIdentifierIsFinalCutPro(NSString * _Nullable hostBundleIdentifier)
+{
+	return [hostBundleIdentifier isEqualToString:FxGripFinalCutProBundleIdentifier]
+		|| [hostBundleIdentifier isEqualToString:FxGripFinalCutProTrialBundleIdentifier];
+}
+
+/*! @abstract The connected host's identifier, from whichever shared principal delegate holds it. */
+NSString * _Nullable FxGripConnectedHostBundleIdentifier(void)
+{
+	NSString *identifier = ((FxGripPrincipalDelegate *)[FxGripPrincipalDelegate sharedInstance]).hostBundleIdentifier;
+	if (identifier.length == 0) {
+		identifier = ((FxGripPluginInfo *)[FxGripPluginInfo sharedInstance]).hostBundleIdentifier;
+	}
+	return identifier.length > 0 ? identifier : nil;
 }
 
 /*! @abstract The flag-separator set, built once: whitespace, newline, period, comma, semicolon. */

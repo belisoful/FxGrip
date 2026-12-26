@@ -14,6 +14,7 @@
 #import "FxGrip/FxMatrix+FxGrip.h"
 #import <FxGrip/FxGripErrors.h>
 #import "FxGripMainBundleTestSupport.h"
+#import "FxGripHostIdentityTestSupport.h"
 
 /*!
 	A subclass that stages a plugin list. The lookups dispatch +plugIns on the receiving
@@ -393,6 +394,8 @@
 - (void)testDidEstablishConnectionRecordsTheHostIdentityOnTheInstance
 {
 	FxGripPluginInfo *info = FxGripPluginInfo.sharedInstance;
+	// The shared instance outlives the test; the support restores the host found here.
+	[FxGripHostIdentityTestSupport connectPrincipalDelegateHost:nil pluginInfoHost:nil forTest:self];
 
 	[info didEstablishConnectionWithHost:@"com.apple.motionapp" version:@"5.7"];
 
@@ -510,6 +513,42 @@
 	XCTAssertFalse(FxGripHostBundleIdentifierIsMotion(@"com.apple.FinalCut"));
 	XCTAssertFalse(FxGripHostBundleIdentifierIsMotion(@"com.apple.motionapp.helper"));
 	XCTAssertFalse(FxGripHostBundleIdentifierIsMotion(nil));
+}
+
+/*! @abstract FxGripHostBundleIdentifierIsFinalCutPro recognizes Final Cut Pro and its trial. */
+- (void)testFinalCutProBundleIdentifiersAreRecognized
+{
+	XCTAssertTrue(FxGripHostBundleIdentifierIsFinalCutPro(@"com.apple.FinalCut"));
+	XCTAssertTrue(FxGripHostBundleIdentifierIsFinalCutPro(@"com.apple.FinalCutTrial"));
+}
+
+/*! @abstract FxGripHostBundleIdentifierIsFinalCutPro is false for Motion, a Final Cut Pro extension identifier, and nil. */
+- (void)testOtherHostsAndNoHostAreNotFinalCutPro
+{
+	XCTAssertFalse(FxGripHostBundleIdentifierIsFinalCutPro(@"com.apple.motionapp"));
+	XCTAssertFalse(FxGripHostBundleIdentifierIsFinalCutPro(@"com.apple.FinalCut.WorkflowExtension"));
+	XCTAssertFalse(FxGripHostBundleIdentifierIsFinalCutPro(@""));
+	XCTAssertFalse(FxGripHostBundleIdentifierIsFinalCutPro(nil));
+}
+
+/*! @abstract FxGripConnectedHostBundleIdentifier answers from the shared principal delegate first,
+	then from the shared plug-in info, and is nil when neither has a host. */
+- (void)testConnectedHostComesFromEitherSharedPrincipalDelegate
+{
+	[FxGripHostIdentityTestSupport connectPrincipalDelegateHost:nil pluginInfoHost:nil forTest:self];
+	XCTAssertNil(FxGripConnectedHostBundleIdentifier());
+
+	[FxGripHostIdentityTestSupport connectPrincipalDelegateHost:nil pluginInfoHost:@"com.apple.motionapp" forTest:self];
+	XCTAssertEqualObjects(FxGripConnectedHostBundleIdentifier(), @"com.apple.motionapp");
+
+	[FxGripHostIdentityTestSupport connectPrincipalDelegateHost:@"com.apple.FinalCut" pluginInfoHost:nil forTest:self];
+	XCTAssertEqualObjects(FxGripConnectedHostBundleIdentifier(), @"com.apple.FinalCut");
+
+	[FxGripHostIdentityTestSupport connectPrincipalDelegateHost:@"com.apple.FinalCut" pluginInfoHost:@"com.apple.motionapp" forTest:self];
+	XCTAssertEqualObjects(FxGripConnectedHostBundleIdentifier(), @"com.apple.FinalCut");
+
+	[FxGripHostIdentityTestSupport connectPrincipalDelegateHost:@"" pluginInfoHost:@"" forTest:self];
+	XCTAssertNil(FxGripConnectedHostBundleIdentifier(), @"an empty identifier is no host");
 }
 
 /*! @abstract hostIsMotion is false before a connection and becomes true after connecting to a Motion host. */

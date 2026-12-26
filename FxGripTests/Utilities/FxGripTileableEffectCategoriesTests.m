@@ -24,6 +24,7 @@
 #import <FxGrip/FxGripTileableEffect+Versioning.h>
 #import <FxGrip/FxGripTileableEffect+Timing.h>
 #import <FxGrip/FxGripTileableEffect+ProjectProperties.h>
+#import "FxGripHostIdentityTestSupport.h"
 #import <FxGrip/FxGripParameterData.h>
 #import <FxGrip/FxGripDebugMenu.h>
 #import <FxGrip/FxGripRegression.h>
@@ -379,6 +380,8 @@ static BOOL FxGripCatTestTimeIsInvalid(CMTime time)
 @interface FxGripCatTestStubProjectAPI : NSObject
 @property (nonatomic, assign) NSUInteger documentID;
 @property (nonatomic, assign) BOOL documentIDSucceeds;
+/*! How many document ID requests the host received. */
+@property (nonatomic, assign) NSUInteger documentIDRequests;
 @property (nonatomic, strong) NSURL *mediaFolder;
 @property (nonatomic, assign) BOOL mediaFolderSucceeds;
 @property (nonatomic, assign) float aspectRatio;
@@ -389,6 +392,7 @@ static BOOL FxGripCatTestTimeIsInvalid(CMTime time)
 
 - (BOOL)documentID:(NSUInteger *)documentID error:(NSError **)error
 {
+	self.documentIDRequests += 1;
 	if (!self.documentIDSucceeds) {
 		if (error) {
 			*error = [NSError errorWithDomain:@"FxGripCatTest" code:7 userInfo:nil];
@@ -1423,8 +1427,8 @@ static CMTime FxGripAnalysisTestCMTime(int64_t value, int32_t timescale)
 	return project;
 }
 
-/*! @abstract A non-zero document id identifies a Final Cut Pro project. */
-- (void)testDocumentIdentifiesAFinalCutProProject
+/*! @abstract projectDocumentID returns the host's document ID, one host request a read. */
+- (void)testDocumentIDReadsTheHostOnEachRead
 {
 	[self makeEffect];
 	FxGripCatTestStubProjectAPI *project = [self installProjectAPI];
@@ -1432,21 +1436,58 @@ static CMTime FxGripAnalysisTestCMTime(int64_t value, int32_t timescale)
 	project.documentID = 12;
 
 	XCTAssertEqual(self.effect.projectDocumentID, (NSUInteger)12);
-	XCTAssertTrue(self.effect.isProjectFinalCutPro);
-	XCTAssertFalse(self.effect.isProjectMotion);
+	project.documentID = 0;
+	XCTAssertEqual(self.effect.projectDocumentID, (NSUInteger)0);
+	XCTAssertEqual(project.documentIDRequests, (NSUInteger)2);
 }
 
-/*! @abstract A zero document id identifies a Motion project. */
-- (void)testAZeroDocumentIdentifiesAMotionProject
+/*! @abstract The host kind follows the connected host's bundle identifier, whichever principal
+	delegate holds it, and sends the host no document ID request. In Final Cut Pro that request
+	can deadlock the application, and its answer is 0, Motion's value, as an instance joins. */
+- (void)testHostKindFollowsTheConnectedHostAndAsksTheHostNothing
 {
 	[self makeEffect];
 	FxGripCatTestStubProjectAPI *project = [self installProjectAPI];
 	project.documentIDSucceeds = YES;
 	project.documentID = 0;
 
-	XCTAssertEqual(self.effect.projectDocumentID, (NSUInteger)0);
+	[FxGripHostIdentityTestSupport connectPrincipalDelegateHost:@"com.apple.FinalCut" pluginInfoHost:nil forTest:self];
+	XCTAssertTrue(self.effect.isProjectFinalCutPro, @"a document ID of 0 does not make Final Cut Pro Motion");
+	XCTAssertFalse(self.effect.isProjectMotion);
+
+	[FxGripHostIdentityTestSupport connectPrincipalDelegateHost:nil pluginInfoHost:@"com.apple.FinalCutTrial" forTest:self];
+	XCTAssertTrue(self.effect.isProjectFinalCutPro);
+	XCTAssertFalse(self.effect.isProjectMotion);
+
+	project.documentID = 12;
+	[FxGripHostIdentityTestSupport connectPrincipalDelegateHost:@"com.apple.motionapp" pluginInfoHost:nil forTest:self];
+	XCTAssertTrue(self.effect.isProjectMotion, @"a non-zero document ID does not make Motion Final Cut Pro");
+	XCTAssertFalse(self.effect.isProjectFinalCutPro);
+
+	[FxGripHostIdentityTestSupport connectPrincipalDelegateHost:nil pluginInfoHost:@"com.apple.motionappApp" forTest:self];
 	XCTAssertTrue(self.effect.isProjectMotion);
 	XCTAssertFalse(self.effect.isProjectFinalCutPro);
+
+	XCTAssertEqual(project.documentIDRequests, (NSUInteger)0);
+}
+
+/*! @abstract With no host reported, as in a plug-in that starts its service without a principal
+	delegate, the host is neither Motion nor Final Cut Pro. */
+- (void)testAnUnknownHostIsNeitherMotionNorFinalCutPro
+{
+	[self makeEffect];
+	FxGripCatTestStubProjectAPI *project = [self installProjectAPI];
+	project.documentIDSucceeds = YES;
+	project.documentID = 12;
+	[FxGripHostIdentityTestSupport connectPrincipalDelegateHost:nil pluginInfoHost:nil forTest:self];
+
+	XCTAssertFalse(self.effect.isProjectMotion);
+	XCTAssertFalse(self.effect.isProjectFinalCutPro);
+
+	[FxGripHostIdentityTestSupport connectPrincipalDelegateHost:@"com.example.host" pluginInfoHost:nil forTest:self];
+	XCTAssertFalse(self.effect.isProjectMotion);
+	XCTAssertFalse(self.effect.isProjectFinalCutPro);
+	XCTAssertEqual(project.documentIDRequests, (NSUInteger)0);
 }
 
 /*! @abstract projectDocumentIDWithError: returns zero and reports the host error when the host query fails. */
@@ -1461,7 +1502,7 @@ static CMTime FxGripAnalysisTestCMTime(int64_t value, int32_t timescale)
 	XCTAssertEqualObjects(error.domain, @"FxGripCatTest");
 }
 
-/*! @abstract The projectDocumentID property returns zero and reads as Motion when the host query fails. */
+/*! @abstract The projectDocumentID property returns zero when the host query fails. */
 - (void)testTheDocumentIDPropertySwallowsTheHostError
 {
 	[self makeEffect];
@@ -1469,7 +1510,6 @@ static CMTime FxGripAnalysisTestCMTime(int64_t value, int32_t timescale)
 	project.documentIDSucceeds = NO;
 
 	XCTAssertEqual(self.effect.projectDocumentID, (NSUInteger)0);
-	XCTAssertTrue(self.effect.isProjectMotion, @"a project that cannot be identified reads as Motion");
 }
 
 /*! @abstract projectMediaFolder returns the host media URL and is nil when the host query fails. */

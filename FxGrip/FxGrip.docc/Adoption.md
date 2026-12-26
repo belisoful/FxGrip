@@ -139,4 +139,6 @@ drives it like the two shipped providers.
 - ``FxGripHostParameterData``
 - ``FxGripHostConfigurationForParameter``
 - ``FxGripHostBundleIdentifierIsMotion``
+- ``FxGripHostBundleIdentifierIsFinalCutPro``
+- ``FxGripConnectedHostBundleIdentifier``
 - ``kMotionProjectDocumentId``

@@ -5,13 +5,15 @@
 	@date       2026-09-06
 	@header     FxGripTileableEffect+ProjectProperties
 	@abstract   Implements the host project attribute queries.
-	@discussion Introduced in FxGrip 0.1.0. Each attribute reads the host project API. The
-	            convenience forms log any error and return the attribute or a default; the
-	            error-returning forms pass the host error back to the caller.
+	@discussion Introduced in FxGrip 0.1.0. The document ID, aspect ratio, and media folder read
+	            the host project API. The convenience forms log any error and return the attribute
+	            or a default; the error-returning forms pass the host error back to the caller. The
+	            host kind reads the host's bundle identifier and asks the host nothing.
 */
 
 #import "FxGripTileableEffect+OOBParameterAccess.h"
 #import "FxGripOOBParameterAccess.h"
+#import "FxGripPluginInfo.h"
 
 
 /*!
@@ -21,10 +23,12 @@
 @implementation FxGripTileableEffect (ProjectProperties)
 
 /*!
-	@method     -documentID
-	@discussion This returns 0 when there is no Project.  This also returns 0 when in a project within Motion.
-				When used in Final Cut Pro, each instance of the plugin has its own documentId
-	@result     NSUInteger	The serial number of the Plugin Instance within the document.
+	@method     -projectDocumentID
+	@discussion This returns 0 when there is no project, and in a project within Motion. Final
+				Cut Pro answers the request under its library lock on the plug-in connection's
+				serial queue, so a request sent while it has a model write pending can deadlock
+				it; see the header discussion in FxGripTileableEffect+ProjectProperties.h.
+	@result     NSUInteger	The host's document ID for the plug-in instance.
  */
 - (NSUInteger)projectDocumentID
 {
@@ -37,14 +41,17 @@
 	return docId;
 }
 
+/*! The host kind comes from the bundle identifier FxPlug reports at connection. A document ID
+	read costs a host request that can deadlock Final Cut Pro, and Final Cut Pro returns 0, the
+	value that stands for Motion, at `pluginInstanceAddedToDocument`. */
 - (BOOL)isProjectMotion
 {
-	return self.projectDocumentID == 0;
+	return FxGripHostBundleIdentifierIsMotion(FxGripConnectedHostBundleIdentifier());
 }
 
 - (BOOL)isProjectFinalCutPro
 {
-	return self.projectDocumentID != 0;
+	return FxGripHostBundleIdentifierIsFinalCutPro(FxGripConnectedHostBundleIdentifier());
 }
 
 /*! Reads the project's document ID from the host project API, returning any host error. */

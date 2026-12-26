@@ -57,7 +57,9 @@ FOUNDATION_EXPORT NSString *const FxGripWorkflowMessageKindExport;
 @property (readwrite, copy, nullable) NSString *pluginVersion;
 /*! The instance's render session identifier, which addresses it within the plug-in. */
 @property (readwrite) UInt64 sessionID;
-/*! The host document identifier the instance belongs to; 0 in Motion. */
+/*! The host document identifier the instance belongs to, when the plug-in sets one. The relay
+	leaves it 0, because reading the identifier can deadlock Final Cut Pro; see
+	`projectDocumentID` of `FxGripTileableEffect`. */
 @property (readwrite) NSUInteger documentID;
 /*! The host application's bundle identifier. */
 @property (readwrite, copy, nullable) NSString *hostBundleIdentifier;

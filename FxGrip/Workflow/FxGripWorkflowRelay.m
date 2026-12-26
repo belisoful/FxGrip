@@ -10,7 +10,6 @@
 
 #import <FxGrip/FxGripWorkflowRelay.h>
 #import <FxGrip/FxGripTileableEffect+Extensions.h>
-#import <FxGrip/FxGripTileableEffect+ProjectProperties.h>
 #import <FxGrip/FxGripTileableEffect+Versioning.h>
 #import <FxGrip/FxGripTileableEffect+OOBParameterAccess.h>
 #import <FxGrip/FxGripTileableEffect+Timing.h>
@@ -139,8 +138,10 @@ static const NSTimeInterval FxGripWorkflowDefaultBroadcastLifetime = 60;
 																						 sessionID:effect.sessionID];
 	record.pluginDisplayName = effect.pluginDisplayName;
 	record.pluginVersion = effect.pluginStringVersion;
-	record.documentID = effect.projectDocumentID;
-	record.hostBundleIdentifier = ((FxGripPluginInfo *)[FxGripPluginInfo sharedInstance]).hostBundleIdentifier;
+	// The record's document ID stays 0. Final Cut Pro answers the document ID request under its
+	// library lock on the plug-in connection's serial queue, and a request sent from here has
+	// deadlocked it during an import. See projectDocumentID.
+	record.hostBundleIdentifier = FxGripConnectedHostBundleIdentifier();
 	self.instanceRecord = record;
 	// A broadcast that waits in the inbox at registration is for the instances that predate this
 	// one. Applying it here would overwrite the values a new or reopened instance starts with.

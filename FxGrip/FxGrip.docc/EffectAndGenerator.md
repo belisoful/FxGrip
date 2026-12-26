@@ -68,7 +68,7 @@ The `(FxParameters)` category conforms the effect to `FxParameterFactory`. It bu
 
 The `(CustomUI)` category implements `createViewForParameterID:` without claiming FxPlug's `FxCustomParameterViewHost_v2` protocol. A plug-in with custom controls declares that protocol on its own subclass, and a plug-in without them advertises nothing to the host. The created view comes from the runtime parameter's `newParameterView` and attaches to the parameter so data pushes reach it.
 
-The `(ProjectProperties)` category distinguishes the host by document ID: a document ID of 0 identifies a Motion project, and a non-zero value identifies Final Cut Pro. `isProjectMotion` and `isProjectFinalCutPro` read from that.
+The `(ProjectProperties)` category tells the host by its bundle identifier: `isProjectMotion` and `isProjectFinalCutPro` read ``FxGripConnectedHostBundleIdentifier``, which asks the host nothing, and both are NO in a plug-in that starts its service without a principal delegate. `projectDocumentID` and `projectAspectRatio` ask the host on every read. Final Cut Pro answers those two requests on the plug-in connection's serial queue under its library lock, so a request sent while it has a model write pending waits there with every later request behind it; when a Final Cut Pro thread that holds the lock is waiting for the plug-in at that moment, the application deadlocks and has to be ended (Final Cut Pro 13.0.1). Keep both reads out of code Final Cut Pro runs.
 
 ## The host seam
 

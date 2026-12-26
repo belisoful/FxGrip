@@ -31,9 +31,11 @@ reads nothing during a render.
 ## The relay
 
 When the effect joins a document the relay writes its instance record: the plug-in UUID, display
-name, version, session identifier, document identifier, host, and timeline range. A heartbeat
-refreshes the record, and a parameter change refreshes the timeline range. The relay watches the
-plug-in's inbox and, for each message addressed to its session or to every instance, opens an
+name, version, session identifier, host, and timeline range. The record's document identifier
+stays 0 unless the plug-in sets it, because the request that reads it can deadlock Final Cut Pro.
+A heartbeat refreshes the record, and a parameter change refreshes the timeline range. The relay
+watches the plug-in's inbox and, for each message addressed to its session or to every instance,
+opens an
 out-of-band access, applies the document through ``FxGripFCPXMLAPI_v1-class`` at the host's current
 time, and posts ``FxGripWorkflowRelayDidApplyDocumentName``. An addressed message is consumed. A
 broadcast stays in the inbox for the other instances: each live instance applies it once, an

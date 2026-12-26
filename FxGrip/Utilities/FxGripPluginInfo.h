@@ -106,4 +106,19 @@
 	`com.apple.motionappApp`. nil returns NO. Introduced in FxGrip 0.1.0. */
 BOOL FxGripHostBundleIdentifierIsMotion(NSString * _Nullable hostBundleIdentifier);
 
+/*! YES when a host bundle identifier names Final Cut Pro: `com.apple.FinalCut` or
+	`com.apple.FinalCutTrial`. nil returns NO. Introduced in FxGrip 0.1.0. */
+BOOL FxGripHostBundleIdentifierIsFinalCutPro(NSString * _Nullable hostBundleIdentifier);
+
+/*!
+	@function	FxGripConnectedHostBundleIdentifier
+	@abstract	The bundle identifier of the host this plug-in process is connected to.
+	@discussion	Introduced in FxGrip 0.1.0. FxPlug reports the host to the principal delegate the
+				plug-in passes to `+[FxPrincipal startServicePrincipalWithDelegate:]`. The function
+				reads the shared FxGripPrincipalDelegate, then the shared FxGripPluginInfo, and
+				returns the first identifier it finds. It asks the host nothing.
+	@return		The identifier, or nil before the host connects and in a plug-in that starts its
+				service without one of those delegates. */
+NSString * _Nullable FxGripConnectedHostBundleIdentifier(void);
+
 #endif
