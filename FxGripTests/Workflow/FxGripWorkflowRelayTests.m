@@ -8,8 +8,9 @@
 	@discussion Introduced in FxGrip 0.1.0. A stub effect answers the identity, timing, and out-of-band
 	            members the relay reads, and a spy FCPXML API records each apply. The tests cover the
 	            plugin-property gate and settings, registration, the status pipeline, inbox processing
-	            with broadcast and addressed messages, the document handler veto, publishing, and
-	            the record removal on dealloc.
+	            with broadcast and addressed messages, the one attempt each instance gives a
+	            broadcast, the broadcast lifetime, the document handler veto, publishing, and the
+	            record removal on dealloc.
 */
 
 #import <XCTest/XCTest.h>
@@ -166,6 +167,7 @@ static NSString *const kRelayTestPlugin = @"BBBBBBBB-1111-2222-3333-444444444444
 	XCTAssertEqual(bare.presenceWindow, 45);
 	XCTAssertTrue(bare.appliesOnReceive);
 	XCTAssertEqual(bare.applyOptions, FxGripFCPXMLApplyMatchNames | FxGripFCPXMLApplyUndoGroup);
+	XCTAssertEqual(bare.broadcastLifetime, 60);
 	XCTAssertEqual(self.relay.status, FxGripWorkflowLinkStatusIdle);
 	XCTAssertEqualObjects(FxGripWorkflowRelayExtensionKey, @"FxGripWorkflowRelay");
 	[bare extLoadWithEffect:(id)self.effect];
@@ -189,9 +191,11 @@ static NSString *const kRelayTestPlugin = @"BBBBBBBB-1111-2222-3333-444444444444
 			kFxGripWorkflowProperty_MatchNames: @NO,
 			kFxGripWorkflowProperty_Undo: @NO,
 			kFxGripWorkflowProperty_Keyframes: @NO,
+			kFxGripWorkflowProperty_BroadcastLifetime: @5,
 		},
 	};
 	[self loadAndAdd];
+	XCTAssertEqual(self.relay.broadcastLifetime, 5);
 	XCTAssertFalse(self.relay.appliesOnReceive);
 	XCTAssertEqual(self.relay.heartbeatInterval, 20);
 	XCTAssertEqual(self.relay.presenceWindow, 60);
@@ -266,6 +270,149 @@ static NSString *const kRelayTestPlugin = @"BBBBBBBB-1111-2222-3333-444444444444
 	XCTAssertEqual(remaining.count, (NSUInteger)2, @"the broadcast stays for other instances; the message for session 12 is not ours");
 	XCTAssertEqualObjects(remaining.firstObject.identifier, broadcast.identifier);
 	[self.effect.notifier removeObserver:token];
+}
+
+/*! Registers a second instance of the plug-in, session 12, over the same mailbox. */
+- (FxGripWorkflowRelay *)secondRelayWithEffect:(FxGripRelayTestEffect *)effect
+{
+	effect.sessionID = 12;
+	FxGripWorkflowRelay *relay = [[FxGripWorkflowRelay alloc] initWithMailbox:self.mailbox];
+	relay.heartbeatInterval = 3600;
+	XCTAssertTrue([relay extLoadWithEffect:(id)effect]);
+	[relay extAddedToDocument:[NSNotification notificationWithName:@"added" object:effect]];
+	return relay;
+}
+
+/*! @abstract Each live instance applies a broadcast once, however often the mailbox changes. */
+- (void)testABroadcastAppliesOncePerInstance
+{
+	[self loadAndAdd];
+	FxGripRelayTestEffect *otherEffect = [[FxGripRelayTestEffect alloc] init];
+	FxGripWorkflowRelay *otherRelay = [self secondRelayWithEffect:otherEffect];
+	FxGripWorkflowMessage *broadcast = [self.mailbox enqueueDocument:self.document forPluginUUID:kRelayTestPlugin sessionID:0 sender:nil name:nil error:NULL];
+	XCTAssertEqual([self.relay processInbox], (NSUInteger)1);
+	XCTAssertEqual([self.relay processInbox], (NSUInteger)0, @"the broadcast is still in the inbox and is not applied again");
+	XCTAssertEqual([otherRelay processInbox], (NSUInteger)1, @"the other instance takes its turn");
+	XCTAssertEqual([otherRelay processInbox], (NSUInteger)0);
+	XCTAssertEqual([self.relay processInbox], (NSUInteger)0);
+	XCTAssertEqual(self.effect.apiManager.fcpxmlAPIv1.applied.count, (NSUInteger)1);
+	XCTAssertEqual(otherEffect.apiManager.fcpxmlAPIv1.applied.count, (NSUInteger)1);
+	NSArray<FxGripWorkflowMessage *> *remaining = [self.mailbox inboxMessagesForPluginUUID:kRelayTestPlugin];
+	XCTAssertEqualObjects([remaining valueForKey:@"identifier"], @[broadcast.identifier]);
+
+	FxGripWorkflowMessage *next = [self.mailbox enqueueDocument:self.document forPluginUUID:kRelayTestPlugin sessionID:0 sender:nil name:nil error:NULL];
+	XCTAssertNotEqualObjects(next.identifier, broadcast.identifier);
+	XCTAssertEqual([self.relay processInbox], (NSUInteger)1, @"a new broadcast applies beside the handled one");
+	XCTAssertEqual(self.effect.apiManager.fcpxmlAPIv1.applied.count, (NSUInteger)2);
+}
+
+/*! @abstract A broadcast that waits in the inbox when an instance registers is not applied to it. */
+- (void)testABroadcastThatPredatesTheInstanceIsLeftAlone
+{
+	FxGripWorkflowMessage *stale = [self.mailbox enqueueDocument:self.document forPluginUUID:kRelayTestPlugin sessionID:0 sender:nil name:nil error:NULL];
+	[self loadAndAdd];
+	XCTAssertEqual([self.relay processInbox], (NSUInteger)0);
+	FxGripRelayTestFCPXMLAPI *api = self.effect.apiManager.fcpxmlAPIv1;
+	XCTAssertEqual(api.applied.count, (NSUInteger)0, @"the instance keeps the values it starts with");
+	XCTAssertEqual(self.effect.contextCount, (NSUInteger)0);
+	XCTAssertEqualObjects([[self.mailbox inboxMessagesForPluginUUID:kRelayTestPlugin] valueForKey:@"identifier"], @[stale.identifier]);
+
+	[self.mailbox enqueueDocument:self.document forPluginUUID:kRelayTestPlugin sessionID:0 sender:nil name:nil error:NULL];
+	XCTAssertEqual([self.relay processInbox], (NSUInteger)1, @"a broadcast that arrives afterwards applies");
+	XCTAssertEqual(api.applied.count, (NSUInteger)1);
+}
+
+/*! @abstract A broadcast whose apply fails gets no second attempt, so its error is logged once. */
+- (void)testAFailedBroadcastIsNotRetried
+{
+	[self loadAndAdd];
+	FxGripRelayTestFCPXMLAPI *api = self.effect.apiManager.fcpxmlAPIv1;
+	api.applyError = [NSError errorWithDomain:@"test" code:1 userInfo:nil];
+	[self.mailbox enqueueDocument:self.document forPluginUUID:kRelayTestPlugin sessionID:0 sender:nil name:nil error:NULL];
+	XCTAssertEqual([self.relay processInbox], (NSUInteger)0);
+	XCTAssertEqual(api.applied.count, (NSUInteger)1);
+	api.applyError = nil;
+	XCTAssertEqual([self.relay processInbox], (NSUInteger)0);
+	XCTAssertEqual(api.applied.count, (NSUInteger)1, @"one attempt");
+	XCTAssertEqual([self.mailbox inboxMessagesForPluginUUID:kRelayTestPlugin].count, (NSUInteger)1, @"the broadcast stays for other instances");
+}
+
+/*! @abstract A vetoed broadcast stays unhandled: the handler is asked again and a later yes applies it once. */
+- (void)testAVetoedBroadcastIsAskedAgain
+{
+	[self loadAndAdd];
+	[self.mailbox enqueueDocument:self.document forPluginUUID:kRelayTestPlugin sessionID:0 sender:nil name:nil error:NULL];
+	__block NSUInteger asked = 0;
+	__block BOOL answer = NO;
+	self.relay.documentHandler = ^BOOL(FxGripFCPXMLDocument *document, FxGripWorkflowMessage *message) {
+		asked += 1;
+		return answer;
+	};
+	XCTAssertEqual([self.relay processInbox], (NSUInteger)0);
+	XCTAssertEqual([self.relay processInbox], (NSUInteger)0);
+	XCTAssertEqual(asked, (NSUInteger)2);
+	answer = YES;
+	XCTAssertEqual([self.relay processInbox], (NSUInteger)1);
+	XCTAssertEqual([self.relay processInbox], (NSUInteger)0);
+	XCTAssertEqual(asked, (NSUInteger)3, @"an applied broadcast no longer reaches the handler");
+}
+
+/*! Rewrites a message file with a date in the past. */
+- (void)ageMessage:(FxGripWorkflowMessage *)message bySeconds:(NSTimeInterval)seconds
+{
+	NSMutableDictionary *aged = [[NSDictionary dictionaryWithContentsOfURL:message.fileURL error:NULL] mutableCopy];
+	XCTAssertNotNil(aged);
+	aged[@"date"] = [NSDate dateWithTimeIntervalSinceNow:-seconds];
+	XCTAssertTrue([aged writeToURL:message.fileURL error:NULL]);
+}
+
+/*! @abstract A broadcast older than the lifetime is removed without an apply; a lifetime of 0 keeps it. */
+- (void)testABroadcastIsRemovedAfterItsLifetime
+{
+	[self loadAndAdd];
+	FxGripRelayTestFCPXMLAPI *api = self.effect.apiManager.fcpxmlAPIv1;
+	FxGripWorkflowMessage *expired = [self.mailbox enqueueDocument:self.document forPluginUUID:kRelayTestPlugin sessionID:0 sender:nil name:nil error:NULL];
+	[self ageMessage:expired bySeconds:120];
+	XCTAssertEqual([self.relay processInbox], (NSUInteger)0);
+	XCTAssertEqual(api.applied.count, (NSUInteger)0, @"an expired broadcast is not applied");
+	XCTAssertEqual([self.mailbox inboxMessagesForPluginUUID:kRelayTestPlugin].count, (NSUInteger)0, @"and it is removed");
+
+	FxGripWorkflowMessage *addressed = [self.mailbox enqueueDocument:self.document forPluginUUID:kRelayTestPlugin sessionID:11 sender:nil name:nil error:NULL];
+	[self ageMessage:addressed bySeconds:120];
+	XCTAssertEqual([self.relay processInbox], (NSUInteger)1, @"the lifetime covers broadcasts alone");
+	XCTAssertEqual(api.applied.count, (NSUInteger)1);
+
+	FxGripWorkflowMessage *recent = [self.mailbox enqueueDocument:self.document forPluginUUID:kRelayTestPlugin sessionID:0 sender:nil name:nil error:NULL];
+	[self ageMessage:recent bySeconds:30];
+	XCTAssertEqual([self.relay processInbox], (NSUInteger)1, @"30 seconds is inside the default lifetime");
+	XCTAssertEqual([self.mailbox inboxMessagesForPluginUUID:kRelayTestPlugin].count, (NSUInteger)1);
+	[self ageMessage:recent bySeconds:120];
+	XCTAssertEqual([self.relay processInbox], (NSUInteger)0);
+	XCTAssertEqual([self.mailbox inboxMessagesForPluginUUID:kRelayTestPlugin].count, (NSUInteger)0, @"a handled broadcast is removed once it expires");
+
+	self.relay.broadcastLifetime = 0;
+	FxGripWorkflowMessage *kept = [self.mailbox enqueueDocument:self.document forPluginUUID:kRelayTestPlugin sessionID:0 sender:nil name:nil error:NULL];
+	[self ageMessage:kept bySeconds:86400];
+	XCTAssertEqual([self.relay processInbox], (NSUInteger)1, @"a lifetime of 0 leaves removal to the sender");
+	XCTAssertEqual([self.relay processInbox], (NSUInteger)0);
+	XCTAssertEqual([self.mailbox inboxMessagesForPluginUUID:kRelayTestPlugin sessionID:11].count, (NSUInteger)1);
+}
+
+/*! @abstract The relay forgets a handled broadcast once it leaves the inbox. */
+- (void)testHandledBroadcastsAreForgottenWhenTheyLeaveTheInbox
+{
+	FxGripWorkflowMessage *waiting = [self.mailbox enqueueDocument:self.document forPluginUUID:kRelayTestPlugin sessionID:0 sender:nil name:nil error:NULL];
+	[self loadAndAdd];
+	FxGripWorkflowMessage *arriving = [self.mailbox enqueueDocument:self.document forPluginUUID:kRelayTestPlugin sessionID:0 sender:nil name:nil error:NULL];
+	XCTAssertEqual([self.relay processInbox], (NSUInteger)1);
+	NSSet<NSString *> *handled = [self.relay valueForKey:@"handledBroadcasts"];
+	XCTAssertEqualObjects(handled, ([NSSet setWithObjects:waiting.identifier, arriving.identifier, nil]));
+	XCTAssertTrue([self.mailbox removeMessage:waiting error:NULL]);
+	XCTAssertEqual([self.relay processInbox], (NSUInteger)0);
+	XCTAssertEqualObjects(handled, [NSSet setWithObject:arriving.identifier]);
+	XCTAssertTrue([self.mailbox removeMessage:arriving error:NULL]);
+	XCTAssertEqual([self.relay processInbox], (NSUInteger)0);
+	XCTAssertEqual(handled.count, (NSUInteger)0);
 }
 
 - (void)testDocumentHandlerVetoAndApplyErrors

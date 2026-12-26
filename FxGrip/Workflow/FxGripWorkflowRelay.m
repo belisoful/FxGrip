@@ -28,6 +28,7 @@ NSString *const FxGripWorkflowRelayMessageIdentifierKey = @"messageIdentifier";
 NSString *const FxGripWorkflowRelayStatusKey = @"status";
 
 static const NSTimeInterval FxGripWorkflowDefaultHeartbeat = 15;
+static const NSTimeInterval FxGripWorkflowDefaultBroadcastLifetime = 60;
 
 @interface FxGripWorkflowRelay ()
 @property (readwrite, nullable, strong) FxGripWorkflowMailbox *mailbox;
@@ -36,6 +37,9 @@ static const NSTimeInterval FxGripWorkflowDefaultHeartbeat = 15;
 @property (strong) id changeToken;
 @property (strong) dispatch_source_t heartbeatTimer;
 @property (assign) BOOL processing;
+/*! The identifiers of the inbox broadcasts this instance leaves alone: the ones it attempted and
+	the ones that predate it. */
+@property (strong) NSMutableSet<NSString *> *handledBroadcasts;
 @end
 
 @implementation FxGripWorkflowRelay
@@ -54,6 +58,8 @@ static const NSTimeInterval FxGripWorkflowDefaultHeartbeat = 15;
 		_presenceWindow = FxGripWorkflowDefaultHeartbeat * 3;
 		_appliesOnReceive = YES;
 		_applyOptions = FxGripFCPXMLApplyMatchNames | FxGripFCPXMLApplyUndoGroup;
+		_broadcastLifetime = FxGripWorkflowDefaultBroadcastLifetime;
+		_handledBroadcasts = [NSMutableSet set];
 		_status = mailbox ? FxGripWorkflowLinkStatusIdle : FxGripWorkflowLinkStatusUnavailable;
 	}
 	return self;
@@ -113,6 +119,10 @@ static const NSTimeInterval FxGripWorkflowDefaultHeartbeat = 15;
 		options = [keyframes boolValue] ? (options & ~FxGripFCPXMLApplyIgnoreKeyframes) : (options | FxGripFCPXMLApplyIgnoreKeyframes);
 	}
 	self.applyOptions = options;
+	id lifetime = settings[kFxGripWorkflowProperty_BroadcastLifetime];
+	if ([lifetime isKindOfClass:NSNumber.class] && [lifetime doubleValue] >= 0) {
+		self.broadcastLifetime = [lifetime doubleValue];
+	}
 }
 
 #pragma mark - Lifecycle
@@ -132,6 +142,13 @@ static const NSTimeInterval FxGripWorkflowDefaultHeartbeat = 15;
 	record.documentID = effect.projectDocumentID;
 	record.hostBundleIdentifier = ((FxGripPluginInfo *)[FxGripPluginInfo sharedInstance]).hostBundleIdentifier;
 	self.instanceRecord = record;
+	// A broadcast that waits in the inbox at registration is for the instances that predate this
+	// one. Applying it here would overwrite the values a new or reopened instance starts with.
+	for (FxGripWorkflowMessage *message in [self.mailbox inboxMessagesForPluginUUID:record.pluginUUID sessionID:record.sessionID]) {
+		if (message.sessionID == 0) {
+			[self.handledBroadcasts addObject:message.identifier];
+		}
+	}
 	[self refreshTimelineRange];
 	[self writeRecord];
 	[self startHeartbeat];
@@ -256,8 +273,23 @@ static const NSTimeInterval FxGripWorkflowDefaultHeartbeat = 15;
 	}
 	self.processing = YES;
 	NSUInteger applied = 0;
+	NSMutableSet<NSString *> *waitingBroadcasts = [NSMutableSet set];
 	NSArray<FxGripWorkflowMessage *> *messages = [self.mailbox inboxMessagesForPluginUUID:record.pluginUUID sessionID:record.sessionID];
 	for (FxGripWorkflowMessage *message in messages) {
+		BOOL broadcast = (message.sessionID == 0);
+		if (broadcast) {
+			// A broadcast stays in the inbox for the other instances, so the mailbox changes many
+			// times while it waits. Each instance attempts it once, and any relay removes it
+			// after its lifetime.
+			if (self.broadcastLifetime > 0 && -message.date.timeIntervalSinceNow > self.broadcastLifetime) {
+				[self.mailbox removeMessage:message error:NULL];
+				continue;
+			}
+			[waitingBroadcasts addObject:message.identifier];
+			if ([self.handledBroadcasts containsObject:message.identifier]) {
+				continue;
+			}
+		}
 		FxGripFCPXMLDocument *document = message.document;
 		if (document == nil) {
 			[self.mailbox removeMessage:message error:NULL];
@@ -274,12 +306,16 @@ static const NSTimeInterval FxGripWorkflowDefaultHeartbeat = 15;
 			[self.effect.notifier postNotificationName:FxGripWorkflowRelayDidApplyDocumentName object:self.effect
 											  userInfo:@{FxGripWorkflowRelayMessageIdentifierKey: message.identifier}];
 		}
-		// A broadcast message is for every instance; the sender clears it. An addressed one is
-		// consumed here.
-		if (message.sessionID != 0) {
+		// One attempt per message, on success and on failure. An addressed message is consumed
+		// here; a broadcast stays for the other instances.
+		if (broadcast) {
+			[self.handledBroadcasts addObject:message.identifier];
+		} else {
 			[self.mailbox removeMessage:message error:NULL];
 		}
 	}
+	// Forget the broadcasts that have left the inbox.
+	[self.handledBroadcasts intersectSet:waitingBroadcasts];
 	self.processing = NO;
 	return applied;
 }

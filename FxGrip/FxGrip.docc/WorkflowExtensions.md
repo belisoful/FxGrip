@@ -35,8 +35,10 @@ name, version, session identifier, document identifier, host, and timeline range
 refreshes the record, and a parameter change refreshes the timeline range. The relay watches the
 plug-in's inbox and, for each message addressed to its session or to every instance, opens an
 out-of-band access, applies the document through ``FxGripFCPXMLAPI_v1-class`` at the host's current
-time, and posts ``FxGripWorkflowRelayDidApplyDocumentName``. An addressed message is consumed; a
-broadcast stays for the other instances, and the extension clears it.
+time, and posts ``FxGripWorkflowRelayDidApplyDocumentName``. An addressed message is consumed. A
+broadcast stays in the inbox for the other instances: each live instance applies it once, an
+instance that registers later leaves it alone, and a relay removes it after `broadcastLifetime`
+seconds. The extension's `removeBroadcastsOlderThan:` clears one sooner.
 
 ```objc
 // Opt in, with defaults.
@@ -49,6 +51,7 @@ kProPlugPlugInX_WorkflowProperty: @{
     @"matchNames":       @YES,   // match a param by name when its key names no parameter
     @"undo":             @YES,   // one undo group per applied document
     @"keyframes":        @YES,   // apply keyframe animations
+    @"broadcastLifetime": @60,   // seconds a broadcast stays in the inbox; 0 → the sender clears it
 }
 ```
 

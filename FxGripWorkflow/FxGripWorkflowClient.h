@@ -79,14 +79,16 @@ typedef void (^FxGripWorkflowClientChangeHandler)(FxGripWorkflowClient *client);
 											name:(nullable NSString *)name
 										   error:(NSError * _Nullable * _Nullable)error;
 
-/*! Queues a document for every instance of a plug-in. */
+/*! Queues a document for every live instance of a plug-in. Each applies it once. An instance
+	that registers later leaves it alone. */
 - (nullable FxGripWorkflowMessage *)sendDocument:(FxGripFCPXMLDocument *)document
 									toPluginUUID:(NSString *)pluginUUID
 											name:(nullable NSString *)name
 										   error:(NSError * _Nullable * _Nullable)error;
 
-/*! Removes broadcast messages older than an age in seconds; returns the count removed. A
-	broadcast stays for every instance, so the sender clears it. */
+/*! Removes broadcast messages older than an age in seconds; returns the count removed. Each
+	live instance applies a broadcast once and a relay removes it after its lifetime, so a sender
+	calls this to clear one sooner. */
 - (NSUInteger)removeBroadcastsOlderThan:(NSTimeInterval)age;
 
 #pragma mark Receiving

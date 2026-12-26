@@ -8,7 +8,9 @@
 	@discussion Introduced in FxGrip 0.1.0. The relay registers the instance in the shared
 	            ``FxGripWorkflowMailbox`` when the effect joins a document, refreshes the record
 	            on a heartbeat, watches the plug-in's inbox, and applies each document it finds
-	            through ``FxGripFCPXMLAPI_v1`` out of band on the main thread. It also publishes a
+	            through ``FxGripFCPXMLAPI_v1`` out of band on the main thread. An addressed
+	            document is consumed. A broadcast applies once to each instance that is live when
+	            it arrives, and the relay removes it after its lifetime. It also publishes a
 	            capture of the effect to the outbox on request. Its link status is the capability
 	            indicator a Status control shows: whether the mailbox exists and whether a
 	            workflow extension is present. The relay never runs on a render path.
@@ -36,6 +38,8 @@ NS_ASSUME_NONNULL_BEGIN
 #define kFxGripWorkflowProperty_Undo				@"undo"
 /*! Boolean: apply the keyframes a document carries. Default YES. */
 #define kFxGripWorkflowProperty_Keyframes			@"keyframes"
+/*! Number: seconds a broadcast stays in the inbox; 0 leaves removal to the sender. Default 60. */
+#define kFxGripWorkflowProperty_BroadcastLifetime	@"broadcastLifetime"
 
 /*!
 	@enum       FxGripWorkflowLinkStatus
@@ -64,7 +68,8 @@ FOUNDATION_EXPORT NSString *const FxGripWorkflowRelayMessageIdentifierKey;
 /*! userInfo key: the `FxGripWorkflowLinkStatus`, as an `NSNumber`. */
 FOUNDATION_EXPORT NSString *const FxGripWorkflowRelayStatusKey;
 
-/*! Decides whether the relay applies an inbox document; NO leaves the message in place. */
+/*! Decides whether the relay applies an inbox document; NO leaves the message in place, and the
+	relay asks again at the next mailbox change. */
 typedef BOOL (^FxGripWorkflowDocumentHandler)(FxGripFCPXMLDocument *document, FxGripWorkflowMessage *message);
 
 /*!
@@ -97,6 +102,9 @@ typedef BOOL (^FxGripWorkflowDocumentHandler)(FxGripFCPXMLDocument *document, Fx
 @property (readwrite) BOOL appliesOnReceive;
 /*! The options each apply uses; the plugin property sets them. */
 @property (readwrite) FxGripFCPXMLApplyOptions applyOptions;
+/*! Seconds a broadcast stays in the inbox. The relay removes an older broadcast without applying
+	it. 0 leaves removal to the sender. The plugin property sets it, default 60. */
+@property (readwrite) NSTimeInterval broadcastLifetime;
 /*! A handler that vets each inbox document before it applies, or nil to apply every one. */
 @property (readwrite, copy, nullable) FxGripWorkflowDocumentHandler documentHandler;
 
@@ -108,8 +116,12 @@ typedef BOOL (^FxGripWorkflowDocumentHandler)(FxGripFCPXMLDocument *document, Fx
 /*!
 	@method     processInbox
 	@abstract   Applies the pending inbox documents for this instance.
-	@discussion Runs the apply out of band on the main thread; call it from the main thread. Each
-				applied message is removed. Returns the number applied.
+	@discussion Runs the apply out of band on the main thread; call it from the main thread. An
+				addressed message is removed after its one attempt. A broadcast stays in the inbox
+				for the other instances, and this instance attempts it once. A broadcast that waits
+				in the inbox when the instance registers is for the instances already live, so this
+				instance leaves it alone. A broadcast older than
+				``FxGripWorkflowRelay/broadcastLifetime`` is removed. Returns the number applied.
 */
 - (NSUInteger)processInbox;
 
