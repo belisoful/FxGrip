@@ -22,18 +22,23 @@ final class EntityFxGripTests: XCTestCase {
 
 	// MARK: - Camera
 
-	/// The host reports its projection in the Metal clip convention, which RealityKit shares, so the
-	/// matrix drives a projective-transform camera unchanged.
+	/// The host's matrix gives depth 0 at the near plane and 1 at the far plane, and RealityKit draws
+	/// with the reverse. The camera keeps the matrix's framing and reverses its depth.
 	func testCameraUsesTheHostProjectionMatrixWhenPresent() {
 		var projection = matrix_identity_float4x4
 		projection.columns.0.x = 1.5
-		projection.columns.2.z = -1.002
+		projection.columns.2 = SIMD4<Float>(0.0, 0.0, -100.0 / 99.0, -1.0)
+		projection.columns.3 = SIMD4<Float>(0.0, 0.0, -100.0 / 99.0, 0.0)
 
 		let camera = Entity.fxgHostCamera(projection: projection, frustum: nil, transform: nil)
 
 		let component = camera.components[ProjectiveTransformCameraComponent.self]
 		XCTAssertNotNil(component)
 		XCTAssertEqual(component?.transform.columns.0.x, 1.5)
+		let near = (component?.transform ?? projection) * SIMD4<Float>(0.0, 0.0, -1.0, 1.0)
+		let far = (component?.transform ?? projection) * SIMD4<Float>(0.0, 0.0, -100.0, 1.0)
+		XCTAssertEqual(near.z / near.w, 1.0, accuracy: 1e-5)
+		XCTAssertEqual(far.z / far.w, 0.0, accuracy: 1e-5)
 		XCTAssertNil(camera.components[PerspectiveCameraComponent.self])
 	}
 

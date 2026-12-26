@@ -179,7 +179,8 @@ NS_ASSUME_NONNULL_BEGIN
 	@abstract   The host camera's projection matrix, in the Metal clip convention.
 	@discussion Returns NO and leaves `matrix` unchanged when the coder holds no projection matrix.
 				The capture pass stores what `Fx3DAPI_v5` reports through `metalProjectionMatrixAtTime:`,
-				so the depth range is [0, 1] and the matrix suits a Metal or RealityKit camera directly.
+				so the depth range is [0, 1] and the matrix suits a Metal vertex shader directly. A
+				RealityKit camera expects the depth reversed, which `fxgHostCamera` takes care of.
 				A SceneKit camera expects [-1, 1] and builds its projection from the frustum instead.
 */
 - (BOOL)decodeProjectionMatrix:(simd_float4x4 *)matrix fromCoder:(NSCoder *)coder;

@@ -98,11 +98,12 @@ source unchanged.
 
 ### The camera
 
-The host reports its projection through `Fx3DAPI_v5` in the Metal clip convention, which is
-RealityKit's own, so the matrix drives a `ProjectiveTransformCameraComponent` unchanged and an
-asymmetric frustum renders exactly.
+The host reports its projection through `Fx3DAPI_v5` in the Metal clip convention, with depth 0 at
+the near plane. RealityKit draws with reversed depth, 1 at the near plane. The camera therefore takes
+the host's matrix with its depth reversed, and the render matches the host's frustum, an asymmetric
+one included.
 
-- projection present → a projective-transform camera carrying the host matrix.
+- projection present → a projective-transform camera carrying the host matrix, depth reversed.
 - projection absent, frustum usable → a perspective camera whose vertical field of view and clip
   planes come from the frustum.
 - neither → a perspective camera with RealityKit's defaults.

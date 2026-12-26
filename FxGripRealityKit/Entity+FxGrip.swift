@@ -39,11 +39,12 @@ extension Entity {
 	/// A camera entity for the host camera.
 	///
 	/// Introduced in FxGrip 0.1.0. The host reports its projection through `Fx3DAPI_v5` in the Metal
-	/// clip convention, which is RealityKit's own, so the matrix drives a
-	/// `ProjectiveTransformCameraComponent` unchanged and the render matches the host frustum exactly,
+	/// clip convention, with depth 0 at the near plane and 1 at the far plane. RealityKit draws with
+	/// reversed depth, 1 at the near plane, and clips a whole scene given the host's order. The camera
+	/// takes the matrix with its depth reversed, and the render matches the host frustum exactly,
 	/// including an asymmetric one.
 	///
-	/// - projection non-nil → a projective-transform camera carrying the host matrix.
+	/// - projection non-nil → a projective-transform camera carrying the host matrix, depth reversed.
 	/// - projection nil, frustum usable → a perspective camera whose vertical field of view and clip
 	///   planes come from the frustum.
 	/// - neither → a perspective camera with RealityKit's defaults.
@@ -57,7 +58,10 @@ extension Entity {
 		camera.name = FxGripRealityKitEntityName.camera
 
 		if let projection {
-			camera.components.set(ProjectiveTransformCameraComponent(projectionMatrix: projection))
+			var reverseDepth = matrix_identity_float4x4
+			reverseDepth.columns.2.z = -1.0
+			reverseDepth.columns.3.z = 1.0
+			camera.components.set(ProjectiveTransformCameraComponent(projectionMatrix: reverseDepth * projection))
 		} else if let frustum, frustum.isUsable {
 			var component = PerspectiveCameraComponent()
 			component.near = Float(frustum.near)
