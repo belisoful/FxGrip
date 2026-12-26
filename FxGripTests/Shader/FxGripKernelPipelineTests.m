@@ -599,6 +599,28 @@ static FxImageTile *FxGripKernelScaledTile(FxRect bounds, double scaleX, double 
 	[self assertPixel:FxGripShaderTestPixel(destination, 1, 0) equals:simd_make_float4(0.5f, 0.25f, 0.0f, 0.5f) accuracy:1e-6f];
 }
 
+/*! @abstract A declared frame binds the kernel texture its key names, past the frames before it. */
+- (void)testADeclaredFrameBindsByName
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	NSError *error = nil;
+	FxGripShaderMetadata *metadata = [FxGripShaderMetadata metadataWithSource:FxGripShaderTestSource(
+		@"{ values: [ { key: \"MODE\", type: \"integer\", constant: true } ],"
+		@"  frames: [ { key: \"earlier\", offset: -2 }, { key: \"second\", offset: -1 } ] }", @"") error:&error];
+	XCTAssertNotNil(metadata, @"%@", error);
+	FxRect bounds = { 0, 0, 2, 2 };
+	FxImageTile *current = FxGripShaderTestFloatTile(bounds, simd_make_float4(0.75f, 0.5f, 0.25f, 1.0f));
+	FxImageTile *earlier = FxGripShaderTestFloatTile(bounds, simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f));
+	FxImageTile *previous = FxGripShaderTestFloatTile(bounds, simd_make_float4(0.25f, 0.25f, 0.25f, 0.5f));
+	FxImageTile *destination = FxGripShaderTestFloatTile(bounds, simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f));
+
+	[self renderPipeline:FxGripKernelTestPipeline(@"GripInspect", nil, nil, metadata) destination:destination
+				 sources:@[current, earlier, previous] keyedTextures:nil values:[self valuesWithComponents:@{ @"MODE": @[@3] }]
+		   hostPrimaries:kFxColorPrimaries_Rec709 colorInfo:kFxImageColorInfo_RGB_LINEAR];
+
+	[self assertPixel:FxGripShaderTestPixel(destination, 1, 0) equals:simd_make_float4(0.5f, 0.25f, 0.0f, 0.5f) accuracy:1e-6f];
+}
+
 /*! @abstract A source texture past the last source image binds transparent black. */
 - (void)testATexturePastTheSourcesBindsTransparentBlack
 {

@@ -34,6 +34,8 @@ NS_ASSUME_NONNULL_BEGIN
 	  kFxGripError_ShaderMetadataInvalid.
 	- A shader parameter type has no registered parameter class → NO with
 	  kFxGripError_ShaderMetadataInvalid.
+	- An FxGripShaderGenerator's metadata declares frames → NO with
+	  kFxGripError_ShaderMetadataInvalid, because a generator has no source clip.
 	- Otherwise → the shader parameters follow the declared plugin parameters in creation order.
 
 	The effect conforms to FxGripTileableEffectCoderState. pluginCoder:atTime:quality:error:
@@ -44,7 +46,8 @@ NS_ASSUME_NONNULL_BEGIN
 	through shaderPipeline. The pipeline sets each constant parameter as a Metal function
 	constant, packs the other bound parameters into the uniform struct by key, and converts
 	the primaries when the metadata declares rec709 or rec2020. An effect with no shader
-	pipeline passes its first source image through. The geometry callbacks keep the inherited
+	pipeline passes its first source image through. An effect whose metadata declares frames
+	schedules the current frame and each declared frame as inputs. The geometry callbacks keep the inherited
 	same-size defaults. FxGripKernelEffect subclasses this effect to render a Slang compute
 	kernel in place of a fragment function.
 */
@@ -128,6 +131,18 @@ NS_ASSUME_NONNULL_BEGIN
 	override sets each of them by its key.
 */
 - (FxGripShaderValues *)shaderValuesAtTime:(CMTime)renderTime;
+
+/*!
+	@method		shaderInputRequestsWithPluginCoder:atTime:
+	@abstract	The input requests for the current frame and each frame the metadata declares.
+	@discussion	Introduced in FxGrip 0.1.0. The effect schedules these requests itself. A subclass that
+				implements scheduleInputs:pluginCoder:atTime:error: replaces them, so it starts its own
+				list with this array and appends to it. The current frame comes first, and each
+				declared frame follows in metadata order, `offset` frames from the render time,
+				multiplied by the value of `offsetParameter`. Every request includes the filters
+				applied before the effect. The array is empty when the metadata declares no frames.
+*/
+- (NSArray<FxImageTileRequest *> *)shaderInputRequestsWithPluginCoder:(NSCoder *)pluginCoder atTime:(CMTime)renderTime;
 
 @end
 

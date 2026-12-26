@@ -16,6 +16,7 @@
 #import "FxGripShaderEffectInternal.h"
 #import "FxGripTileableEffect+Parameters.h"
 #import "FxGripTileableEffect+ColorGamut.h"
+#import "FxGripTileableEffect+Timing.h"
 #import "NSDictionary+FxGripTileableEffect.h"
 #import "FxGripFloatParameter.h"
 #import "FxGripIntParameter.h"
@@ -29,6 +30,7 @@
 #import "FxGripDictionary.h"
 #import "FxGripErrors.h"
 #import "FxGrip_ARC.h"
+#import <AVFoundation/AVTime.h>
 #import <os/lock.h>
 
 /*! The base's private filter render, which blits the first source image into the destination. */
@@ -220,7 +222,55 @@
 	[coder encodeObject:[self shaderValuesAtTime:renderTime] forKey:kFxGripShaderValuesCoderKey];
 	[coder encodeInteger:self.colorPrimaries forKey:kFxGripShaderHostPrimariesCoderKey];
 	[coder encodeInteger:self.desiredProcessingColorInfo forKey:kFxGripShaderColorInfoCoderKey];
+	if (self.shaderMetadata.frames.count > 0) {
+		// The timing API answers here and not while the host schedules the inputs.
+		CMTime frameDuration = self.frameDuration;
+		if (!CMTIME_IS_NUMERIC(frameDuration) || frameDuration.value <= 0) {
+			if (error != NULL) {
+				*error = [self shaderErrorWithCode:kFxGripError_ShaderRenderFailed reason:
+					@"The shader declares frames, and the host reports no frame duration to place them with."];
+			}
+			return NO;
+		}
+		[coder encodeCMTime:frameDuration forKey:kFxGripShaderFrameDurationCoderKey];
+	}
 	return YES;
+}
+
+- (NSArray<FxImageTileRequest *> *)shaderInputRequestsWithPluginCoder:(NSCoder *)pluginCoder atTime:(CMTime)renderTime
+{
+	NSArray<NSDictionary *> *frames = self.shaderMetadata.frames;
+	if (frames.count == 0) {
+		return @[];
+	}
+	FxGripShaderValues *values = [self shaderValuesInCoder:pluginCoder];
+	CMTime frameDuration = [pluginCoder decodeCMTimeForKey:kFxGripShaderFrameDurationCoderKey];
+	NSMutableArray<FxImageTileRequest *> *requests = [NSMutableArray arrayWithObject:[self shaderClipRequestAtTime:renderTime]];
+	for (NSDictionary *frame in frames) {
+		double offset = [frame[kFxGripShaderProperty_Offset] doubleValue];
+		NSString *multiplier = frame[kFxGripShaderProperty_OffsetParameter];
+		if (multiplier != nil) {
+			offset *= [values componentsForKey:multiplier].firstObject.doubleValue;
+		}
+		NSInteger frameCount = (NSInteger)MIN(MAX(offset, (double)INT32_MIN), (double)INT32_MAX);
+		[requests addObject:[self shaderClipRequestAtTime:FxGripTimeByOffsettingFrames(renderTime, frameCount, frameDuration)]];
+	}
+	return requests;
+}
+
+/*! A request for the effect's source clip at a time, with the filters applied before the effect. */
+- (FxImageTileRequest *)shaderClipRequestAtTime:(CMTime)time
+{
+	return NARC_AUTORELEASE([[FxImageTileRequest alloc] initWithSource:kFxImageTileRequestSourceEffectClip
+																 time:time
+													   includeFilters:YES
+														  parameterID:0]);
+}
+
+- (nullable NSArray<FxImageTileRequest *> *)fxg_inputRequestsWithPluginCoder:(NSCoder *)pluginCoder atTime:(CMTime)renderTime
+{
+	NSArray<FxImageTileRequest *> *requests = [self shaderInputRequestsWithPluginCoder:pluginCoder atTime:renderTime];
+	return requests.count > 0 ? requests : nil;
 }
 
 - (BOOL)destinationImageRect:(FxRect *)destinationImageRect

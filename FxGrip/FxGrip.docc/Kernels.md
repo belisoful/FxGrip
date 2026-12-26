@@ -43,7 +43,7 @@ framework binds each global by its role:
   scalar type.
 - One `ConstantBuffer<GripTile>` → the tile, found by its struct name. The kernel may omit it.
 - A `Texture2D<float4>` whose name matches an image or gradient parameter's `key` → that
-  parameter's image. Every other `Texture2D<float4>` → the source images in declaration order.
+  parameter's image. One whose name matches a declared frame's `key` → that frame. Every other `Texture2D<float4>` → the source images in declaration order.
 - Exactly one `RWTexture2D<float4>` → the destination tile.
 - A `SamplerState` → bilinear filtering with clamp-to-edge addressing.
 - A `[SpecializationConstant]` whose name matches a record with `constant: true` → that

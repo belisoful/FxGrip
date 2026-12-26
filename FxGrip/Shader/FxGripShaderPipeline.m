@@ -354,10 +354,41 @@ FxGripShaderTile FxGripShaderMakeTile(FxImageTile *destinationImage,
 NSString *FxGripShaderBindingLabel(NSDictionary *record)
 {
 	NSNumber *parameterID = record[kFxParameterProperty_Id];
+	if (record[kFxGripShaderProperty_Offset] != nil && parameterID == nil) {
+		return [NSString stringWithFormat:@"frame \"%@\"", record[kFxGripShaderProperty_Key]];
+	}
 	if (parameterID == nil) {
 		return [NSString stringWithFormat:@"value \"%@\"", record[kFxGripShaderProperty_Key]];
 	}
 	return [NSString stringWithFormat:@"parameter %d", parameterID.intValue];
+}
+
+FxImageTile *FxGripShaderSourceTileForKey(FxGripShaderMetadata *metadata, NSString *key, NSArray<FxImageTile *> *sourceImages)
+{
+	NSDictionary *frame = [metadata frameForKey:key];
+	if (frame != nil) {
+		NSUInteger earlierTiles = [metadata.frames indexOfObjectIdenticalTo:frame] + 1;
+		for (FxImageTile *sourceImage in sourceImages) {
+			if (sourceImage.parameterID != 0) {
+				continue;
+			}
+			if (earlierTiles == 0) {
+				return sourceImage;
+			}
+			earlierTiles -= 1;
+		}
+		return nil;
+	}
+	NSDictionary *record = [metadata parameterForKey:key];
+	if (record.parameterType != FxParameterType_ImageRef) {
+		return nil;
+	}
+	for (FxImageTile *sourceImage in sourceImages) {
+		if (sourceImage.parameterID == record.parameterID) {
+			return sourceImage;
+		}
+	}
+	return nil;
 }
 
 /*! Every record that may bind a shader symbol: the parameters, then the values. */
@@ -1196,7 +1227,7 @@ id _Nullable FxGripShaderEntryOrError(id entry, NSError **error)
 	return members;
 }
 
-/*! The texture index of each fragment texture argument named by an image or gradient parameter's key. */
+/*! The texture index of each fragment texture argument named by the key of a frame, or of an image or gradient parameter. */
 - (nullable NSDictionary<NSString *, NSNumber *> *)textureIndexesInReflection:(MTLRenderPipelineReflection *)reflection
 																		error:(NSError **)error
 {
@@ -1205,19 +1236,20 @@ id _Nullable FxGripShaderEntryOrError(id entry, NSError **error)
 		if (binding.type != MTLBindingTypeTexture) {
 			continue;
 		}
-		NSDictionary *record = [self.metadata bindingForKey:binding.name];
+		NSDictionary *frame = [self.metadata frameForKey:binding.name];
+		NSDictionary *record = frame ?: [self.metadata bindingForKey:binding.name];
 		if (record == nil) {
 			continue;
 		}
 		FxParameterType type = [self.metadata bindingTypeForKey:binding.name];
-		if (type != FxParameterType_ImageRef && type != FxParameterType_Gradient) {
+		if (frame == nil && type != FxParameterType_ImageRef && type != FxParameterType_Gradient) {
 			FxGripShaderFail(error, kFxGripError_ShaderBindingInvalid, [NSString stringWithFormat:
 				@"The texture \"%@\" names %@, whose type binds to no texture.", binding.name, FxGripShaderBindingLabel(record)], nil);
 			return nil;
 		}
 		if (((id<MTLTextureBinding>)binding).textureType != MTLTextureType2D) {
 			FxGripShaderFail(error, kFxGripError_ShaderBindingInvalid, [NSString stringWithFormat:
-				@"The texture \"%@\" needs to be a texture2d for parameter %d.", binding.name, record.parameterID], nil);
+				@"The texture \"%@\" needs to be a texture2d for %@.", binding.name, FxGripShaderBindingLabel(record)], nil);
 			return nil;
 		}
 		indexes[binding.name] = @(binding.index);
@@ -1308,25 +1340,16 @@ id _Nullable FxGripShaderEntryOrError(id entry, NSError **error)
 	}
 	for (NSString *key in state.textureIndexes) {
 		NSNumber *index = state.textureIndexes[key];
-		NSDictionary *record = [self.metadata parameterForKey:key];
-		id<MTLTexture> texture = nil;
-		FxImageTile *tile = nil;
-		if (record.parameterType == FxParameterType_ImageRef) {
-			for (NSUInteger source = 0; source < sourceImages.count; source++) {
-				if (sourceImages[source].parameterID == record.parameterID) {
-					texture = sourceTextures[source];
-					tile = (texture != emptyTexture) ? sourceImages[source] : nil;
-					break;
-				}
-			}
-		} else {
-			texture = keyedTextures[key];
-		}
+		FxImageTile *tile = FxGripShaderSourceTileForKey(self.metadata, key, sourceImages);
+		id<MTLTexture> texture = tile != nil ? sourceTextures[[sourceImages indexOfObjectIdenticalTo:tile]] : keyedTextures[key];
 		if (texture == nil) {
 			if (emptyTexture == nil) {
 				emptyTexture = FxGripShaderEmptyTexture(device);
 			}
 			texture = emptyTexture;
+		}
+		if (texture == emptyTexture) {
+			tile = nil;
 		}
 		boundTextures[index] = texture;
 		if (tile != nil) {

@@ -49,6 +49,9 @@ NS_ASSUME_NONNULL_BEGIN
 /*! The plugin-state key of the processing color info the host delivers, as an FxImageColorInfo integer. */
 #define kFxGripShaderColorInfoCoderKey			@"FxGripShaderColorInfo"
 
+/*! The plugin-state key of the source clip's frame duration, as a CMTime; present when the metadata declares frames. */
+#define kFxGripShaderFrameDurationCoderKey		@"FxGripShaderFrameDuration"
+
 /*!
 	@function	FxGripShaderComponentCountForType
 	@abstract	The number of value components a parameter type binds to a shader symbol.

@@ -68,6 +68,9 @@ FxImageTileRequest *previous =
     [self sourceTileRequestAtTime:renderTime frameOffset:-1];
 ```
 
+A shader effect declares the frames it needs in its metadata instead (see "Frames at other times"
+in <doc:Shaders>).
+
 ### Drop-frame and timecode strings
 
 The drop-frame reporters read `FxTimingAPI_v5`, so they return NO on a host that vends no

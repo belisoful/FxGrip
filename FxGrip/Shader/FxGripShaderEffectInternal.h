@@ -27,6 +27,12 @@ NS_ASSUME_NONNULL_BEGIN
 */
 - (nullable FxGripShaderPipeline *)shaderPipelineForSource:(NSString *)source metadata:(FxGripShaderMetadata *)metadata;
 
+/*! The reason parameter creation must fail; nil when the metadata fits the effect. */
+- (nullable NSError *)shaderConfigurationError;
+
+/*! An error with kFxGripError_ShaderMetadataInvalid and the reason. */
+- (NSError *)shaderInvalidError:(NSString *)reason;
+
 /*! The values snapshot the plugin state holds; an empty snapshot when it holds none. */
 - (FxGripShaderValues *)shaderValuesInCoder:(NSCoder *)pluginCoder;
 

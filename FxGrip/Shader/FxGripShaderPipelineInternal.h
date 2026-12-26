@@ -75,8 +75,15 @@ FxGripShaderTile FxGripShaderMakeTile(FxImageTile *destinationImage,
 									  NSUInteger textureCount,
 									  simd_float2 pixelScale);
 
-/*! Names a bound record in an error: `parameter 3`, or `value "color"` for a record that is no parameter. */
+/*! Names a bound record in an error: `parameter 3`, `frame "previous"`, or `value "color"`. */
 NSString *FxGripShaderBindingLabel(NSDictionary *record);
+
+/*!
+	The source tile a texture key binds: an image parameter's tile by its parameter ID, or a declared
+	frame's. The tiles with no parameter ID are the clip's: the current frame, then the declared frames
+	in order. nil when the key names neither or the tile is missing.
+*/
+FxImageTile *_Nullable FxGripShaderSourceTileForKey(FxGripShaderMetadata *metadata, NSString *key, NSArray<FxImageTile *> *_Nullable sourceImages);
 
 /*! The keys of the metadata's constant parameters and values, sorted. */
 NSArray<NSString *> *FxGripShaderConstantKeys(FxGripShaderMetadata *metadata);

@@ -197,12 +197,13 @@
 	return members;
 }
 
-/*! The parameter record of each texture named by an image or gradient key, keyed by the texture's name. */
+/*! The record of each texture named by the key of a frame, or of an image or gradient parameter, keyed by the texture's name. */
 - (NSDictionary<NSString *, NSDictionary *> *)keyedTextureRecordsWithError:(NSError **)error
 {
 	NSMutableDictionary<NSString *, NSDictionary *> *records = [NSMutableDictionary dictionary];
 	for (FxGripKernelTexture *texture in self.layout.textures) {
-		NSDictionary *record = [self.metadata bindingForKey:texture.name];
+		NSDictionary *frame = [self.metadata frameForKey:texture.name];
+		NSDictionary *record = frame ?: [self.metadata bindingForKey:texture.name];
 		if (record == nil) {
 			continue;
 		}
@@ -212,7 +213,7 @@
 			return records;
 		}
 		FxParameterType type = [self.metadata bindingTypeForKey:texture.name];
-		if (type != FxParameterType_ImageRef && type != FxParameterType_Gradient) {
+		if (frame == nil && type != FxParameterType_ImageRef && type != FxParameterType_Gradient) {
 			FxGripShaderFail(error, kFxGripError_ShaderBindingInvalid, [NSString stringWithFormat:
 				@"The texture \"%@\" names %@, whose type binds to no texture.", texture.name, FxGripShaderBindingLabel(record)], nil);
 			return records;
@@ -469,17 +470,6 @@
 								  error:error];
 }
 
-/*! The source tile whose parameterID matches the record's; nil when none does. */
-static FxImageTile *_Nullable FxGripKernelSourceTileForRecord(NSArray<FxImageTile *> *sourceImages, NSDictionary *record)
-{
-	for (FxImageTile *sourceImage in sourceImages) {
-		if (sourceImage.parameterID == record.parameterID) {
-			return sourceImage;
-		}
-	}
-	return nil;
-}
-
 - (BOOL)renderDestinationImage:(FxImageTile *)destinationImage
 				  sourceImages:(nullable NSArray<FxImageTile *> *)sourceImages
 				 keyedTextures:(nullable NSDictionary<NSString *, id<MTLTexture>> *)keyedTextures
@@ -541,11 +531,9 @@ static FxImageTile *_Nullable FxGripKernelSourceTileForRecord(NSArray<FxImageTil
 				texture = sourceTextures[positional];
 			}
 			positional += 1;
-		} else if (record.parameterType == FxParameterType_ImageRef) {
-			tile = FxGripKernelSourceTileForRecord(sourceImages, record);
-			texture = tile != nil ? sourceTextures[[sourceImages indexOfObjectIdenticalTo:tile]] : nil;
 		} else {
-			texture = keyedTextures[kernelTexture.name];
+			tile = FxGripShaderSourceTileForKey(self.metadata, kernelTexture.name, sourceImages);
+			texture = tile != nil ? sourceTextures[[sourceImages indexOfObjectIdenticalTo:tile]] : keyedTextures[kernelTexture.name];
 		}
 		if (texture == nil) {
 			if (emptyTexture == nil) {

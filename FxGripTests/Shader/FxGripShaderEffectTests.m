@@ -60,6 +60,7 @@ static NSString *FxGripShaderEffectTestSource(NSString *body)
 @property (nonatomic, assign) NSUInteger sourceReads;
 @property (nonatomic, strong, nullable) FxGripParamClassTestAPIManager *stubAPIManager;
 @property (nonatomic, assign) FxColorPrimaries stubColorPrimaries;
+@property (nonatomic, assign) CMTime stubFrameDuration;
 @end
 
 @implementation FxGripShaderTestEffect
@@ -107,6 +108,30 @@ static NSString *FxGripShaderEffectTestSource(NSString *body)
 - (FxColorPrimaries)colorPrimaries
 {
 	return self.stubColorPrimaries;
+}
+
+- (CMTime)frameDuration
+{
+	return self.stubFrameDuration;
+}
+
+@end
+
+/*! Schedules the declared frames and one request of its own. */
+@interface FxGripShaderSchedulingTestEffect : FxGripShaderTestEffect
+@end
+
+@implementation FxGripShaderSchedulingTestEffect
+
+- (BOOL)scheduleInputs:(NSArray<FxImageTileRequest *> * _Nullable *)inputImageRequests
+		   pluginCoder:(NSCoder *)pluginCoder
+				atTime:(CMTime)renderTime
+				 error:(NSError * _Nullable *)error
+{
+	FxImageTileRequest *own = [[FxImageTileRequest alloc] initWithSource:kFxImageTileRequestSourceEffectClip time:FxGripParamClassTestTime(0, 24)
+														  includeFilters:NO parameterID:0];
+	*inputImageRequests = [[self shaderInputRequestsWithPluginCoder:pluginCoder atTime:renderTime] arrayByAddingObject:own];
+	return YES;
 }
 
 @end
@@ -529,6 +554,98 @@ static NSString *FxGripShaderEffectTestSource(NSString *body)
 	XCTAssertEqualObjects([values componentsForKey:@"gain"], (@[@3]));
 	XCTAssertEqual([unarchiver decodeIntegerForKey:kFxGripShaderHostPrimariesCoderKey], (NSInteger)kFxColorPrimaries_Rec2020);
 	XCTAssertEqual([unarchiver decodeIntegerForKey:kFxGripShaderColorInfoCoderKey], (NSInteger)kFxImageColorInfo_RGB_GAMMA_VIDEO);
+}
+
+#pragma mark Frames
+
+/*! Metadata with a frame at a fixed offset, two that follow the Width control, and an image parameter. */
+- (NSString *)framesSource
+{
+	return FxGripShaderEffectTestSource(
+		@"{ parameters: [ { id: 1, type: \"integer\", name: \"Width\", key: \"width\" },"
+		@"                { id: 2, type: \"imageref\", name: \"Matte\", key: \"matte\" } ],"
+		@"  frames: [ { key: \"previous\", offset: -1 },"
+		@"            { key: \"before\", offset: -2, offsetParameter: \"width\" },"
+		@"            { key: \"after\", offset: 1, offsetParameter: \"width\" } ] }");
+}
+
+- (NSArray<FxImageTileRequest *> *)requestsOfEffect:(FxGripShaderTestEffect *)effect atFrame:(int64_t)frame
+{
+	NSData *state = nil;
+	NSArray<FxImageTileRequest *> *requests = nil;
+	NSError *error = nil;
+	CMTime time = FxGripParamClassTestTime(frame, 24);
+	XCTAssertTrue([effect pluginState:&state atTime:time quality:kFxQuality_HIGH error:&error], @"%@", error);
+	XCTAssertTrue([effect scheduleInputs:&requests withPluginState:state atTime:time error:&error], @"%@", error);
+	return requests;
+}
+
+- (NSArray<NSNumber *> *)framesOfRequests:(NSArray<FxImageTileRequest *> *)requests
+{
+	NSMutableArray<NSNumber *> *frames = [NSMutableArray array];
+	for (FxImageTileRequest *request in requests) {
+		[frames addObject:@(CMTimeGetSeconds(request.requestTime) * 24.0)];
+	}
+	return frames;
+}
+
+/*! @abstract The current frame, the declared frames, and the image parameters are requested in that order, at their times. */
+- (void)testDeclaredFramesAreScheduledAfterTheCurrentFrame
+{
+	FxGripShaderTestEffect *effect = [self effectWithSource:[self framesSource]];
+	[self createShaderParametersOfEffect:effect];
+	[self stageRetrievalOnEffect:effect].intValue = 3;
+	effect.stubFrameDuration = FxGripParamClassTestTime(1, 24);
+
+	NSArray<FxImageTileRequest *> *requests = [self requestsOfEffect:effect atFrame:10];
+
+	NSArray<NSNumber *> *frames = [self framesOfRequests:requests];
+	NSArray<NSNumber *> *expected = @[@10, @9, @4, @13, @10];
+	XCTAssertEqual(frames.count, expected.count);
+	for (NSUInteger index = 0; index < MIN(frames.count, expected.count); index++) {
+		XCTAssertEqualWithAccuracy(frames[index].doubleValue, expected[index].doubleValue, 1e-9);
+		BOOL isMatte = (index == 4);
+		XCTAssertEqual(requests[index].parameterID, (UInt32)(isMatte ? 2 : 0));
+		XCTAssertEqual(requests[index].source, isMatte ? kFxImageTileRequestSourceParameter : kFxImageTileRequestSourceEffectClip);
+		XCTAssertTrue(isMatte || requests[index].includeLeadingFilters);
+	}
+}
+
+/*! @abstract A shader that declares no frames keeps the host's default inputs. */
+- (void)testAShaderWithoutFramesSchedulesNoInputs
+{
+	FxGripShaderTestEffect *effect = [self effectWithSource:[self gainSource]];
+	[self createShaderParametersOfEffect:effect];
+	[self stageRetrievalOnEffect:effect].floatValue = 1;
+
+	XCTAssertNil([self requestsOfEffect:effect atFrame:10]);
+}
+
+/*! @abstract A subclass that schedules its own inputs starts from the declared frames. */
+- (void)testASubclassExtendsTheDeclaredFrames
+{
+	FxGripShaderSchedulingTestEffect *effect = [[FxGripShaderSchedulingTestEffect alloc] initWithAPIManager:(id _Nonnull)nil];
+	effect.stagedSource = FxGripShaderEffectTestSource(@"{ frames: [ { key: \"next\", offset: 1 } ] }");
+	effect.stubFrameDuration = FxGripParamClassTestTime(1, 24);
+
+	NSArray<NSNumber *> *frames = [self framesOfRequests:[self requestsOfEffect:effect atFrame:10]];
+
+	XCTAssertEqual(frames.count, (NSUInteger)3);
+	XCTAssertEqualWithAccuracy(frames[1].doubleValue, 11.0, 1e-9);
+	XCTAssertEqualWithAccuracy(frames[2].doubleValue, 0.0, 1e-9);
+}
+
+/*! @abstract Declared frames with no frame duration from the host fail the plugin state. */
+- (void)testDeclaredFramesNeedAFrameDuration
+{
+	FxGripShaderTestEffect *effect = [self effectWithSource:FxGripShaderEffectTestSource(@"{ frames: [ { key: \"next\", offset: 1 } ] }")];
+	effect.stubFrameDuration = kCMTimeInvalid;
+	NSData *state = nil;
+	NSError *error = nil;
+
+	XCTAssertFalse([effect pluginState:&state atTime:FxGripParamClassTestTime(0, 24) quality:kFxQuality_HIGH error:&error]);
+
+	XCTAssertEqual(error.code, (NSInteger)kFxGripError_ShaderRenderFailed);
 }
 
 #pragma mark Render

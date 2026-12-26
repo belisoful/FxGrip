@@ -1273,6 +1273,12 @@ static void FxGripParameterClickTrampoline(id self, SEL _cmd)
 			return NO;
 		}
 		scheduled = YES;
+	} else {
+		NSArray<FxImageTileRequest *> *classRequests = [self fxg_inputRequestsWithPluginCoder:state atTime:renderTime];
+		if (classRequests != nil) {
+			[mutableInputImageRequests addObjectsFromArray:classRequests];
+			scheduled = YES;
+		}
 	}
 
 	NSMutableDictionary *userInfo = @{FxGripTileableEffectPluginStateCoderKey: state}.mutableCopy;
@@ -1321,6 +1327,13 @@ static void FxGripParameterClickTrampoline(id self, SEL _cmd)
 		*inputImageRequests = [mutableInputImageRequests copy];
 	}
 	return YES;
+}
+
+/*! The requests an effect class makes for a subclass that implements no scheduling callback; nil keeps the
+	host's default input delivery. FxGripShaderEffect returns the frames its metadata declares. */
+- (nullable NSArray<FxImageTileRequest *> *)fxg_inputRequestsWithPluginCoder:(NSCoder *)pluginCoder atTime:(CMTime)renderTime
+{
+	return nil;
 }
 
 //---------------------------------------------------------

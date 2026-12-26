@@ -1232,6 +1232,39 @@ static NSString *FxGripShaderPipelineKeyedTextureSource(NSString *colorSpace, NS
 	[self assertPixel:FxGripShaderTestPixel(destination, 1, 0) equals:simd_make_float4(1.0f, 0.0f, 0.3f, 6.0f) accuracy:1e-6f];
 }
 
+/*! @abstract Each declared frame binds by its key, whatever the argument order, beside an image parameter's tile. */
+- (void)testDeclaredFramesBindByKey
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	NSString *shader = FxGripShaderPipelineTileSource(
+		@"{ parameters: [ { id: 5, type: \"imageref\", name: \"Mask\", key: \"mask\" } ],"
+		@"  frames: [ { key: \"previous\", offset: -1 }, { key: \"next\", offset: 1 } ] }",
+		@"texture2d<float> source [[texture(0)]], texture2d<float> next [[texture(1)]], texture2d<float> mask [[texture(2)]], texture2d<float> previous [[texture(3)]],",
+		@"float4(source.sample(nearest, in.texCoord).r, previous.sample(nearest, in.texCoord).r, next.sample(nearest, in.texCoord).r, mask.sample(nearest, in.texCoord).r)");
+	FxRect bounds = { 0, 0, 2, 2 };
+	FxImageTile *source = FxGripShaderTestFloatTile(bounds, simd_make_float4(0.1f, 0.0f, 0.0f, 1.0f));
+	FxImageTile *previous = FxGripShaderTestFloatTile(bounds, simd_make_float4(0.2f, 0.0f, 0.0f, 1.0f));
+	FxImageTile *next = FxGripShaderTestFloatTile(bounds, simd_make_float4(0.3f, 0.0f, 0.0f, 1.0f));
+	FxImageTile *mask = FxGripShaderTestFloatTile(bounds, simd_make_float4(0.4f, 0.0f, 0.0f, 1.0f));
+	mask.parameterID = 5;
+	FxImageTile *destination = FxGripShaderTestFloatTile(bounds, simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f));
+	FxImageTile *atTheEnd = FxGripShaderTestFloatTile(bounds, simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f));
+	FxImageTile *empty = [FxImageTile stubTileWithPixelBounds:(FxRect){ 0, 0, 0, 0 }];
+	FxGripShaderPipeline *pipeline = [self pipelineWithSource:shader];
+	NSError *error = nil;
+
+	BOOL rendered = [pipeline renderDestinationImage:destination sourceImages:@[source, previous, next, mask] values:[FxGripShaderValues new]
+									   hostPrimaries:kFxColorPrimaries_Rec709 colorInfo:kFxImageColorInfo_RGB_LINEAR error:&error];
+	XCTAssertTrue(rendered, @"%@", error);
+	rendered = [pipeline renderDestinationImage:atTheEnd sourceImages:@[source, previous, empty, mask] values:[FxGripShaderValues new]
+								  hostPrimaries:kFxColorPrimaries_Rec709 colorInfo:kFxImageColorInfo_RGB_LINEAR error:&error];
+	XCTAssertTrue(rendered, @"%@", error);
+
+	[self assertPixel:FxGripShaderTestPixel(destination, 1, 0) equals:simd_make_float4(0.1f, 0.2f, 0.3f, 0.4f) accuracy:1e-6f];
+	// A time outside the clip delivers a tile with no surface, which reads as transparent black.
+	[self assertPixel:FxGripShaderTestPixel(atTheEnd, 1, 0) equals:simd_make_float4(0.1f, 0.2f, 0.0f, 0.4f) accuracy:1e-6f];
+}
+
 /*! @abstract A keyed argument whose parameter supplies no image binds transparent black. */
 - (void)testAKeyedArgumentWithoutAnImageBindsTransparentBlack
 {

@@ -18,6 +18,7 @@
 /*! Fills the frame with a color, in a private notification center. */
 @interface FxGripShaderGeneratorTestEffect : FxGripShaderGenerator
 @property (nonatomic, strong) NSNotificationCenter *privateNotifier;
+@property (nonatomic, copy, nullable) NSString *stagedMetadata;
 @end
 
 @implementation FxGripShaderGeneratorTestEffect
@@ -32,7 +33,7 @@
 
 - (NSString *)shaderSource
 {
-	return FxGripShaderTestSource(@"{}",
+	return FxGripShaderTestSource(self.stagedMetadata ?: @"{}",
 		@"fragment float4 fxGripShaderFragment(FxGripShaderVertexOut in [[stage_in]])\n"
 		@"{\n"
 		@"    return float4(0.25, 0.5, 0.75, 1.0);\n"
@@ -123,6 +124,19 @@
 	XCTAssertEqual(pixel.y, 0.5f);
 	XCTAssertEqual(pixel.z, 0.75f);
 	XCTAssertEqual(pixel.w, 1.0f);
+}
+
+/*! @abstract A generator has no source clip, so metadata that declares frames refuses parameter creation. */
+- (void)testAGeneratorRefusesDeclaredFrames
+{
+	FxGripShaderGeneratorTestEffect *generator = [self makeGenerator];
+	generator.stagedMetadata = @"{ frames: [ { key: \"previous\", offset: -1 } ] }";
+	NSError *error = nil;
+
+	XCTAssertFalse([generator addParametersWithError:&error]);
+
+	XCTAssertEqual(error.code, (NSInteger)kFxGripError_ShaderMetadataInvalid);
+	XCTAssertTrue([error.localizedDescription containsString:@"frames"]);
 }
 
 @end

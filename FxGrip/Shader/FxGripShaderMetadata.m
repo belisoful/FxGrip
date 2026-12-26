@@ -170,6 +170,9 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 @property (nonatomic, readonly) NSMutableArray<NSDictionary *> *values;
 @property (nonatomic, readonly) NSMutableDictionary<NSString *, NSDictionary *> *valuesByKey;
 @property (nonatomic, readonly) NSMutableArray<NSNumber *> *valueLines;
+@property (nonatomic, readonly) NSMutableArray<NSDictionary *> *frames;
+@property (nonatomic, readonly) NSMutableDictionary<NSString *, NSDictionary *> *framesByKey;
+@property (nonatomic, readonly) NSMutableArray<NSNumber *> *frameLines;
 @property (nonatomic, readonly) NSMutableDictionary<NSNumber *, NSDictionary *> *parametersByID;
 @property (nonatomic, readonly) NSMutableDictionary<NSString *, NSDictionary *> *parametersByKey;
 @property (nonatomic, assign) FxImageColorInfo processingColorInfo;
@@ -189,6 +192,9 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 		_values = [NSMutableArray new];
 		_valuesByKey = [NSMutableDictionary new];
 		_valueLines = [NSMutableArray new];
+		_frames = [NSMutableArray new];
+		_framesByKey = [NSMutableDictionary new];
+		_frameLines = [NSMutableArray new];
 		_parametersByID = [NSMutableDictionary new];
 		_parametersByKey = [NSMutableDictionary new];
 		_processingColorInfo = kFxImageColorInfo_RGB_LINEAR;
@@ -206,6 +212,9 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 	NARC_RELEASE(_values);
 	NARC_RELEASE(_valuesByKey);
 	NARC_RELEASE(_valueLines);
+	NARC_RELEASE(_frames);
+	NARC_RELEASE(_framesByKey);
+	NARC_RELEASE(_frameLines);
 	NARC_RELEASE(_parametersByID);
 	NARC_RELEASE(_parametersByKey);
 	SUPER_DEALLOC();
@@ -234,6 +243,17 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 			for (id entry in (NSArray *)value) {
 				[self.values addObject:entry];
 				[self.valueLines addObject:@(line)];
+			}
+			continue;
+		}
+		if ([name isEqualToString:kFxGripShaderProperty_Frames]) {
+			// A frame names a parameter or value of any block, so the frames wait for the last block too.
+			if (![value isKindOfClass:NSArray.class]) {
+				return [self invalidAtLine:line reason:@"\"frames\" must be an array."];
+			}
+			for (id entry in (NSArray *)value) {
+				[self.frames addObject:entry];
+				[self.frameLines addObject:@(line)];
 			}
 			continue;
 		}
@@ -334,6 +354,61 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 	return nil;
 }
 
+/*! Checks the frames of every block once all the parameter and value keys are known. */
+- (nullable NSError *)validateFrames
+{
+	NSSet<NSString *> *names = [NSSet setWithObjects:kFxGripShaderProperty_Key, kFxGripShaderProperty_Offset, kFxGripShaderProperty_OffsetParameter, nil];
+	NSUInteger index = 0;
+	for (id entry in self.frames) {
+		NSUInteger line = self.frameLines[index].unsignedIntegerValue;
+		if (![entry isKindOfClass:NSDictionary.class]) {
+			return [self invalidAtLine:line reason:[NSString stringWithFormat:@"the frame at index %lu is not an object.", (unsigned long)index]];
+		}
+		NSDictionary *frame = entry;
+		id key = frame[kFxGripShaderProperty_Key];
+		if (key == nil) {
+			return [self invalidAtLine:line reason:[NSString stringWithFormat:@"the frame at index %lu needs a \"key\".", (unsigned long)index]];
+		}
+		NSString *label = [NSString stringWithFormat:@"frame \"%@\"", key];
+		NSError *failure = [self validateKey:key label:label line:line];
+		if (failure != nil) {
+			return failure;
+		}
+		for (NSString *name in frame) {
+			if (![names containsObject:name]) {
+				return [self invalidAtLine:line reason:[NSString stringWithFormat:@"%@ has the unknown key \"%@\".", label, name]];
+			}
+		}
+		long long offset = 0;
+		if (!FxGripShaderIntegerValue(frame[kFxGripShaderProperty_Offset], &offset) || offset == 0 || offset < INT32_MIN || offset > INT32_MAX) {
+			return [self invalidAtLine:line reason:[NSString stringWithFormat:@"%@ needs an \"offset\" that is a nonzero 32-bit integer.", label]];
+		}
+		id multiplier = frame[kFxGripShaderProperty_OffsetParameter];
+		if (multiplier != nil) {
+			NSDictionary *record = [multiplier isKindOfClass:NSString.class] ? (self.parametersByKey[multiplier] ?: self.valuesByKey[multiplier]) : nil;
+			if (FxGripShaderResolvedType(record[kFxParameterProperty_Type]) != FxParameterType_Int) {
+				return [self invalidAtLine:line reason:[NSString stringWithFormat:@"%@ needs an \"offsetParameter\" that is the key of an integer parameter or value.", label]];
+			}
+		}
+		self.framesByKey[key] = frame;
+		index += 1;
+	}
+	return nil;
+}
+
+/*! Checks that a key is a C identifier no other record has. */
+- (nullable NSError *)validateKey:(id)key label:(NSString *)label line:(NSUInteger)line
+{
+	if (![key isKindOfClass:NSString.class]
+		|| [FxGripShaderIdentifierPattern() numberOfMatchesInString:key options:0 range:NSMakeRange(0, [(NSString *)key length])] == 0) {
+		return [self invalidAtLine:line reason:[NSString stringWithFormat:@"%@ has a \"key\" that is not a C identifier.", label]];
+	}
+	if (self.parametersByKey[key] != nil || self.valuesByKey[key] != nil || self.framesByKey[key] != nil) {
+		return [self invalidAtLine:line reason:[NSString stringWithFormat:@"%@ repeats the \"key\" \"%@\".", label, key]];
+	}
+	return nil;
+}
+
 - (nullable NSError *)validateBindingOfParameter:(NSDictionary *)parameter
 											type:(FxParameterType)type
 										   label:(NSString *)label
@@ -341,12 +416,9 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 {
 	id key = parameter[kFxGripShaderProperty_Key];
 	if (key != nil) {
-		if (![key isKindOfClass:NSString.class]
-			|| [FxGripShaderIdentifierPattern() numberOfMatchesInString:key options:0 range:NSMakeRange(0, [(NSString *)key length])] == 0) {
-			return [self invalidAtLine:line reason:[NSString stringWithFormat:@"%@ has a \"key\" that is not a C identifier.", label]];
-		}
-		if (self.parametersByKey[key] != nil || self.valuesByKey[key] != nil) {
-			return [self invalidAtLine:line reason:[NSString stringWithFormat:@"%@ repeats the \"key\" \"%@\".", label, key]];
+		NSError *keyFailure = [self validateKey:key label:label line:line];
+		if (keyFailure != nil) {
+			return keyFailure;
 		}
 	}
 
@@ -435,6 +507,10 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 	if (failure != nil) {
 		return failure;
 	}
+	failure = [self validateFrames];
+	if (failure != nil) {
+		return failure;
+	}
 	failure = [self validateColorSpace];
 	if (failure != nil) {
 		return failure;
@@ -444,6 +520,9 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 	}
 	if (self.values.count > 0) {
 		self.properties[kFxGripShaderProperty_Values] = NARC_AUTORELEASE([self.values copy]);
+	}
+	if (self.frames.count > 0) {
+		self.properties[kFxGripShaderProperty_Frames] = NARC_AUTORELEASE([self.frames copy]);
 	}
 	return nil;
 }
@@ -530,6 +609,7 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 	NSDictionary<NSNumber *, NSDictionary *> *_parametersByID;
 	NSDictionary<NSString *, NSDictionary *> *_parametersByKey;
 	NSDictionary<NSString *, NSDictionary *> *_valuesByKey;
+	NSDictionary<NSString *, NSDictionary *> *_framesByKey;
 }
 
 + (nullable instancetype)metadataWithSource:(NSString *)source error:(NSError * _Nullable *)error
@@ -613,6 +693,8 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 		_allParameters = [validator.allParameters copy];
 		_values = [validator.values copy];
 		_valuesByKey = [validator.valuesByKey copy];
+		_frames = [validator.frames copy];
+		_framesByKey = [validator.framesByKey copy];
 		_properties = [validator.properties copy];
 		_parametersByID = [validator.parametersByID copy];
 		_parametersByKey = [validator.parametersByKey copy];
@@ -629,10 +711,17 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 	NARC_RELEASE(_allParameters);
 	NARC_RELEASE(_values);
 	NARC_RELEASE(_valuesByKey);
+	NARC_RELEASE(_frames);
+	NARC_RELEASE(_framesByKey);
 	NARC_RELEASE(_properties);
 	NARC_RELEASE(_parametersByID);
 	NARC_RELEASE(_parametersByKey);
 	SUPER_DEALLOC();
+}
+
+- (nullable NSDictionary<NSString *, id> *)frameForKey:(NSString *)key
+{
+	return _framesByKey[key];
 }
 
 - (nullable NSDictionary<NSString *, id> *)parameterForKey:(NSString *)key

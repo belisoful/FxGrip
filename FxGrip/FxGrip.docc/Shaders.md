@@ -86,7 +86,7 @@ fragment float4 fxGripShaderFragment(FxGripShaderVertexOut in [[stage_in]],
 }
 ```
 
-A source may hold several blocks. Their `parameters` and `values` arrays concatenate in source
+A source may hold several blocks. Their `parameters`, `values`, and `frames` arrays concatenate in source
 order, and any other top-level key may appear in one block only. Top-level keys the scanner does not recognize
 pass through in ``FxGripShaderMetadata/properties``.
 
@@ -143,6 +143,56 @@ it, so it has no `id`, no control, and nothing in the saved document. The effect
 A value binds to the shader the way a parameter with the same `key` does. A uniform member whose
 value is not set stays zero, and a required constant whose value is not set refuses the pipeline.
 The kernel path binds values the same way.
+
+### Frames at other times
+
+A temporal effect reads the source clip at times other than the render time. The `frames` array
+declares each of those frames, and the effect requests them from the host:
+
+```metal
+/* FxGripShader
+{
+    parameters: [
+        { id: 1, type: "integer", name: "Width", key: "width", default: 1, minimum: 1, maximum: 100 },
+    ],
+    frames: [
+        { key: "previous", offset: -1, offsetParameter: "width" },
+        { key: "next", offset: 1, offsetParameter: "width" },
+    ],
+}
+*/
+
+fragment float4 fxGripShaderFragment(FxGripShaderVertexOut in [[stage_in]],
+                                     texture2d<float> source [[texture(0)]],
+                                     texture2d<float> previous [[texture(1)]],
+                                     texture2d<float> next [[texture(2)]],
+                                     constant FxGripShaderTile &tile [[buffer(1)]])
+{
+    constexpr sampler bilinear(filter::linear, address::clamp_to_zero);
+    return (source.sample(bilinear, in.texCoord)
+            + previous.sample(bilinear, fxGripShaderTexCoord(tile, 1, in.imagePixel))
+            + next.sample(bilinear, fxGripShaderTexCoord(tile, 2, in.imagePixel))) / 3.0;
+}
+```
+
+A frame has these keys, and any other key fails the scan:
+
+- `key` → the C identifier of the texture argument the frame binds to.
+- `offset` → the number of frames from the render time, a nonzero integer. A negative offset is
+  earlier.
+- `offsetParameter` → the `key` of an integer parameter or value the offset is multiplied by. With
+  `offset: -1` and a Width of 3, `previous` is the frame three frames earlier. It is optional.
+
+The source images arrive in this order: the current frame, each declared frame in metadata order,
+then the image parameters. A frame outside the clip arrives with no image and reads as transparent
+black. The effect encodes the clip's frame duration under ``kFxGripShaderFrameDurationCoderKey``,
+because the host answers no timing question while it schedules the inputs. A host that reports no
+frame duration fails the plug-in state with ``kFxGripError_ShaderRenderFailed``.
+
+A subclass that implements `scheduleInputs:pluginCoder:atTime:error:` replaces these requests, so it
+starts its list with ``FxGripShaderEffect/shaderInputRequestsWithPluginCoder:atTime:``. A generator
+has no source clip, and an ``FxGripShaderGenerator`` whose shader declares frames refuses parameter
+creation. A kernel declares frames the same way, and each binds the `Texture2D` its key names.
 
 ### Custom parameter types
 
@@ -364,12 +414,16 @@ a broken shader reports the same error on every render without compiling again.
 - ``kFxGripShaderValuesCoderKey``
 - ``kFxGripShaderHostPrimariesCoderKey``
 - ``kFxGripShaderColorInfoCoderKey``
+- ``kFxGripShaderFrameDurationCoderKey``
 
 ### Metadata keys
 
 - ``kFxGripShaderProperty_Version``
 - ``kFxGripShaderProperty_Parameters``
 - ``kFxGripShaderProperty_Values``
+- ``kFxGripShaderProperty_Frames``
+- ``kFxGripShaderProperty_Offset``
+- ``kFxGripShaderProperty_OffsetParameter``
 - ``kFxGripShaderProperty_ColorSpace``
 - ``kFxGripShaderProperty_Transfer``
 - ``kFxGripShaderProperty_Primaries``

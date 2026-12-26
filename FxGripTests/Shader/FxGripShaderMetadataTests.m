@@ -391,6 +391,41 @@ static NSString *FxGripShaderParameterBlock(NSString *parameter)
 	XCTAssertTrue([last.localizedDescription containsString:@"radius"]);
 }
 
+/*! @abstract Frames join across blocks in source order, and are neither parameters nor bindings. */
+- (void)testFramesJoinInSourceOrder
+{
+	FxGripShaderMetadata *metadata = [self scan:[NSString stringWithFormat:@"%@%@",
+		FxGripShaderBlock(@"{ frames: [ { key: \"previous\", offset: -1, offsetParameter: \"width\" } ] }"),
+		FxGripShaderBlock(@"{ frames: [ { key: \"next\", offset: 2 } ], parameters: [ { id: 1, type: \"integer\", name: \"A\", key: \"width\" } ] }")]];
+
+	XCTAssertEqualObjects([metadata.frames valueForKey:kFxGripShaderProperty_Key], (@[@"previous", @"next"]));
+	XCTAssertEqualObjects(metadata.properties[kFxGripShaderProperty_Frames], metadata.frames);
+	XCTAssertEqualObjects([metadata frameForKey:@"next"], metadata.frames.lastObject);
+	XCTAssertNil([metadata frameForKey:@"width"]);
+	XCTAssertNil([metadata parameterForKey:@"next"]);
+	XCTAssertNil([metadata bindingForKey:@"next"]);
+	XCTAssertEqualObjects([self scan:FxGripShaderBlock(@"{}")].frames, @[]);
+}
+
+/*! @abstract A frame needs a key of its own, a nonzero whole offset, and an integer record for its multiplier. */
+- (void)testFramesAreValidated
+{
+	for (NSString *frames in @[@"4", @"[ 4 ]", @"[ { offset: 1 } ]", @"[ { key: \"f\" } ]",
+							   @"[ { key: 4, offset: 1 } ]", @"[ { key: \"not one\", offset: 1 } ]",
+							   @"[ { key: \"f\", offset: 0 } ]", @"[ { key: \"f\", offset: 0.5 } ]",
+							   @"[ { key: \"f\", offset: \"1\" } ]", @"[ { key: \"f\", offset: 4294967296 } ]",
+							   @"[ { key: \"f\", offset: 1, offsetparameter: \"count\" } ]",
+							   @"[ { key: \"f\", offset: 1, offsetParameter: 4 } ]",
+							   @"[ { key: \"f\", offset: 1, offsetParameter: \"missing\" } ]",
+							   @"[ { key: \"f\", offset: 1, offsetParameter: \"gain\" } ]",
+							   @"[ { key: \"f\", offset: 1 }, { key: \"f\", offset: 2 } ]",
+							   @"[ { key: \"gain\", offset: 1 } ]", @"[ { key: \"count\", offset: 1 } ]"]) {
+		NSError *error = [self invalidScanning:FxGripShaderBlock([NSString stringWithFormat:
+			@"{ parameters: [ { id: 1, type: \"float\", name: \"A\", key: \"gain\" } ], values: [ { key: \"count\", type: \"integer\" } ], frames: %@ }", frames])];
+		XCTAssertEqualObjects(error.userInfo[FxGripShaderMetadataErrorLineKey], @1, @"%@", frames);
+	}
+}
+
 /*! @abstract A discrete type may be a constant. */
 - (void)testADiscreteTypeMayBeAConstant
 {

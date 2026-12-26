@@ -10,12 +10,21 @@
 */
 
 #import "FxGripShaderGenerator.h"
+#import "FxGripShaderEffectInternal.h"
 
 /*!
 	@abstract	A generator whose parameters, color space, and render come from a shader.
 	@discussion	Introduced in FxGrip 0.1.0.
 */
 @implementation FxGripShaderGenerator
+
+- (nullable NSError *)shaderConfigurationError
+{
+	if (self.shaderMetadata.frames.count > 0) {
+		return [self shaderInvalidError:@"The shader declares frames, and a generator has no source clip to take them from."];
+	}
+	return [super shaderConfigurationError];
+}
 
 - (BOOL)destinationImageRect:(FxRect *)destinationImageRect
 				sourceImages:(NSArray<FxImageTile *> *)sourceImages
