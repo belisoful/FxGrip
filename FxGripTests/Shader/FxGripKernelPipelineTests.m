@@ -558,6 +558,28 @@ static FxImageTile *FxGripKernelScaledTile(FxRect bounds, double scaleX, double 
 	[self assertPixel:FxGripShaderTestPixel(coordinates, 0, 0) equals:simd_make_float4(0.0625f, 0.4375f, 0.0625f, 0.5625f) accuracy:1e-5f];
 }
 
+/*! @abstract In a left-handed image, whose pixel y increases downward, gripImagePixel still increases upward. */
+- (void)testTheTileIsUprightInALeftHandedImage
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	FxImageTile *(^leftHanded)(FxRect) = ^FxImageTile *(FxRect bounds) {
+		FxImageTile *tile = FxGripShaderTestFloatTile(bounds, simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f));
+		tile.imageOrigin = kFxImageOrigin_TOP_LEFT;
+		tile.imagePixelBounds = (FxRect){ 0, 0, 8, 8 };
+		tile.pixelTransform = [FxMatrix44 stubMatrixWithScaleX:1.0 scaleY:-1.0 translationX:0.0 translationY:8.0];
+		tile.inversePixelTransform = [FxMatrix44 stubMatrixWithScaleX:1.0 scaleY:-1.0 translationX:0.0 translationY:8.0];
+		return tile;
+	};
+	FxImageTile *upright = FxGripShaderTestFloatTile((FxRect){ 0, 0, 8, 8 }, simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f));
+	FxImageTile *pixels = leftHanded((FxRect){ 0, 0, 4, 4 }), *coordinates = leftHanded((FxRect){ 0, 0, 4, 4 });
+
+	[self renderInspectMode:1 destination:pixels sources:@[]];
+	[self renderInspectMode:2 destination:coordinates sources:@[ upright, leftHanded((FxRect){ 0, 0, 8, 8 }) ]];
+
+	[self assertPixel:FxGripShaderTestPixel(pixels, 0, 0) equals:simd_make_float4(0.5f, 7.5f, 1.0f, 1.0f) accuracy:1e-4f];
+	[self assertPixel:FxGripShaderTestPixel(coordinates, 0, 0) equals:simd_make_float4(0.0625f, 0.9375f, 0.0625f, 0.0625f) accuracy:1e-5f];
+}
+
 /*! @abstract gripTexCoord maps a destination pixel into each source by its own bounds and through a proxy pixel transform. */
 - (void)testTheTileMapsEachSourceByItsOwnBounds
 {

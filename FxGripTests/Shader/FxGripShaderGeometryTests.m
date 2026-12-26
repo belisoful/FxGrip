@@ -82,6 +82,18 @@ static const simd_float4 kGray = { 0.25f, 0.25f, 0.25f, 1.0f };
 	return tile;
 }
 
+/*! A tile whose pixel y increases downward from the top of the image, as Final Cut Pro delivers its images
+	and Motion the image of an image well. */
+- (FxImageTile *)leftHandedTileWithBounds:(FxRect)bounds imageHeight:(SInt32)height fill:(simd_float4)fill parameter:(UInt32)parameterID
+{
+	FxImageTile *tile = [self tileWithBounds:bounds scale:1.0 fill:fill parameter:parameterID];
+	tile.imagePixelBounds = (FxRect){ 0, 0, 16, height };
+	tile.imageOrigin = kFxImageOrigin_TOP_LEFT;
+	tile.pixelTransform = [FxMatrix44 stubMatrixWithScaleX:1.0 scaleY:-1.0 translationX:0.0 translationY:height];
+	tile.inversePixelTransform = [FxMatrix44 stubMatrixWithScaleX:1.0 scaleY:-1.0 translationX:0.0 translationY:height];
+	return tile;
+}
+
 - (FxImageTile *)emptyTileWithParameter:(UInt32)parameterID
 {
 	FxImageTile *tile = [FxImageTile stubTileWithPixelBounds:kFxRect_Empty];
@@ -301,6 +313,45 @@ static const simd_float4 kGray = { 0.25f, 0.25f, 0.25f, 1.0f };
 	}
 }
 
+/*! @abstract A left-handed image shows upright in a destination of either handedness, whole and cut by a tile. */
+- (void)testALeftHandedImageIsPlacedUpright
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	FxGripShaderGeometryTestEffect *effect = [self effectWithSource:[self placementSource]];
+	NSDictionary *values = @{ @"location": @[ @0.5, @0.5 ], @"scale": @[ @0.5 ] };
+	for (NSNumber *leftHanded in @[ @NO, @YES ]) {
+		BOOL mirrored = leftHanded.boolValue;
+		FxRect full = { 0, 0, 16, 16 };
+		// The part of the output from y 8 to 12, in each kind of pixel coordinates.
+		FxRect part = mirrored ? (FxRect){ 0, 4, 16, 8 } : (FxRect){ 0, 8, 16, 12 };
+		for (NSValue *box in @[ [NSValue valueWithBytes:&full objCType:@encode(FxRect)], [NSValue valueWithBytes:&part objCType:@encode(FxRect)] ]) {
+			FxRect bounds;
+			[box getValue:&bounds size:sizeof(bounds)];
+			FxImageTile *source = mirrored ? [self leftHandedTileWithBounds:full imageHeight:16 fill:kGray parameter:0]
+				: [self tileWithBounds:full scale:1.0 fill:kGray parameter:0];
+			FxImageTile *destination = mirrored ? [self leftHandedTileWithBounds:bounds imageHeight:16 fill:kClear parameter:0]
+				: [self tileWithBounds:bounds scale:1.0 fill:kClear parameter:0];
+			destination.imagePixelBounds = full;
+			FxImageTile *whole = [self leftHandedTileWithBounds:full imageHeight:16 fill:kClear parameter:1];
+			FxRect needed = [self sourceRectOfEffect:effect index:1 values:values sources:@[ source, whole ] destination:destination tile:bounds];
+			FxImageTile *overlay = [self leftHandedTileWithBounds:needed imageHeight:16 fill:kClear parameter:1];
+			// Green holds the image-space y of each row; the first row is the top one.
+			FxGripShaderTestFillTile(overlay, ^simd_float4(NSUInteger column, NSUInteger row) {
+				return simd_make_float4(0.0f, (float)(16 - needed.bottom - (SInt32)row) - 0.5f, 0.0f, 1.0f);
+			});
+
+			[self renderEffect:effect values:values sources:@[ source, overlay ] destination:destination];
+
+			// The overlay covers (4, 4) through (12, 12) at half size.
+			for (SInt32 y = 8; y < 12; y++) {
+				simd_float4 pixel = [self pixelOfTile:destination x:6 y:(mirrored ? 15 - y : y)];
+				XCTAssertEqualWithAccuracy(pixel.y, (float)(2 * (y - 4)) + 1.0f, 0.51f, @"y %d, mirrored %d", y, mirrored);
+				XCTAssertTrue(simd_all([self pixelOfTile:destination x:2 y:(mirrored ? 15 - y : y)] == kGray));
+			}
+		}
+	}
+}
+
 #pragma mark Draw areas
 
 - (NSDictionary *)drawAreaValues
@@ -329,6 +380,28 @@ static const simd_float4 kGray = { 0.25f, 0.25f, 0.25f, 1.0f };
 				BOOL inside = x >= 2 && x < 14 && y >= 4 && y < 10;
 				simd_float4 pixel = [self pixelOfTile:destination x:x y:(topLeft ? 15 - y : y)];
 				XCTAssertTrue(simd_all(pixel == (inside ? drawn : kGray)), @"(%d, %d) with origin %@", x, y, origin);
+			}
+		}
+	}
+}
+
+/*! @abstract Points and draw areas stay upright in a left-handed image, whole and in a tile. */
+- (void)testDrawAreasStayUprightInALeftHandedImage
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	FxGripShaderGeometryTestEffect *effect = [self effectWithSource:[self drawAreaSource]];
+	FxImageTile *source = [self leftHandedTileWithBounds:(FxRect){ 0, 0, 16, 16 } imageHeight:16 fill:kGray parameter:0];
+	simd_float4 drawn = simd_make_float4(6.0f, 4.0f, 2.0f, 10.0f);
+	FxImageTile *whole = [self leftHandedTileWithBounds:(FxRect){ 0, 0, 16, 16 } imageHeight:16 fill:kClear parameter:0];
+	FxImageTile *part = [self leftHandedTileWithBounds:(FxRect){ 0, 4, 16, 9 } imageHeight:16 fill:kClear parameter:0];
+	for (FxImageTile *destination in @[ whole, part ]) {
+		[self renderEffect:effect values:[self drawAreaValues] sources:@[ source ] destination:destination];
+
+		for (SInt32 row = destination.tilePixelBounds.bottom; row < destination.tilePixelBounds.top; row++) {
+			SInt32 y = 15 - row;
+			for (SInt32 x = 0; x < 16; x++) {
+				BOOL inside = x >= 2 && x < 14 && y >= 4 && y < 10;
+				XCTAssertTrue(simd_all([self pixelOfTile:destination x:x y:row] == (inside ? drawn : kGray)), @"(%d, %d)", x, y);
 			}
 		}
 	}

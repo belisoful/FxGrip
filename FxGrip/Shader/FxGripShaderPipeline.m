@@ -299,18 +299,51 @@ static FxPoint2D FxGripShaderTransformPoint(FxMatrix44 *_Nullable matrix, FxPoin
 	return matrix != nil ? [matrix transform2DPoint:point] : point;
 }
 
-/*! True when row 0 of the tile's texture is the bottom row of its image. */
+/*! True when the pixel y of the tile increases downward: the host declares a top-left origin, and the pixel
+	transform mirrors the image. Final Cut Pro delivers its images this way, and Motion the image of an image well. */
+static BOOL FxGripShaderIsLeftHanded(FxImageTile *tile)
+{
+	FxMatrix44 *transform = tile.pixelTransform;
+	if (tile.imageOrigin != kFxImageOrigin_TOP_LEFT || transform == nil) {
+		return NO;
+	}
+	FxPoint2D origin = [transform transform2DPoint:(FxPoint2D){ 0.0, 0.0 }];
+	FxPoint2D right = [transform transform2DPoint:(FxPoint2D){ 1.0, 0.0 }];
+	FxPoint2D up = [transform transform2DPoint:(FxPoint2D){ 0.0, 1.0 }];
+	return (right.x - origin.x) * (up.y - origin.y) - (right.y - origin.y) * (up.x - origin.x) < 0.0;
+}
+
+/*! True when row 0 of the tile's texture holds the lowest y of its pixel space. */
 static BOOL FxGripShaderRowsAscend(FxImageTile *tile)
 {
-	return tile.imageOrigin != kFxImageOrigin_TOP_LEFT;
+	return tile.imageOrigin != kFxImageOrigin_TOP_LEFT || FxGripShaderIsLeftHanded(tile);
+}
+
+/*! The map between the host's pixel space of a destination and the shader's, where y always increases upward.
+	A left-handed image is mirrored within its own bounds. The map is its own inverse. */
+static CGAffineTransform FxGripShaderPixelMirror(FxImageTile *destinationImage)
+{
+	if (!FxGripShaderIsLeftHanded(destinationImage)) {
+		return CGAffineTransformIdentity;
+	}
+	FxRect image = destinationImage.imagePixelBounds;
+	return CGAffineTransformMake(1.0, 0.0, 0.0, -1.0, 0.0, (double)image.bottom + (double)image.top);
+}
+
+static simd_float4 FxGripShaderMirroredBounds(FxRect bounds, CGAffineTransform mirror)
+{
+	CGRect rect = CGRectApplyAffineTransform(CGRectMake(bounds.left, bounds.bottom, (double)bounds.right - bounds.left, (double)bounds.top - bounds.bottom), mirror);
+	return simd_make_float4((float)CGRectGetMinX(rect), (float)CGRectGetMinY(rect), (float)CGRectGetMaxX(rect), (float)CGRectGetMaxY(rect));
 }
 
 /*! The map from destination pixels to the normalized coordinate of a texture covering bounds in its own pixel space.
-	A destination pixel goes to image space through the destination's inverse pixel transform, then to the
+	A destination pixel goes through destinationMirror to the host's pixel space, to image space through the
+	destination's inverse pixel transform, then to the
 	texture's pixel space through texturePixelTransform. placement leads from the texture's image space to where
 	the output shows it, and one with no area maps every pixel outside. Three sample points give the affine map exactly.
 	With rowsAscend, texture row 0 holds the lowest pixel y; otherwise it holds the highest. */
-static FxGripShaderTextureMap FxGripShaderMakeTextureMap(FxMatrix44 *_Nullable destinationInverse,
+static FxGripShaderTextureMap FxGripShaderMakeTextureMap(CGAffineTransform destinationMirror,
+														 FxMatrix44 *_Nullable destinationInverse,
 														 FxMatrix44 *_Nullable texturePixelTransform,
 														 CGAffineTransform placement,
 														 FxRect bounds,
@@ -326,7 +359,8 @@ static FxGripShaderTextureMap FxGripShaderMakeTextureMap(FxMatrix44 *_Nullable d
 	double height = MAX((double)(bounds.top - bounds.bottom), 1.0);
 	simd_double2 coordinates[3];
 	for (int index = 0; index < 3; index++) {
-		FxPoint2D image = CGPointApplyAffineTransform(FxGripShaderTransformPoint(destinationInverse, samples[index]), inversePlacement);
+		FxPoint2D image = CGPointApplyAffineTransform(
+			FxGripShaderTransformPoint(destinationInverse, CGPointApplyAffineTransform(samples[index], destinationMirror)), inversePlacement);
 		FxPoint2D pixel = FxGripShaderTransformPoint(texturePixelTransform, image);
 		double row = rowsAscend ? pixel.y - bounds.bottom : bounds.top - pixel.y;
 		coordinates[index] = simd_make_double2((pixel.x - bounds.left) / width, row / height);
@@ -354,7 +388,7 @@ static FxGripShaderTile FxGripShaderTextureTile(id<MTLTexture> texture)
 	tile.imageBounds = tile.destinationBounds;
 	tile.pixelScale = simd_make_float2(1.0f, 1.0f);
 	tile.textureCount = 1;
-	tile.textures[0] = FxGripShaderMakeTextureMap(nil, nil, CGAffineTransformIdentity, bounds, NO);
+	tile.textures[0] = FxGripShaderMakeTextureMap(CGAffineTransformIdentity, nil, nil, CGAffineTransformIdentity, bounds, NO);
 	return tile;
 }
 
@@ -366,14 +400,15 @@ FxGripShaderTile FxGripShaderMakeTile(FxGripShaderGeometry geometry,
 	FxImageTile *destinationImage = geometry.destinationImage;
 	FxRect destinationBounds = destinationImage.tilePixelBounds;
 	FxGripShaderTile tile = { 0 };
-	tile.destinationBounds = simd_make_float4(destinationBounds.left, destinationBounds.bottom, destinationBounds.right, destinationBounds.top);
-	FxRect imageBounds = destinationImage.imagePixelBounds;
-	tile.imageBounds = simd_make_float4(imageBounds.left, imageBounds.bottom, imageBounds.right, imageBounds.top);
+	CGAffineTransform mirror = FxGripShaderPixelMirror(destinationImage);
+	tile.destinationBounds = FxGripShaderMirroredBounds(destinationBounds, mirror);
+	tile.imageBounds = FxGripShaderMirroredBounds(destinationImage.imagePixelBounds, mirror);
 	tile.pixelScale = pixelScale;
 	tile.textureCount = (uint32_t)textureCount;
 	BOOL rowsAscend = FxGripShaderRowsAscend(destinationImage);
-	tile.reserved = rowsAscend ? kFxGripShaderTileRowsAscend : 0;
-	FxGripShaderTextureMap destinationMap = FxGripShaderMakeTextureMap(nil, nil, CGAffineTransformIdentity, destinationBounds, rowsAscend);
+	// The mirror reverses the row order in the shader's pixel space.
+	tile.reserved = rowsAscend && CGAffineTransformIsIdentity(mirror) ? kFxGripShaderTileRowsAscend : 0;
+	FxGripShaderTextureMap destinationMap = FxGripShaderMakeTextureMap(mirror, nil, nil, CGAffineTransformIdentity, destinationBounds, rowsAscend);
 	for (NSUInteger index = 0; index < kFxGripShaderTextureMapLimit; index++) {
 		FxImageTile *textureTile = boundTiles[@(index)];
 		if (textureTile == nil) {
@@ -382,7 +417,7 @@ FxGripShaderTile FxGripShaderMakeTile(FxGripShaderGeometry geometry,
 		}
 		CGAffineTransform placement = CGAffineTransformIdentity;
 		FxGripShaderPlacementOfTile(geometry, textureTile, &placement);
-		tile.textures[index] = FxGripShaderMakeTextureMap(destinationImage.inversePixelTransform, textureTile.pixelTransform, placement,
+		tile.textures[index] = FxGripShaderMakeTextureMap(mirror, destinationImage.inversePixelTransform, textureTile.pixelTransform, placement,
 														  textureTile.tilePixelBounds, FxGripShaderRowsAscend(textureTile));
 	}
 	return tile;
@@ -481,6 +516,7 @@ FxGripShaderValues *FxGripShaderValuesInPixels(FxGripShaderGeometry geometry, NS
 			CGPoint point = CGPointZero;
 			if (FxGripShaderImagePoint(geometry, key, &point)) {
 				point = FxGripShaderTransformPoint(geometry.destinationImage.pixelTransform, point);
+				point = CGPointApplyAffineTransform(point, FxGripShaderPixelMirror(geometry.destinationImage));
 				[scaled setComponents:@[@(point.x), @(point.y)] forKey:key];
 			}
 			continue;

@@ -821,6 +821,56 @@ static FxImageTile *FxGripShaderPipelineScaledTile(FxRect bounds, double scaleX,
 	}
 }
 
+/*! A tile as Final Cut Pro delivers it: pixel y increases downward from the top of an image 8 pixels high. */
+static FxImageTile *FxGripShaderPipelineLeftHandedTile(FxRect bounds)
+{
+	FxImageTile *tile = FxGripShaderTestFloatTile(bounds, simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f));
+	tile.imageOrigin = kFxImageOrigin_TOP_LEFT;
+	tile.imagePixelBounds = (FxRect){ 0, 0, 8, 8 };
+	tile.pixelTransform = [FxMatrix44 stubMatrixWithScaleX:1.0 scaleY:-1.0 translationX:0.0 translationY:8.0];
+	tile.inversePixelTransform = [FxMatrix44 stubMatrixWithScaleX:1.0 scaleY:-1.0 translationX:0.0 translationY:8.0];
+	return tile;
+}
+
+/*! @abstract imagePixel increases upward in a left-handed tile that covers a part of the image. */
+- (void)testImagePixelIncreasesUpwardInALeftHandedTile
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	NSString *source = FxGripShaderPipelineExpressionSource(@"{}", @"float4(in.imagePixel, 0.0, 1.0)");
+	FxImageTile *destination = FxGripShaderPipelineLeftHandedTile((FxRect){ 1, 3, 3, 7 });
+
+	[self renderSource:source destination:destination sources:@[]
+				values:[FxGripShaderValues new] hostPrimaries:kFxColorPrimaries_Rec709 colorInfo:kFxImageColorInfo_RGB_LINEAR];
+
+	// The tile's rows 3 through 7 from the top are y 5 down to 1.
+	[self assertPixel:FxGripShaderTestPixel(destination, 0, 0) equals:simd_make_float4(1.5f, 4.5f, 0.0f, 1.0f) accuracy:1e-4f];
+	[self assertPixel:FxGripShaderTestPixel(destination, 1, 3) equals:simd_make_float4(2.5f, 1.5f, 0.0f, 1.0f) accuracy:1e-4f];
+}
+
+/*! @abstract A left-handed image lines up with images of either handedness. */
+- (void)testTexCoordFollowsALeftHandedTile
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	NSString *shader = FxGripShaderPipelineExpressionSource(@"{}", @"color");
+	for (NSUInteger pairing = 1; pairing < 4; pairing++) {
+		BOOL sourceIsLeftHanded = (pairing & 1) != 0, destinationIsLeftHanded = (pairing & 2) != 0;
+		FxImageTile *source = sourceIsLeftHanded ? FxGripShaderPipelineLeftHandedTile((FxRect){ 0, 0, 8, 8 })
+			: FxGripShaderTestFloatTile((FxRect){ 0, 0, 8, 8 }, simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f));
+		// Each source pixel holds its own image-space y.
+		FxGripShaderTestFillTile(source, ^simd_float4(NSUInteger column, NSUInteger row) {
+			return simd_make_float4((float)column, (float)(sourceIsLeftHanded ? 7 - row : row), 0.0f, 1.0f);
+		});
+		FxImageTile *destination = destinationIsLeftHanded ? FxGripShaderPipelineLeftHandedTile((FxRect){ 1, 3, 3, 7 })
+			: FxGripShaderTestFloatTile((FxRect){ 1, 1, 3, 5 }, simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f));
+
+		[self renderSource:shader destination:destination sources:@[source]
+					values:[FxGripShaderValues new] hostPrimaries:kFxColorPrimaries_Rec709 colorInfo:kFxImageColorInfo_RGB_LINEAR];
+
+		[self assertPixel:FxGripShaderTestPixel(destination, 0, 0) equals:simd_make_float4(1.0f, destinationIsLeftHanded ? 4.0f : 1.0f, 0.0f, 1.0f) accuracy:1e-5f];
+		[self assertPixel:FxGripShaderTestPixel(destination, 1, 3) equals:simd_make_float4(2.0f, destinationIsLeftHanded ? 1.0f : 4.0f, 0.0f, 1.0f) accuracy:1e-5f];
+	}
+}
+
 /*! @abstract The primaries conversion passes keep the row order of the images. */
 - (void)testAConversionKeepsTheRowOrder
 {

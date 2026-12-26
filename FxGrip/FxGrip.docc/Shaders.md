@@ -368,6 +368,13 @@ coordinate map follow the origin of their own tile, so y increases upward in bot
 source lines up with a destination of the other origin. `position` counts texture rows. A shader
 places its shapes with `imagePixel` and samples with `fxGripShaderTexCoord`.
 
+An image with a top-left origin usually has a pixel transform that mirrors y, so the host's own pixel
+coordinates increase downward. Motion delivers the image of an image parameter this way, and the FxPlug
+headers describe the images of Final Cut Pro this way. For such a destination, `imagePixel`,
+`tile.destinationBounds`, `tile.imageBounds`, and a point with `pixelUnits` are mirrored within the
+image, and y increases upward there too. Code that converts its own point with `pixelTransform` gets the
+host's coordinate instead, so let a point parameter set `pixelUnits`.
+
 ### Shapes
 
 Three prelude functions draw antialiased shapes. Each returns the part of the current pixel the shape
