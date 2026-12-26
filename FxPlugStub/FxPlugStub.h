@@ -38,9 +38,11 @@ NS_ASSUME_NONNULL_BEGIN
 
 /*!
 	@abstract	Test controls for the FxMatrix44 stand-in.
-	@discussion	Introduced in FxGrip 0.1.0. The matrix is row-major with row-vector math:
-				a point transforms as p' = p · M, so translation occupies row 3. This matches
-				Apple's FxShape sample, which adds the image origin to elements [3][0] and [3][1].
+	@discussion	Introduced in FxGrip 0.1.0. The matrix is row-major with column-vector math:
+				a point transforms as p' = M · p, so translation occupies column 3, in elements
+				[0][3] and [1][3]. This matches FxPlug's own FxMatrix44 and the pixel transforms
+				Final Cut Pro sends. FxPlug's transform3DPoint: also ignores z when element [2][2]
+				is zero; the stand-in does not.
 */
 @interface FxMatrix44 () <NSCopying>
 

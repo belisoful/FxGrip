@@ -5,7 +5,7 @@
 	@date       2026-09-10
 	@header     FxPlugStubTests
 	@abstract   Verifies the FxPlugStub test framework that stands in for FxPlug.framework.
-	@discussion Introduced in FxGrip 0.1.0. The tests pin the facts every other test relies on: the stub loads under the SDK install name so FxGrip's weak class imports resolve and its FxImageTile and FxMatrix44 categories attach; FxMatrix44 follows the row-vector convention with translation in row 3; inversion, transposition, copying, and secure coding round-trip; FxImageTile answers a real IOSurface-backed Metal texture per device and honors scripted textures; FxImageTileRequest keeps its values and equality.
+	@discussion Introduced in FxGrip 0.1.0. The tests pin the facts every other test relies on: the stub loads under the SDK install name so FxGrip's weak class imports resolve and its FxImageTile and FxMatrix44 categories attach; FxMatrix44 follows the column-vector convention with translation in column 3; inversion, transposition, copying, and secure coding round-trip; FxImageTile answers a real IOSurface-backed Metal texture per device and honors scripted textures; FxImageTileRequest keeps its values and equality.
 */
 
 #import <XCTest/XCTest.h>
@@ -75,8 +75,8 @@
 	}
 }
 
-/*! @abstract transform2DPoint: multiplies a row vector by the matrix, so translation lives in row 3. */
-- (void)testTransform2DPointUsesTheRowVectorConvention
+/*! @abstract transform2DPoint: multiplies the matrix by a column vector, so translation lives in column 3. */
+- (void)testTransform2DPointUsesTheColumnVectorConvention
 {
 	FxMatrix44 *matrix = [FxMatrix44 stubMatrixWithScaleX:2.0 scaleY:3.0 translationX:10.0 translationY:20.0];
 
@@ -84,14 +84,14 @@
 
 	XCTAssertEqualWithAccuracy(point.x, 12.0, 1e-12);
 	XCTAssertEqualWithAccuracy(point.y, 23.0, 1e-12);
-	XCTAssertEqual((*[matrix matrix])[3][0], 10.0);
-	XCTAssertEqual((*[matrix matrix])[3][1], 20.0);
+	XCTAssertEqual((*[matrix matrix])[0][3], 10.0);
+	XCTAssertEqual((*[matrix matrix])[1][3], 20.0);
 }
 
 /*! @abstract transform3DPoint: carries z and applies a perspective divide when w differs from one. */
 - (void)testTransform3DPointAppliesThePerspectiveDivide
 {
-	Matrix44Data data = { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 1 }, { 0, 0, 0, 0 } };
+	Matrix44Data data = { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, 1, 0 } };
 	FxMatrix44 *matrix = [[FxMatrix44 alloc] initWithMatrix44Data:data];
 
 	FxPoint3D point = [matrix transform3DPoint:(FxPoint3D){ 4.0, 6.0, 2.0 }];
@@ -182,7 +182,7 @@
 	XCTAssertTrue([FxMatrix44 supportsSecureCoding]);
 	XCTAssertNil(error);
 	XCTAssertEqualObjects(decoded, matrix);
-	XCTAssertTrue([matrix.description containsString:@"[1.5 0 0 0]"]);
+	XCTAssertTrue([matrix.description containsString:@"[1.5 0 0 3.5]"]);
 }
 
 /*! @abstract The FxGrip simd conversion sees the stub's storage through the shared ivar. */
@@ -195,8 +195,8 @@
 
 	XCTAssertEqual(converted.columns[0][0], 2.0f);
 	XCTAssertEqual(converted.columns[1][1], 3.0f);
-	XCTAssertEqual(converted.columns[0][3], 4.0f);
-	XCTAssertEqual(converted.columns[1][3], 5.0f);
+	XCTAssertEqual(converted.columns[3][0], 4.0f);
+	XCTAssertEqual(converted.columns[3][1], 5.0f);
 }
 
 #pragma mark - FxTaggedMenuEntry

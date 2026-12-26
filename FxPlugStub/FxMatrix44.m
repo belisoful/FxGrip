@@ -7,7 +7,7 @@
 	@abstract   Test-only implementation of FxPlug's FxMatrix44.
 	@discussion Introduced in FxGrip 0.1.0. Implements the interface Apple declares in
 	            FxMatrix.h: identity, data and copy initializers, inversion with partial pivoting,
-	            row-vector point transforms, transposition, secure coding, and copying.
+	            column-vector point transforms, transposition, secure coding, and copying.
 */
 
 #import "FxPlugStub.h"
@@ -68,8 +68,8 @@ static const NSUInteger FxMatrix44StubElementCount = 16;
 	FxMatrix44 *matrix = [[self alloc] init];
 	matrix->_mat[0][0] = scaleX;
 	matrix->_mat[1][1] = scaleY;
-	matrix->_mat[3][0] = translationX;
-	matrix->_mat[3][1] = translationY;
+	matrix->_mat[0][3] = translationX;
+	matrix->_mat[1][3] = translationY;
 	return matrix;
 }
 
@@ -181,9 +181,9 @@ static const NSUInteger FxMatrix44StubElementCount = 16;
 {
 	double input[4] = { inPoint.x, inPoint.y, inPoint.z, 1.0 };
 	double output[4] = { 0.0, 0.0, 0.0, 0.0 };
-	for (NSUInteger column = 0; column < 4; column++) {
-		for (NSUInteger row = 0; row < 4; row++) {
-			output[column] += input[row] * _mat[row][column];
+	for (NSUInteger row = 0; row < 4; row++) {
+		for (NSUInteger column = 0; column < 4; column++) {
+			output[row] += _mat[row][column] * input[column];
 		}
 	}
 	if (output[3] != 0.0 && output[3] != 1.0) {

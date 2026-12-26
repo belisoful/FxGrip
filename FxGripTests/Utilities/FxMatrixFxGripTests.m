@@ -24,7 +24,7 @@
 	return [FxMatrix44 stubMatrixWithScaleX:2.0 scaleY:3.0 translationX:10.0 translationY:20.0];
 }
 
-/*! @abstract The instance conversion keeps each element at its row and column, so FxPlug's row-3 translation reads back as simd row 3. */
+/*! @abstract The instance conversion keeps each element at its row and column, so FxPlug's column-3 translation reads back as simd column 3. */
 - (void)testToFloat4x4MatrixKeepsElementsAtTheirRowAndColumn
 {
 	simd_float4x4 result;
@@ -37,10 +37,10 @@
 	XCTAssertEqual(result.columns[1][1], 3.0f);
 	XCTAssertEqual(result.columns[2][2], 1.0f);
 	XCTAssertEqual(result.columns[3][3], 1.0f);
-	XCTAssertEqual(result.columns[0][3], 10.0f, @"row 3, column 0 carries the x translation");
-	XCTAssertEqual(result.columns[1][3], 20.0f, @"row 3, column 1 carries the y translation");
-	XCTAssertEqual(result.columns[3][0], 0.0f, @"row 0, column 3 stays zero");
-	XCTAssertEqual(result.columns[3][1], 0.0f);
+	XCTAssertEqual(result.columns[3][0], 10.0f, @"row 0, column 3 carries the x translation");
+	XCTAssertEqual(result.columns[3][1], 20.0f, @"row 1, column 3 carries the y translation");
+	XCTAssertEqual(result.columns[0][3], 0.0f, @"row 3, column 0 stays zero");
+	XCTAssertEqual(result.columns[1][3], 0.0f);
 }
 
 /*! @abstract The raw-data conversion narrows the double matrix into the same layout as the instance conversion. */
@@ -61,7 +61,7 @@
 						   @"column %zu row %zu differs", column, row);
 		}
 	}
-	XCTAssertEqual(fromData.columns[0][3], 10.0f);
+	XCTAssertEqual(fromData.columns[3][0], 10.0f);
 }
 
 /*! @abstract A double component narrows to the nearest float. */
