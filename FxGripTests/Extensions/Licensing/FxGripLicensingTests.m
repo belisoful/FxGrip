@@ -191,6 +191,7 @@
 /*! A stub effect: plugin properties, the notifier, the regression gate, the parameter subscript,
 	and the (Licensing) category hooks, answered as plain methods. */
 @interface FxGripLicensingStubEffect : NSObject
+@property (assign) FxImageColorInfo desiredProcessingColorInfo;
 @property (nonatomic, strong) NSDictionary<NSString *, id> *pluginProperties;
 @property (nonatomic, assign) BOOL reportsExtensionClass;
 @property (nonatomic, copy) NSString *pluginUUID;
@@ -1061,6 +1062,36 @@
 	NSError *error = nil;
 	XCTAssertTrue([licensing renderWatermark:licensing.unlicensedWatermarkConfiguration ontoImage:tile error:&error], @"%@", error);
 	XCTAssertNil(error);
+}
+
+/*! @abstract The watermark seam draws in the encoding the effect processes, so mid-gray is darker in linear light. */
+- (void)testTheWatermarkSeamDrawsInTheEffectsEncoding
+{
+	id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+	XCTSkipIf(device == nil, @"no Metal device");
+	FxGripWatermarkConfiguration *configuration = [FxGripWatermarkConfiguration configurationWithText:@"\u2588\u2588"];
+	configuration.fontName = @"Menlo";
+	configuration.fontSize = 40.0;
+	configuration.style = FxGripWatermarkStyleSingle;
+	configuration.opacity = 1.0;
+	configuration.color = [NSColor colorWithSRGBRed:0.5 green:0.5 blue:0.5 alpha:1.0];
+	FxGripLicensing *licensing = [FxGripLicensing.alloc initWithProvider:self.provider];
+	[licensing extLoadWithEffect:(id)self.effect];
+
+	const FxImageColorInfo encodings[] = { kFxImageColorInfo_RGB_LINEAR, kFxImageColorInfo_RGB_GAMMA_VIDEO };
+	const int expected[] = { 55, 128 };
+	for (NSUInteger index = 0; index < 2; index++) {
+		FxImageTile *tile = [FxImageTile stubTileWithPixelBounds:(FxRect){0, 0, 64, 64}
+													 pixelFormat:kCVPixelFormatType_32BGRA
+														  device:device];
+		XCTSkipIf(tile == nil, @"the destination tile could not be created");
+		self.effect.desiredProcessingColorInfo = encodings[index];
+		XCTAssertTrue([licensing renderWatermark:configuration ontoImage:tile error:NULL]);
+
+		uint8_t pixel[4] = { 0, 0, 0, 0 };
+		[[tile metalTextureForDevice:device] getBytes:pixel bytesPerRow:256 fromRegion:MTLRegionMake2D(32, 32, 1, 1) mipmapLevel:0];
+		XCTAssertEqualWithAccuracy(pixel[0], expected[index], 2);
+	}
 }
 
 #pragma mark Host configuration

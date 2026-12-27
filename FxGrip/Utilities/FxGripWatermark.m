@@ -7,7 +7,7 @@
 	@abstract   Implements text-watermark rendering onto a render tile.
 	@discussion Introduced in FxGrip 0.1.0. The text layer rasterizes through Core Image, with an
 	            optional drop shadow composited under it. Each style places the text with an
-	            affine transform. renderOntoImageTile: composites the placed image onto the tile's
+	            affine transform. renderOntoImageTile: blends the placed image over the tile's
 	            Metal texture at the configuration's opacity.
 */
 
@@ -372,13 +372,21 @@ static NSColor *FxGripWatermarkColor(NSDictionary *dictionary, NSString *key)
 	return [placed imageByCroppingToRect:frame];
 }
 
+/*! @abstract Composites the watermark onto a tile whose values are encoded as its color space says. */
+- (BOOL)renderOntoImageTile:(FxImageTile *)destinationImage
+					  error:(NSError *_Nullable *_Nullable)outError
+{
+	return [self renderOntoImageTile:destinationImage colorInfo:kFxImageColorInfo_RGB_GAMMA_VIDEO error:outError];
+}
+
 /*!
-	@method		renderOntoImageTile:error:
+	@method		renderOntoImageTile:colorInfo:error:
 	@abstract	Composites the configured watermark onto the destination tile.
 	@discussion	Introduced in FxGrip 0.1.0. Returns NO and sets outError when the tile has no
 				backing Metal device or texture. Returns YES with no change when the text is empty
 				or the watermark image is nil. */
 - (BOOL)renderOntoImageTile:(FxImageTile *)destinationImage
+				  colorInfo:(FxImageColorInfo)colorInfo
 					  error:(NSError *_Nullable *_Nullable)outError
 {
 	if (self.configuration.text.length == 0) {
@@ -401,7 +409,7 @@ static NSColor *FxGripWatermarkColor(NSDictionary *dictionary, NSString *key)
 	if (watermark == nil) {
 		return YES;
 	}
-	return [destinationImage fxg_compositeCIImage:watermark opacity:self.configuration.opacity error:outError];
+	return [destinationImage fxg_compositeCIImage:watermark opacity:self.configuration.opacity colorInfo:colorInfo error:outError];
 }
 
 @end

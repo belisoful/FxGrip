@@ -100,9 +100,9 @@ FxRect FxGripPixelBoundsForImageRect(CGRect imageRect, FxMatrix44 *_Nullable tra
 
 /*!
 	@abstract	Composites a Core Image overlay or rasterized text onto the tile's output texture.
-	@discussion	Introduced in FxGrip 0.1.0. The methods read the output texture, source-over
-				composite, and write the result back. They have no dependency on FxGrip's
-				extension, notification, or FxFactory subsystems.
+	@discussion	Introduced in FxGrip 0.1.0. The GPU blends each overlay into the output texture, so the
+				picture beside the overlay keeps its exact values at every pixel format. The methods
+				have no dependency on FxGrip's extension, notification, or FxFactory subsystems.
 */
 @interface FxImageTile (FxGripText)
 
@@ -114,15 +114,31 @@ FxRect FxGripPixelBoundsForImageRect(CGRect imageRect, FxMatrix44 *_Nullable tra
 	@param      opacity The overlay's composite alpha, from 0.0 to 1.0. The overlay's own
 					per-pixel alpha is scaled by this value, so transparent regions stay
 					transparent.
-	@discussion Introduced in FxGrip 0.1.0. Reads the tile's output texture as the background,
-				source-over composites overlay onto it, and writes the result back to the
-				same texture. Returns NO and sets outError when the tile has no backing
-				Metal device or the composite fails. The workhorse for both text drawing and
-				watermarking. This method has no dependency on FxGrip's extension,
-				notification, or FxFactory subsystems.
+	@discussion Introduced in FxGrip 0.1.0. Core Image converts the overlay to the tile's colorSpace,
+				and the GPU blends it over the output texture in that space. A tile with no RGB color
+				space takes sRGB values. A host names a gamma-encoded space for a linear tile too, so
+				an effect that renders in linear light calls the colorInfo form. The picture beside the overlay keeps its exact values, and
+				values above 1 stay above 1. The method returns when the GPU is done. A nil overlay,
+				or one beside the tile, draws nothing and returns YES. Returns NO and sets outError
+				when the tile has no backing Metal device or the composite fails.
 */
 - (BOOL)fxg_compositeCIImage:(CIImage *)overlay
 					 opacity:(CGFloat)opacity
+					   error:(NSError *_Nullable *_Nullable)outError;
+
+/*!
+	@method     fxg_compositeCIImage:opacity:colorInfo:error:
+	@abstract   Composites a Core Image overlay over a tile in linear light or in video gamma.
+	@param      overlay A CIImage positioned as for `fxg_compositeCIImage:opacity:error:`.
+	@param      opacity The overlay's composite alpha, from 0.0 to 1.0.
+	@param      colorInfo The encoding of the tile's values: the effect's desiredProcessingColorInfo.
+	@discussion Introduced in FxGrip 0.1.0. For kFxImageColorInfo_RGB_LINEAR the overlay is converted to
+				the linear form of the tile's colorSpace, so a color looks the same in both encodings.
+				Every other value takes the tile's colorSpace as it is.
+*/
+- (BOOL)fxg_compositeCIImage:(CIImage *)overlay
+					 opacity:(CGFloat)opacity
+				   colorInfo:(FxImageColorInfo)colorInfo
 					   error:(NSError *_Nullable *_Nullable)outError;
 
 /*!
@@ -131,12 +147,30 @@ FxRect FxGripPixelBoundsForImageRect(CGRect imageRect, FxMatrix44 *_Nullable tra
 	@param      text The string to draw.
 	@param      attributes The attributed-string attributes carrying font and color.
 	@param      pixelPoint The bottom-left placement of the text in the tile's pixel space.
-	@discussion Introduced in FxGrip 0.1.0. Draws the text opaque. Returns NO and sets outError
-				when rasterization or compositing fails.
+	@discussion Introduced in FxGrip 0.1.0. The text takes its opacity from its color, and its colors are
+				converted to the tile's colorSpace. An effect that renders in linear light calls the
+				colorInfo form. Returns NO and sets outError when rasterization or
+				compositing fails, which includes an empty string.
 */
 - (BOOL)fxg_drawText:(NSString *)text
 		 attributes:(NSDictionary<NSAttributedStringKey, id> *)attributes
 	   atPixelPoint:(CGPoint)pixelPoint
+			  error:(NSError *_Nullable *_Nullable)outError;
+
+/*!
+	@method     fxg_drawText:attributes:atPixelPoint:colorInfo:error:
+	@abstract   Draws text at native resolution onto a tile in linear light or in video gamma.
+	@param      text The string to draw.
+	@param      attributes The attributed-string attributes carrying font and color.
+	@param      pixelPoint The bottom-left placement of the text in the tile's pixel space.
+	@param      colorInfo The encoding of the tile's values: the effect's desiredProcessingColorInfo.
+	@discussion Introduced in FxGrip 0.1.0. The colors are converted as
+				`fxg_compositeCIImage:opacity:colorInfo:error:` describes.
+*/
+- (BOOL)fxg_drawText:(NSString *)text
+		 attributes:(NSDictionary<NSAttributedStringKey, id> *)attributes
+	   atPixelPoint:(CGPoint)pixelPoint
+		  colorInfo:(FxImageColorInfo)colorInfo
 			  error:(NSError *_Nullable *_Nullable)outError;
 
 /*!

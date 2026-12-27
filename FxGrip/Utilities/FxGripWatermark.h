@@ -158,10 +158,24 @@ typedef NS_ENUM(NSInteger, FxGripWatermarkCorner) {
 /*!
 	@method     renderOntoImageTile:error:
 	@abstract   Composites the configured watermark onto the destination tile.
-	@discussion Returns NO and sets outError when the tile has no backing device or the Metal
-				work fails. Returns YES with no change when the text is empty.
+	@discussion The GPU blends the watermark over the tile's picture, in the tile's colorSpace. The
+				picture beside the watermark keeps its exact values. Returns NO and sets outError when
+				the tile has no backing device or the Metal work fails. Returns YES with no change when
+				the text is empty. An effect that renders in linear light calls the colorInfo form.
 */
 - (BOOL)renderOntoImageTile:(FxImageTile *)destinationImage
+					  error:(NSError *_Nullable *_Nullable)outError;
+
+/*!
+	@method     renderOntoImageTile:colorInfo:error:
+	@abstract   Composites the configured watermark onto a tile in linear light or in video gamma.
+	@param      destinationImage The tile to draw onto, with its picture already rendered.
+	@param      colorInfo The encoding of the tile's values: the effect's desiredProcessingColorInfo.
+	@param      outError Set to the reason when the method returns NO.
+	@discussion Introduced in FxGrip 0.1.0. The watermark's colors look the same in both encodings.
+*/
+- (BOOL)renderOntoImageTile:(FxImageTile *)destinationImage
+				  colorInfo:(FxImageColorInfo)colorInfo
 					  error:(NSError *_Nullable *_Nullable)outError;
 
 @end

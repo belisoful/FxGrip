@@ -47,6 +47,7 @@ The oldest SDK available for comparison is 4.3.3. "4.3.3 to 4.3.5" means that th
 | [FXB-023](#fxb-023) | FxTimeCodeGenerator marks drop frame at rates that have none | Example | 4.3.5 | |
 | [FXB-024](#fxb-024) | The dynamic parameter API is missing while an instance joins its document | Final Cut Pro | 4.3.5 SDK, 4.3.6 host | |
 | [FXB-025](#fxb-025) | A popup menu loses the entries set at run time, and keeps the selection | Final Cut Pro | 4.3.5 SDK, 4.3.6 host | |
+| [FXB-026](#fxb-026) | A linear image names a gamma-encoded color space | Motion | 4.3.5 SDK, 4.3.6 host | |
 
 [Unconfirmed](#unconfirmed) lists behavior that needs a test before it counts as a bug.
 
@@ -171,6 +172,18 @@ The oldest SDK available for comparison is 4.3.3. "4.3.3 to 4.3.5" means that th
 - Reproduce: give a menu of three entries four with `setPopupMenuParameter:entries:defaultValue:`, select the fourth, quit, and open the project.
 - Workaround: save the entries in a custom parameter, and set them again when the project opens (see FXB-024 for when). FxGrip's parameter data does this for menus.
 - Evidence: live test, 2026-12-26. Motion is not tested.
+
+### FXB-026
+
+**A linear image names a gamma-encoded color space**
+
+- Found in: FxPlug SDK 4.3.5, Motion 7.0 (FxPlug 4.3.6)
+- Fixed in: open
+- Expected: `FxImageTile.h` says that `colorSpace` "matches the color space used in creating the image". An effect that asks for `kFxImageColorInfo_RGB_LINEAR` gets linear pixels, so the space is linear.
+- Actual: the space carries the Rec. 709 transfer curve (`QuickTime 'nclc' Video (9,1,9)`) for a linear effect and for a video gamma effect alike. A color converted to that space is too light in a linear image: sRGB gray 0.5 becomes 0.456 where 0.214 is right.
+- Reproduce: log `destinationImage.colorSpace` in two effects that differ in `kFxPropertyKey_DesiredProcessingColorInfo` alone.
+- Workaround: for a linear effect, convert to `CGColorSpaceCreateExtendedLinearized(tile.colorSpace)`. FxGrip's drawing methods do this when they get the effect's `colorInfo`.
+- Evidence: live test, 2026-12-26. Final Cut Pro is not tested.
 
 ## Headers
 

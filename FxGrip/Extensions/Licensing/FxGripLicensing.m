@@ -593,7 +593,11 @@ static NSMutableDictionary<NSString *, Class> *FxGripLicensingProviderRegistry(v
 - (BOOL)renderWatermark:(FxGripWatermarkConfiguration *)configuration ontoImage:(FxImageTile *)destinationImage error:(NSError *_Nullable *_Nullable)outError
 {
 	FxGripWatermark *watermark = [FxGripWatermark watermarkWithConfiguration:configuration];
-	return [watermark renderOntoImageTile:destinationImage error:outError];
+	FxGripTileableEffect *effect = self.fxEffect;
+	if (effect == nil) {
+		return [watermark renderOntoImageTile:destinationImage error:outError];
+	}
+	return [watermark renderOntoImageTile:destinationImage colorInfo:effect.desiredProcessingColorInfo error:outError];
 }
 
 - (FxGripWatermarkConfiguration *)defaultUnlicensedWatermarkConfiguration

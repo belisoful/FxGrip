@@ -24,6 +24,7 @@
 #import <FxGrip/FxGripRect.h>
 #import <FxGrip/FxTileImage+FxGrip.h>
 #import <FxGrip/FxGripTextImage.h>
+#import <FxGrip/FxGripWatermark.h>
 
 /*!
 	The IOSurface designated initializer, reached through the runtime. The test bundle does
@@ -613,6 +614,193 @@
 	XCTAssertNil(error);
 	XCTAssertFalse([tile fxg_drawAttributedString:[self styledText:@"Fx"] inPixelRect:CGRectMake(0.0, 0.0, 8.0, 8.0) colorInfo:kFxImageColorInfo_RGB_LINEAR error:&error]);
 	XCTAssertEqual(error.code, (NSInteger)kFxGripError_WatermarkNoDevice);
+}
+
+#pragma mark Compositing depth and color
+
+/*! Gives a tile a named color space, as a host does. */
+- (void)setColorSpaceNamed:(CFStringRef)name ofTile:(FxImageTile *)tile
+{
+	CGColorSpaceRef colorSpace = CGColorSpaceCreateWithName(name);
+	tile.colorSpace = colorSpace;
+	CGColorSpaceRelease(colorSpace);
+}
+
+/*! An overlay of one sRGB color in a rectangle of the texture. */
+- (CIImage *)overlayWithRed:(CGFloat)red green:(CGFloat)green blue:(CGFloat)blue alpha:(CGFloat)alpha inRect:(CGRect)rect
+{
+	return [[CIImage imageWithColor:[CIColor colorWithRed:red green:green blue:blue alpha:alpha]] imageByCroppingToRect:rect];
+}
+
+- (void)assertTile:(FxImageTile *)tile column:(NSUInteger)column row:(NSUInteger)row isColor:(simd_float4)expected accuracy:(float)accuracy
+{
+	simd_float4 color = [self colorOfTile:tile column:column row:row];
+	XCTAssertEqualWithAccuracy(color.x, expected.x, accuracy, @"red");
+	XCTAssertEqualWithAccuracy(color.y, expected.y, accuracy, @"green");
+	XCTAssertEqualWithAccuracy(color.z, expected.z, accuracy, @"blue");
+	XCTAssertEqualWithAccuracy(color.w, expected.w, accuracy, @"alpha");
+}
+
+/*! @abstract The picture beside an overlay keeps its exact values, above 1 and between 8-bit steps. */
+- (void)testCompositingKeepsTheExactPictureBesideTheOverlay
+{
+	XCTSkipIf(self.device == nil, @"No Metal device.");
+	const FxRect bounds = { 0, 0, 32, 16 };
+	const simd_float4 picture = { 4.0f, 0.5012345f, -0.25f, 1.0f };
+	for (NSString *name in @[ (__bridge NSString *)kCGColorSpaceExtendedLinearSRGB, (__bridge NSString *)kCGColorSpaceITUR_709, (__bridge NSString *)kCGColorSpaceExtendedLinearITUR_2020 ]) {
+		FxImageTile *tile = [self floatTileWithBounds:bounds imageBounds:bounds color:picture];
+		[self setColorSpaceNamed:(__bridge CFStringRef)name ofTile:tile];
+		NSError *error = nil;
+		XCTAssertTrue([tile fxg_compositeCIImage:[self overlayWithRed:1.0 green:1.0 blue:1.0 alpha:1.0 inRect:CGRectMake(0.0, 0.0, 8.0, 16.0)]
+										 opacity:1.0 error:&error], @"%@", error);
+		[self assertTile:tile column:20 row:8 isColor:picture accuracy:0.0f];
+		[self assertTile:tile column:4 row:8 isColor:(simd_float4){ 1.0f, 1.0f, 1.0f, 1.0f } accuracy:0.01f];
+	}
+}
+
+/*! @abstract An overlay's color is converted to the tile's color space; a tile with none takes sRGB values. */
+- (void)testCompositingConvertsTheOverlayToTheTilesColorSpace
+{
+	XCTSkipIf(self.device == nil, @"No Metal device.");
+	const FxRect bounds = { 0, 0, 16, 16 };
+	CIImage *overlay = [self overlayWithRed:0.5 green:0.5 blue:0.5 alpha:1.0 inRect:CGRectMake(0.0, 0.0, 16.0, 16.0)];
+
+	FxImageTile *linear = [self floatTileWithBounds:bounds imageBounds:bounds color:(simd_float4){ 0.0f, 0.0f, 0.0f, 1.0f }];
+	[self setColorSpaceNamed:kCGColorSpaceExtendedLinearSRGB ofTile:linear];
+	XCTAssertTrue([linear fxg_compositeCIImage:overlay opacity:1.0 error:NULL]);
+	[self assertTile:linear column:8 row:8 isColor:(simd_float4){ 0.2140f, 0.2140f, 0.2140f, 1.0f } accuracy:0.003f];
+
+	FxImageTile *unknown = [self floatTileWithBounds:bounds imageBounds:bounds color:(simd_float4){ 0.0f, 0.0f, 0.0f, 1.0f }];
+	XCTAssertTrue([unknown fxg_compositeCIImage:overlay opacity:1.0 error:NULL]);
+	[self assertTile:unknown column:8 row:8 isColor:(simd_float4){ 0.5f, 0.5f, 0.5f, 1.0f } accuracy:0.003f];
+}
+
+/*! @abstract Opacity scales the overlay's own alpha, and the overlay blends with a picture above 1. */
+- (void)testCompositingScalesTheOverlayByItsOpacity
+{
+	XCTSkipIf(self.device == nil, @"No Metal device.");
+	const FxRect bounds = { 0, 0, 16, 16 };
+	FxImageTile *tile = [self floatTileWithBounds:bounds imageBounds:bounds color:(simd_float4){ 4.0f, 0.0f, 0.0f, 1.0f }];
+	[self setColorSpaceNamed:kCGColorSpaceExtendedLinearSRGB ofTile:tile];
+	CIImage *overlay = [self overlayWithRed:0.0 green:1.0 blue:0.0 alpha:0.5 inRect:CGRectMake(0.0, 0.0, 16.0, 16.0)];
+
+	XCTAssertTrue([tile fxg_compositeCIImage:overlay opacity:0.5 error:NULL]);
+	[self assertTile:tile column:8 row:8 isColor:(simd_float4){ 3.0f, 0.25f, 0.0f, 1.0f } accuracy:0.01f];
+}
+
+/*! @abstract An overlay's y counts up from the bottom of the picture for each row order. */
+- (void)testCompositingPlacesTheOverlayFromTheBottomLeft
+{
+	XCTSkipIf(self.device == nil, @"No Metal device.");
+	const FxRect bounds = { 0, 0, 16, 16 };
+	const simd_float4 black = { 0.0f, 0.0f, 0.0f, 1.0f };
+	const simd_float4 white = { 1.0f, 1.0f, 1.0f, 1.0f };
+	CIImage *overlay = [self overlayWithRed:1.0 green:1.0 blue:1.0 alpha:1.0 inRect:CGRectMake(2.0, 1.0, 3.0, 2.0)];
+	for (NSNumber *origin in @[ @(kFxImageOrigin_BOTTOM_LEFT), @(kFxImageOrigin_TOP_LEFT) ]) {
+		FxImageTile *tile = [self floatTileWithBounds:bounds imageBounds:bounds color:black];
+		tile.imageOrigin = origin.unsignedIntegerValue;
+		XCTAssertTrue([tile fxg_compositeCIImage:overlay opacity:1.0 error:NULL]);
+		BOOL topFirst = origin.unsignedIntegerValue == kFxImageOrigin_TOP_LEFT;
+		for (NSUInteger y = 0; y < 5; y++) {
+			NSUInteger row = topFirst ? 15 - y : y;
+			[self assertTile:tile column:1 row:row isColor:black accuracy:0.0f];
+			[self assertTile:tile column:2 row:row isColor:(y == 1 || y == 2) ? white : black accuracy:0.01f];
+			[self assertTile:tile column:4 row:row isColor:(y == 1 || y == 2) ? white : black accuracy:0.01f];
+			[self assertTile:tile column:5 row:row isColor:black accuracy:0.0f];
+		}
+	}
+}
+
+/*! @abstract An overlay beside the tile draws nothing and succeeds. */
+- (void)testCompositingAnOverlayBesideTheTileLeavesThePicture
+{
+	XCTSkipIf(self.device == nil, @"No Metal device.");
+	const FxRect bounds = { 0, 0, 16, 16 };
+	const simd_float4 picture = { 0.3f, 0.6f, 0.9f, 1.0f };
+	FxImageTile *tile = [self floatTileWithBounds:bounds imageBounds:bounds color:picture];
+	NSError *error = nil;
+	XCTAssertTrue([tile fxg_compositeCIImage:[self overlayWithRed:1.0 green:0.0 blue:0.0 alpha:1.0 inRect:CGRectMake(40.0, 0.0, 8.0, 8.0)] opacity:1.0 error:&error]);
+	XCTAssertNil(error);
+	[self assertTile:tile column:8 row:8 isColor:picture accuracy:0.0f];
+}
+
+/*! @abstract Text drawn at a point is upright, takes its color, and leaves the picture beside it exact. */
+- (void)testDrawingTextKeepsTheExactPictureBesideTheText
+{
+	XCTSkipIf(self.device == nil, @"No Metal device.");
+	const FxRect bounds = { 0, 0, 96, 64 };
+	const simd_float4 picture = { 2.5f, 0.5012345f, 0.0f, 1.0f };
+	NSDictionary<NSAttributedStringKey, id> *attributes = @{
+		NSFontAttributeName: [NSFont fontWithName:@"Menlo" size:32.0],
+		NSForegroundColorAttributeName: [NSColor colorWithSRGBRed:0.5 green:0.5 blue:0.5 alpha:1.0],
+	};
+	FxImageTile *tile = [self floatTileWithBounds:bounds imageBounds:bounds color:picture];
+	[self setColorSpaceNamed:kCGColorSpaceExtendedLinearSRGB ofTile:tile];
+	NSError *error = nil;
+	XCTAssertTrue([tile fxg_drawText:@"\u2588" attributes:attributes atPixelPoint:CGPointMake(40.0, 10.0) error:&error], @"%@", error);
+	[self assertTile:tile column:5 row:30 isColor:picture accuracy:0.0f];
+	[self assertTile:tile column:90 row:30 isColor:picture accuracy:0.0f];
+	[self assertTile:tile column:48 row:30 isColor:(simd_float4){ 0.2140f, 0.2140f, 0.2140f, 1.0f } accuracy:0.006f];
+
+	FxImageTile *letter = [self floatTileWithBounds:bounds imageBounds:bounds color:(simd_float4){ 0.0f, 0.0f, 0.0f, 1.0f }];
+	XCTAssertTrue([letter fxg_drawText:@"L" attributes:attributes atPixelPoint:CGPointMake(8.0, 0.0) error:&error], @"%@", error);
+	XCTAssertLessThan([self brightestRowOfTile:letter], (NSUInteger)18, @"the bar is at the bottom of the letter");
+}
+
+/*! @abstract A watermark blends at its opacity and leaves the picture beside it exact. */
+- (void)testAWatermarkKeepsTheExactPictureBesideIt
+{
+	XCTSkipIf(self.device == nil, @"No Metal device.");
+	const FxRect bounds = { 0, 0, 160, 90 };
+	const simd_float4 picture = { 3.0f, 0.5012345f, 0.0f, 1.0f };
+	FxImageTile *tile = [self floatTileWithBounds:bounds imageBounds:bounds color:picture];
+	[self setColorSpaceNamed:kCGColorSpaceExtendedLinearSRGB ofTile:tile];
+	FxGripWatermarkConfiguration *configuration = [FxGripWatermarkConfiguration configurationWithText:@"\u2588\u2588"];
+	configuration.fontName = @"Menlo";
+	configuration.fontSize = 40.0;
+	configuration.style = FxGripWatermarkStyleSingle;
+	configuration.opacity = 0.5;
+	NSError *error = nil;
+	XCTAssertTrue([[FxGripWatermark watermarkWithConfiguration:configuration] renderOntoImageTile:tile error:&error], @"%@", error);
+
+	[self assertTile:tile column:3 row:3 isColor:picture accuracy:0.0f];
+	[self assertTile:tile column:156 row:86 isColor:picture accuracy:0.0f];
+	[self assertTile:tile column:80 row:45 isColor:(simd_float4){ 2.0f, 0.7506f, 0.5f, 1.0f } accuracy:0.02f];
+}
+
+/*! @abstract A linear tile whose color space carries a transfer curve, as a host reports it, takes linear values. */
+- (void)testDrawingOnALinearTileIgnoresTheTransferCurveOfItsColorSpace
+{
+	XCTSkipIf(self.device == nil, @"No Metal device.");
+	const FxRect bounds = { 0, 0, 96, 64 };
+	const simd_float4 black = { 0.0f, 0.0f, 0.0f, 1.0f };
+	const simd_float4 linearGray = { 0.2140f, 0.2140f, 0.2140f, 1.0f };
+	NSColor *gray = [NSColor colorWithSRGBRed:0.5 green:0.5 blue:0.5 alpha:1.0];
+	FxGripWatermarkConfiguration *configuration = [FxGripWatermarkConfiguration configurationWithText:@"\u2588\u2588"];
+	configuration.fontName = @"Menlo";
+	configuration.fontSize = 40.0;
+	configuration.style = FxGripWatermarkStyleSingle;
+	configuration.opacity = 1.0;
+	configuration.color = gray;
+	FxGripWatermark *watermark = [FxGripWatermark watermarkWithConfiguration:configuration];
+	NSDictionary<NSAttributedStringKey, id> *attributes = @{ NSFontAttributeName: [NSFont fontWithName:@"Menlo" size:40.0], NSForegroundColorAttributeName: gray };
+
+	for (NSString *name in @[ (__bridge NSString *)kCGColorSpaceSRGB, (__bridge NSString *)kCGColorSpaceITUR_2020, (__bridge NSString *)kCGColorSpaceExtendedLinearSRGB ]) {
+		FxImageTile *tile = [self floatTileWithBounds:bounds imageBounds:bounds color:black];
+		[self setColorSpaceNamed:(__bridge CFStringRef)name ofTile:tile];
+		XCTAssertTrue([tile fxg_drawText:@"\u2588" attributes:attributes atPixelPoint:CGPointMake(30.0, 5.0) colorInfo:kFxImageColorInfo_RGB_LINEAR error:NULL]);
+		[self assertTile:tile column:42 row:28 isColor:linearGray accuracy:0.006f];
+
+		tile = [self floatTileWithBounds:bounds imageBounds:bounds color:black];
+		[self setColorSpaceNamed:(__bridge CFStringRef)name ofTile:tile];
+		XCTAssertTrue([watermark renderOntoImageTile:tile colorInfo:kFxImageColorInfo_RGB_LINEAR error:NULL]);
+		[self assertTile:tile column:48 row:32 isColor:linearGray accuracy:0.006f];
+	}
+
+	FxImageTile *gamma = [self floatTileWithBounds:bounds imageBounds:bounds color:black];
+	[self setColorSpaceNamed:kCGColorSpaceSRGB ofTile:gamma];
+	XCTAssertTrue([watermark renderOntoImageTile:gamma colorInfo:kFxImageColorInfo_RGB_GAMMA_VIDEO error:NULL]);
+	[self assertTile:gamma column:48 row:32 isColor:(simd_float4){ 0.5f, 0.5f, 0.5f, 1.0f } accuracy:0.006f];
 }
 
 @end

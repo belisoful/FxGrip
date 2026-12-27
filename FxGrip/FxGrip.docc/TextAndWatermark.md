@@ -125,7 +125,7 @@ Three factory methods seed a configuration: `configurationWithText:` uses every 
 ## Rendering a watermark
 
 Build a watermark from a configuration and composite it onto the destination tile.
-`renderOntoImageTile:error:` returns YES with no change when the text is empty, and NO
+`renderOntoImageTile:colorInfo:error:` returns YES with no change when the text is empty, and NO
 with an error set when the tile has no backing device or the Metal work fails.
 
 ```objc
@@ -136,7 +136,9 @@ config.style = FxGripWatermarkStyleDiagonalTiled;
 FxGripWatermark *watermark = [FxGripWatermark watermarkWithConfiguration:config];
 
 NSError *error = nil;
-BOOL ok = [watermark renderOntoImageTile:destinationImage error:&error];
+BOOL ok = [watermark renderOntoImageTile:destinationImage
+                               colorInfo:self.desiredProcessingColorInfo
+                                   error:&error];
 ```
 
 `watermarkImageForSize:device:` builds the watermark as a Core Image cropped to a frame of
@@ -146,12 +148,24 @@ is opaque; the configuration's opacity applies when the image is composited.
 ## Drawing onto a tile
 
 The compositing path lives on the `FxImageTile` `FxGripText` category.
-`fxg_compositeCIImage:opacity:error:` reads a tile's output texture as the background,
-source-over composites a Core Image positioned in the texture's pixel space, and writes
-the result back. `fxg_drawText:attributes:atPixelPoint:error:` rasterizes text and
-composites it at native resolution. The watermark draws through both. They render the tile
-through an 8-bit image, so text over a high dynamic range picture uses
-`fxg_drawAttributedString:inPixelRect:colorInfo:error:`. See <doc:TilingAndGeometry> for the tile category and its coordinate helpers.
+`fxg_compositeCIImage:opacity:error:` blends a Core Image positioned in the texture's pixel
+space over the tile's output texture. `fxg_drawText:attributes:atPixelPoint:error:` rasterizes
+text and composites it at native resolution. The watermark draws through
+`fxg_compositeCIImage:opacity:error:`.
+
+Each of the three has a form with `colorInfo:`. An effect passes its `desiredProcessingColorInfo`
+there, and a color then looks the same in linear light and in video gamma. The host names a
+gamma-encoded `colorSpace` for a linear tile too, so the form without `colorInfo:` is for an effect
+that renders in video gamma.
+
+The GPU blends the overlay into the output texture. The picture beside the overlay keeps its
+exact values, so a high dynamic range picture stays one. Core Image converts the overlay's colors
+to the tile's `colorSpace`, and the blend happens in that space. A tile with no RGB color space
+takes sRGB values.
+
+`fxg_drawAttributedString:inPixelRect:colorInfo:error:` scales text to a rectangle of the image,
+so it keeps its place and size at each render resolution. See <doc:TilingAndGeometry> for the
+tile category and its coordinate helpers.
 
 ## Topics
 
