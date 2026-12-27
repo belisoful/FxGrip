@@ -86,9 +86,9 @@ against the input clip's frame duration and drop-frame mode.
 ## Timecode formatting
 
 ``FxGripTimecode`` formats a `CMTime` as SMPTE timecode using exact integer arithmetic on
-the CMTime fields, with every method a pure class method. A time within half a tick of its
-own timescale below a frame boundary counts as that frame, so a host that quantizes times
-to a coarse timescale still indexes correctly.
+the CMTime fields, with every method a pure class method. From a timescale of 600 up, a time
+within half a tick below a frame boundary counts as that frame, so times that a host rounds to
+its timescale still index correctly. Times in a smaller timescale are taken as exact.
 
 ### Frame rates
 

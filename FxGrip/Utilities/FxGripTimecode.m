@@ -6,15 +6,19 @@
 	@header     FxGripTimecode
 	@abstract   Implements SMPTE timecode formatting with drop-frame counting.
 	@discussion Introduced in FxGrip 0.1.0. Frame indices come from exact 128-bit rational
-	            arithmetic on the CMTime fields, with a half-tick bias so a time just below a
-	            frame boundary counts as that frame. Drop-frame mode adds back the skipped frame
-	            numbers before splitting the index into fields.
+	            arithmetic on the CMTime fields, with a half-tick bias from a timescale of 600 up
+	            so a time just below a frame boundary counts as that frame. Drop-frame mode adds
+	            back the skipped frame numbers before splitting the index into fields.
 */
 
 #import "FxGripTimecode.h"
 
 static const int64_t kFxGripTimecodeSecondsPerMinute = 60;
 static const int64_t kFxGripTimecodeSecondsPerTenMinutes = 600;
+
+/*! The smallest timescale whose times may be rounded frame times. Half a tick of a smaller one
+	reaches too far into the frame below. */
+static const int32_t kFxGripTimecodeSmallestRoundedTimescale = 600;
 
 /*! YES when the frame duration is numeric with a positive value and timescale. */
 static BOOL FxGripTimecodeDurationIsUsable(CMTime frameDuration)
@@ -102,8 +106,9 @@ static int64_t FxGripTimecodeNominalRate(CMTime frameDuration)
 	if (!CMTIME_IS_NUMERIC(time) || !FxGripTimecodeDurationIsUsable(frameDuration)) {
 		return 0;
 	}
-	// frames = (time + half a tick) / frameDuration, as one exact rational.
-	__int128 numerator = ((__int128)time.value * 2 + 1) * frameDuration.timescale;
+	// frames = (time + bias) / frameDuration, as one exact rational that counts in half ticks.
+	int bias = time.timescale >= kFxGripTimecodeSmallestRoundedTimescale ? 1 : 0;
+	__int128 numerator = ((__int128)time.value * 2 + bias) * frameDuration.timescale;
 	__int128 denominator = (__int128)time.timescale * 2 * frameDuration.value;
 	__int128 quotient = numerator / denominator;
 	if (numerator < 0 && numerator % denominator != 0) {

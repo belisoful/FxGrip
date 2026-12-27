@@ -68,9 +68,9 @@ typedef struct FxGripTimecodeComponents {
 				dependency. The drop-frame counting skips two frame numbers per minute at 29.97,
 				four at 59.94, and eight at 119.88, except in minutes divisible by ten. Other
 				rates ignore the drop-frame flag. Frame indices come from exact integer arithmetic
-				on the CMTime fields; a time within half a tick of its own timescale below a frame
-				boundary counts as that frame, so hosts that quantize times to a coarse timescale
-				still index correctly.
+				on the CMTime fields. From a timescale of 600 up, a time within half a tick below a
+				frame boundary counts as that frame, so times that a host rounds to its timescale
+				still index correctly. Times in a smaller timescale are taken as exact.
 */
 @interface FxGripTimecode : NSObject
 

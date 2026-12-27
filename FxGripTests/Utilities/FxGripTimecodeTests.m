@@ -116,6 +116,39 @@ static CMTime FxGripTC25(void)   { return [FxGripTimecode frameDurationForRate:F
 	XCTAssertEqual([FxGripTimecode frameIndexForTime:FxGripTCTime(20, 600) frameDuration:FxGripTC2997()], (int64_t)1);
 }
 
+/*! @abstract A time in a timescale below 600 keeps the frame that contains it, however close the next frame is. */
+- (void)testFrameIndexInASmallTimescaleIsExact
+{
+	// Frame 24 of a 30 fps project is 0.8 s, which is 23.976 frames at 29.97.
+	const int32_t timescales[] = { 30, 60, 100, 120, 240 };
+	for (size_t i = 0; i < sizeof(timescales) / sizeof(timescales[0]); i++) {
+		CMTime time = FxGripTCTime(timescales[i] * 4 / 5, timescales[i]);
+		XCTAssertEqual([FxGripTimecode frameIndexForTime:time frameDuration:FxGripTC2997()], (int64_t)23,
+					   @"timescale %d", timescales[i]);
+	}
+	XCTAssertEqual([FxGripTimecode frameIndexForTime:FxGripTCTime(36, 30) frameDuration:FxGripTC2997()], (int64_t)35);
+}
+
+/*! @abstract Whole seconds in a timescale of one index to the first frame of that second. */
+- (void)testFrameIndexOfWholeSecondsIsTheFirstFrameOfTheSecond
+{
+	CMTime whole = FxGripTC30();
+
+	XCTAssertEqual([FxGripTimecode frameIndexForTime:FxGripTCTime(1, 1) frameDuration:whole], (int64_t)30);
+	XCTAssertEqual([FxGripTimecode frameIndexForTime:FxGripTCTime(-1, 1) frameDuration:whole], (int64_t)-30);
+	XCTAssertEqualObjects([FxGripTimecode stringForTime:FxGripTCTime(3600, 1) frameDuration:whole dropFrame:NO], @"01:00:00:00");
+}
+
+/*! @abstract A time rounded to a timescale of 600 indexes to its frame at the fastest standard rate too. */
+- (void)testFrameIndexToleratesA600TimescaleAt11988
+{
+	// Frame 1 starts at 5.005 ticks and frame 99 at 495.495 ticks; both round down.
+	CMTime df = [FxGripTimecode frameDurationForRate:FxGripFrameRate_119_88];
+
+	XCTAssertEqual([FxGripTimecode frameIndexForTime:FxGripTCTime(5, 600) frameDuration:df], (int64_t)1);
+	XCTAssertEqual([FxGripTimecode frameIndexForTime:FxGripTCTime(495, 600) frameDuration:df], (int64_t)99);
+}
+
 /*! @abstract Negative times floor toward negative infinity, so any part of the frame below zero indexes to -1. */
 - (void)testFrameIndexOfNegativeTimeFloors
 {
