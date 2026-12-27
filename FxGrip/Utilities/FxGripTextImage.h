@@ -121,8 +121,9 @@ typedef NS_OPTIONS(NSUInteger, FxGripTextImageOptions) {
 /*!
 	@method     textureForText:fontSize:color:device:
 	@abstract   Rasterizes a string in Helvetica at a size and simd color.
-	@discussion Convenience retained for on-screen controls that carry color as a
-				`simd_float4`. The color components are read as sRGB.
+	@discussion Convenience for a caller that carries color as a `simd_float4`. The color
+				components are read as sRGB. An on-screen control draws text through its own
+				`textureForText:fontSize:color:device:`, which puts the top row first.
 */
 + (nullable id<MTLTexture>)textureForText:(NSString *)text
 								 fontSize:(CGFloat)fontSize

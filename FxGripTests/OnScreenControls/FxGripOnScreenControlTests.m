@@ -2264,6 +2264,47 @@ static simd_float4 FxGripOSCTestOpaqueWhite(void)
 	XCTAssertEqual(blurredShadow.drawCount, (NSUInteger)2, @"a second group, for the blurred radius");
 }
 
+/*! @abstract A readout is upright: canvas y increases upward, so the bar of an L is in the lower half of the panel. */
+- (void)testAReadoutDrawsItsTextUpright
+{
+	FxImageTile *tile = [FxGripOSCMetalTestPass destinationTileWithCanvasSize:CGSizeMake(64.0, 64.0)];
+	if (tile == nil) {
+		XCTSkip(@"no Metal device is available");
+	}
+	FxGripOSCHUDPart *readout = [FxGripOSCHUDPart partWithID:1 text:@"L"];
+	readout.fontSize = 32.0;
+	readout.backgroundColor = (simd_float4){ 0.0f, 0.0f, 0.0f, 0.0f };
+	readout.shadowColor = (simd_float4){ 0.0f, 0.0f, 0.0f, 0.0f };
+	readout.canvasAnchor = CGPointMake(8.0, 60.0);
+	[self.control addPart:readout];
+
+	[self.control drawOSCWithWidth:64 height:64 activePart:0 destinationImage:tile atTime:FxGripOSCTestTime()];
+
+	id<MTLTexture> texture = [tile metalTextureForDevice:FxGripOSCMetalTestPass.sharedDevice];
+	NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:5.0];
+	double lowest = 64.0, highest = 0.0, widest = 0.0, bar = 0.0;
+	while (widest == 0.0 && deadline.timeIntervalSinceNow > 0.0) {
+		[NSThread sleepForTimeInterval:0.02];
+		for (NSUInteger y = 0; y < 64; y++) {
+			double ink = 0.0;
+			for (NSUInteger x = 0; x < 64; x++) {
+				ink += [FxGripOSCMetalTestPass colorInTexture:texture atCanvasPoint:CGPointMake(x, y)].w;
+			}
+			if (ink < 1.0) {
+				continue;
+			}
+			lowest = MIN(lowest, y);
+			highest = MAX(highest, y);
+			if (ink > widest) {
+				widest = ink;
+				bar = y;
+			}
+		}
+	}
+	XCTAssertGreaterThan(highest - lowest, 10.0, @"the letter reached the tile");
+	XCTAssertLessThan(bar, (lowest + highest) / 2.0, @"the bar is at the bottom of the letter");
+}
+
 /*! Renders one shadow-casting part that fills a quad and strokes a line that opts out of the shadow. */
 - (nullable FxImageTile *)renderShadowCastingQuadTile
 {

@@ -737,7 +737,12 @@ static const CGFloat kFxGripOSCDoubleClickSlop = 4.0;
 									color:(simd_float4)color
 								   device:(nonnull id<MTLDevice>)device
 {
-	return [FxGripTextImage textureForText:text fontSize:fontSize color:color device:device];
+	NSAttributedString *styled = [FxGripTextImage attributedStringWithText:text
+																  fontName:@"Helvetica"
+																  fontSize:fontSize
+																	 color:(FxGripColor){ color.x, color.y, color.z, color.w }
+																tightLines:NO];
+	return [FxGripTextImage textureForAttributedString:styled padding:4 options:FxGripTextImageTopFirst device:device];
 }
 
 

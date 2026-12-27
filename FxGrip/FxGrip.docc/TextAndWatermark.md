@@ -83,7 +83,8 @@ fails. `textureForAttributedString:padding:options:device:` adds two options:
 
 Two convenience methods draw a plain string: `textureForText:font:color:device:`
 uses a four-pixel padding, and `textureForText:fontSize:color:device:` draws in Helvetica
-and takes color as a `simd_float4` read as sRGB, retained for the on-screen controls.
+and takes color as a `simd_float4` read as sRGB. An on-screen control draws text through its
+own `textureForText:fontSize:color:device:`, which puts the top row first.
 
 ## Watermark configuration
 

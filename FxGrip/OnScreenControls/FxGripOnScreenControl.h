@@ -215,7 +215,9 @@ FOUNDATION_EXPORT const simd_float4 kFxGripOSCShadowColor;
 	@method     textureForText:fontSize:color:device:
 	@abstract   Renders text to a new premultiplied RGBA texture sized to fit it.
 	@discussion Introduced in FxGrip 0.1.0. Returns nil when text is empty or the texture
-				cannot be created. The pixel size is available from the returned texture's
+				cannot be created. Row 0 is the top of the text, the row order
+				encodeTexturedQuadLL:lr:ur:ul:texture:color:canvasSize:commandEncoder: draws
+				upright. The pixel size is available from the returned texture's
 				width and height; a HUD part sizes its quad from them to keep the readout a
 				fixed pixel size at every zoom.
 */
