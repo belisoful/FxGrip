@@ -45,6 +45,8 @@ The oldest SDK available for comparison is 4.3.3. "4.3.3 to 4.3.5" means that th
 | [FXB-021](#fxb-021) | FxTimeCodeGenerator multiplies its colors by alpha twice | Example | 4.3.5 | |
 | [FXB-022](#fxb-022) | FxTimeCodeGenerator leaks a color for each text it draws | Example | 4.3.5 | |
 | [FXB-023](#fxb-023) | FxTimeCodeGenerator marks drop frame at rates that have none | Example | 4.3.5 | |
+| [FXB-024](#fxb-024) | The dynamic parameter API is missing while an instance joins its document | Final Cut Pro | 4.3.5 SDK, 4.3.6 host | |
+| [FXB-025](#fxb-025) | A popup menu loses the entries set at run time, and keeps the selection | Final Cut Pro | 4.3.5 SDK, 4.3.6 host | |
 
 [Unconfirmed](#unconfirmed) lists behavior that needs a test before it counts as a bug.
 
@@ -145,6 +147,30 @@ The oldest SDK available for comparison is 4.3.3. "4.3.3 to 4.3.5" means that th
 - Reproduce: leave the key out of the properties dictionary, and compare the pixel transforms with those of a build that states `kFxPixelTransform_ScaleTranslate`.
 - Workaround: always state the key.
 - Evidence: live test, 2026-12-24. Final Cut Pro is not tested.
+
+### FXB-024
+
+**The dynamic parameter API is missing while an instance joins its document**
+
+- Found in: FxPlug SDK 4.3.5, Final Cut Pro 13.0.1 (FxPlug 4.3.6)
+- Fixed in: open
+- Expected: the header says that the API objects work when the host calls `pluginInstanceAddedToDocument`.
+- Actual: inside that call `apiForProtocol:` returns nil for `FxDynamicParameterAPI_v3`, also between `startAction:` and `endAction:`. The retrieval API works there.
+- Reproduce: open a project with the effect, and ask for the API inside `pluginInstanceAddedToDocument` and again in a block on the main queue.
+- Workaround: dispatch the work to the main queue, and do it between `startAction:` and `endAction:`.
+- Evidence: live test on two instances, 2026-12-26. Motion is not tested.
+
+### FXB-025
+
+**A popup menu loses the entries set at run time, and keeps the selection**
+
+- Found in: FxPlug SDK 4.3.5, Final Cut Pro 13.0.1 (FxPlug 4.3.6)
+- Fixed in: open
+- Expected: a reopened project shows the menu it was saved with, or a selection that the menu has.
+- Actual: the menu has the entries from `addParametersWithError:` again, and the selected number is the saved one. A number past the last entry shows a blank menu. A name set with the dynamic parameter API, a parameter added with it, and the removal of a parameter are lost in the same way.
+- Reproduce: give a menu of three entries four with `setPopupMenuParameter:entries:defaultValue:`, select the fourth, quit, and open the project.
+- Workaround: save the entries in a custom parameter, and set them again when the project opens (see FXB-024 for when). FxGrip's parameter data does this for menus.
+- Evidence: live test, 2026-12-26. Motion is not tested.
 
 ## Headers
 

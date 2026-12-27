@@ -246,6 +246,8 @@ static const CGSize kFxGripPresetBrowserMaximumSize = {1280, 960};
 		NSLog(@"%s Error: could not refresh the preset menu for parameter %d: %@", __func__, self.parameterID, error);
 		return;
 	}
+	// The preset files decide the entries, so a document does not bring an older list back.
+	[FxGripHostParameterData(effect) forgetMenuChangeOfParameter:self.parameterID];
 	[self restoreSelectionAtTime:time];
 }
 

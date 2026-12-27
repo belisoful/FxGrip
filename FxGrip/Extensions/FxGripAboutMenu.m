@@ -16,6 +16,7 @@
 #import "FxGripTileableEffect.h"
 #import "FxGripTileableEffect+Extensions.h"
 #import "FxGripTileableEffect+Notifications.h"
+#import "FxGripParameterData.h"
 #import "FxGripParameterFlags.h"
 #import "FxGripPluginInfo.h"
 #import "NSDictionary+FxGripTileableEffect.h"
@@ -306,6 +307,8 @@ static NSString *const FxGripAboutMenuDefaultName = @"FxGrip::AboutMenu::Name";
 	[self.effect.apiManager.dynamicParamAPIv3 setPopupMenuParameter:kFxParameterId_AboutMenu
 															entries:[FxGripPluginInfo localizeObject:labels.localize]
 													   defaultValue:0];
+	// The labels belong to the running plug-in, so a document does not bring older ones back.
+	[FxGripHostParameterData(self.effect) forgetMenuChangeOfParameter:kFxParameterId_AboutMenu];
 }
 
 

@@ -5,7 +5,7 @@
 	@date       2026-09-06
 	@header     FxGripParameterDataTests
 	@abstract   Unit tests for the FxGripParameterData extension record cache.
-	@discussion Introduced in FxGrip 0.1.0. Stub host API objects supply the stored document value and record the flush writes. The tests cover the hidden ParameterData parameter registration and handler priorities, the record seeding from the creation-API payload, the flag merge and store passes, the menu-item store, the stored accessors, removal, document load, direct record access, and the flush that persists the cache.
+	@discussion Introduced in FxGrip 0.1.0. Stub host API objects supply the stored document value and record the flush writes. The tests cover the hidden ParameterData parameter registration and handler priorities, the record seeding from the creation-API payload, the flag merge and store passes, the menu-item store, the stored accessors, removal, document load, the changes a reopened document lays over the add pass, direct record access, and the flush that persists the cache.
 */
 
 #import <XCTest/XCTest.h>
@@ -99,9 +99,15 @@ static NSMutableDictionary *FxGripPDataTestParameterUserInfo(FxParameterId param
 @property (nonatomic, strong) NSObject<NSSecureCoding, NSCopying> *storedValue;
 @property (nonatomic, assign) FxParameterId lastRequestedParameter;
 @property (nonatomic, assign) NSUInteger requestCount;
+@property (nonatomic, strong) NSSet<NSNumber *> *missingParameters;
 @end
 
 @implementation FxGripPDataTestStubGetAPI
+
+- (BOOL)getParameterFlags:(FxParameterFlags *)flags fromParameter:(UInt32)parameterID
+{
+	return ![self.missingParameters containsObject:@(parameterID)];
+}
 
 - (BOOL)getCustomParameterValue:(NSObject<NSSecureCoding, NSCopying> * _Nullable * _Nonnull)value
 				  fromParameter:(UInt32)parameterID
@@ -118,7 +124,51 @@ static NSMutableDictionary *FxGripPDataTestParameterUserInfo(FxParameterId param
 
 @end
 
+// Counts the open host actions.
+@interface FxGripPDataTestStubActionAPI : NSObject
+@property (nonatomic, assign) NSInteger openActions;
+@end
+
+@implementation FxGripPDataTestStubActionAPI
+
+- (void)startAction:(id)sender
+{
+	self.openActions += 1;
+}
+
+- (void)endAction:(id)sender
+{
+	self.openActions -= 1;
+}
+
+- (CMTime)currentTime
+{
+	return kCMTimeZero;
+}
+
+@end
+
+// Records the menus written to the host, and whether an action was open.
+@interface FxGripPDataTestStubDynamicAPI : NSObject
+@property (nonatomic, strong) NSMutableArray<NSDictionary *> *menus;
+@property (nonatomic, weak) FxGripPDataTestStubActionAPI *actionAPI;
+@end
+
+@implementation FxGripPDataTestStubDynamicAPI
+
+- (NSError *)setPopupMenuParameter:(UInt32)parameterID entries:(NSArray *)entries defaultValue:(UInt32)defaultValue
+{
+	self.menus = self.menus ?: [NSMutableArray array];
+	[self.menus addObject:@{ @"id": @(parameterID), @"entries": entries, @"default": @(defaultValue),
+							 @"action": @(self.actionAPI.openActions) }];
+	return nil;
+}
+
+@end
+
 @interface FxGripPDataTestStubAPIManager : NSObject
+@property (nonatomic, strong) FxGripPDataTestStubDynamicAPI *dynamicParamAPIv3_Raw;
+@property (nonatomic, strong) FxGripPDataTestStubActionAPI *customParameterActionAPIv4;
 @property (nonatomic, strong) FxGripPDataTestStubGetAPI *paramGetAPIv6;
 @property (nonatomic, strong) FxGripPDataTestStubSetAPI *paramSetAPIv5;
 @end
@@ -134,9 +184,15 @@ static NSMutableDictionary *FxGripPDataTestParameterUserInfo(FxParameterId param
 @property (nonatomic, assign) BOOL addedParameters;
 @property (nonatomic, strong) NSNotificationCenter *notifier;
 @property (nonatomic, strong) FxGripPDataTestStubAPIManager *apiManager;
+@property (nonatomic, strong) NSDictionary<NSNumber *, NSDictionary *> *configuration;
 @end
 
 @implementation FxGripPDataTestStubEffect
+
+- (NSDictionary *)configurationForParameter:(FxParameterId)parameterID
+{
+	return self.configuration[@(parameterID)];
+}
 
 - (id)effectBase
 {
@@ -153,6 +209,9 @@ static NSMutableDictionary *FxGripPDataTestParameterUserInfo(FxParameterId param
 		_apiManager = FxGripPDataTestStubAPIManager.new;
 		_apiManager.paramGetAPIv6 = FxGripPDataTestStubGetAPI.new;
 		_apiManager.paramSetAPIv5 = FxGripPDataTestStubSetAPI.new;
+		_apiManager.dynamicParamAPIv3_Raw = FxGripPDataTestStubDynamicAPI.new;
+		_apiManager.customParameterActionAPIv4 = FxGripPDataTestStubActionAPI.new;
+		_apiManager.dynamicParamAPIv3_Raw.actionAPI = _apiManager.customParameterActionAPIv4;
 	}
 	return self;
 }
@@ -618,18 +677,207 @@ static NSMutableDictionary *FxGripPDataTestParameterUserInfo(FxParameterId param
 	XCTAssertEqualObjects([self.extension storedSelector:kPDataTestParamA], @"storedSelector");
 }
 
-/*! @abstract Added-to-document keeps the records seeded before the document arrived and does not replace the seeded cache. */
-- (void)testAddedToDocumentKeepsRecordsSeededBeforeTheDocumentArrived
+/*! @abstract Added-to-document keeps the records of the add pass. An entry the document saved without a change, and a parameter the plug-in no longer declares, stay out. */
+- (void)testAddedToDocumentKeepsWhatTheAddPassDeclares
 {
 	[self seedParameter:kPDataTestParamA];
-	self.getAPI.storedValue = @{@(kPDataTestParamB): @{}.mutableCopy}.mutableCopy;
+	self.getAPI.storedValue = @{
+		@(kPDataTestParamA): @{ kFxParameterProperty_Name: @"Older Name", kFxParameterProperty_Selector: @"olderSelector" },
+		@(kPDataTestParamB): @{ kFxParameterProperty_Name: @"No Longer Declared" }
+	};
 
 	[self.extension extAddedToDocument:FxGripPDataTestNotification(FxGripTileableEffectAddedToDocumentName,
 															   self.effect, nil)];
 
+	XCTAssertEqualObjects(self.extension.data[@(kPDataTestParamA)][kFxParameterProperty_Name], @"Test Parameter");
+	XCTAssertEqualObjects([self.extension storedSelector:kPDataTestParamA], @"clickTestParameter");
+	XCTAssertNil(self.extension.data[@(kPDataTestParamB)]);
+}
+
+/*! The value the last flush wrote, after the archive a document puts it through. */
+- (NSDictionary *)savedValue
+{
+	NSError *error = nil;
+	NSData *archived = [NSKeyedArchiver archivedDataWithRootObject:self.setAPI.values.lastObject requiringSecureCoding:YES error:&error];
+	NSDictionary *read = [NSKeyedUnarchiver unarchivedObjectOfClasses:self.extension.dataClasses fromData:archived error:&error];
+	XCTAssertNotNil(read, @"%@", error);
+	return read;
+}
+
+/*! Starts a second instance on a document that holds a saved value: the add pass, its flush, then the document. */
+- (void)reopenWithSavedValue:(NSDictionary *)saved declaring:(NSArray<NSNumber *> *)parameterIDs
+{
+	self.extension = [FxGripParameterData.alloc init];
+	self.effect = [FxGripPDataTestStubEffect.alloc init];
+	[self.extension extLoadWithEffect:(id)self.effect];
+	for (NSNumber *parameterID in parameterIDs) {
+		[self seedParameter:parameterID.unsignedIntValue];
+	}
+	[self.extension extFlush:FxGripPDataTestNotification(FxGripTileableEffectFlushName, self.effect, nil)];
+	self.getAPI.storedValue = saved;
+	[self.extension extAddedToDocument:FxGripPDataTestNotification(FxGripTileableEffectAddedToDocumentName, self.effect, nil)];
+}
+
+/*! @abstract The flags, menu, custom entry, and parameter that changed while the instance ran are back after the document reopens, and once more after a second reopen. */
+- (void)testChangesMadeWhileRunningAreBackAfterAReopen
+{
+	[self seedParameter:kPDataTestParamA];
+	[self attachToLiveParameter];
+	[self.extension extAPIParameterSetFlags:FxGripPDataTestNotification(FxGripNotifyAPI_ParameterSetFlagsName, self.effect,
+		FxGripPDataTestParameterUserInfo(kPDataTestParamA, @{ kFxParameterProperty_Flags: @(kFxParameterFlag_NO_DEBUG) }))];
+	[self.extension extAPIParameterSetMenu:FxGripPDataTestNotification(FxGripNotifyAPI_ParameterSetMenuName, self.effect,
+		FxGripPDataTestParameterUserInfo(kPDataTestParamA, @{ kFxParameterProperty_MenuItems: @[@"One", @"Two"] }))];
+	[self.extension setObject:@"value" forKey:@"custom" toParameter:kPDataTestParamA];
+	[self seedParameter:kPDataTestParamB];
+	[self.extension extFlush:FxGripPDataTestNotification(FxGripTileableEffectFlushName, self.effect, nil)];
+
+	for (NSUInteger reopen = 0; reopen < 2; reopen++) {
+		[self reopenWithSavedValue:self.savedValue declaring:@[@(kPDataTestParamA)]];
+
+		XCTAssertEqual([self.extension storedFlags:kPDataTestParamA], (FxParameterFlags)kFxParameterFlag_NO_DEBUG);
+		XCTAssertEqualObjects([self.extension storedMenus:kPDataTestParamA], (@[@"One", @"Two"]));
+		XCTAssertEqualObjects([self.extension objectForKey:@"custom" fromParameter:kPDataTestParamA], @"value");
+		XCTAssertEqualObjects([self.extension storedSelector:kPDataTestParamA], @"clickTestParameter");
+		XCTAssertEqualObjects(self.extension.data[@(kPDataTestParamB)][kFxParameterProperty_Name], @"Test Parameter");
+
+		[self.extension setObject:@(reopen) forKey:@"reopen" toParameter:kPDataTestParamA];
+		[self.extension extFlush:FxGripPDataTestNotification(FxGripTileableEffectFlushName, self.effect, nil)];
+	}
+}
+
+/*! Changes the menu of a parameter while the instance runs. */
+- (void)changeMenu:(NSArray *)items defaultIndex:(NSUInteger)defaultIndex
+{
+	[self.extension extAPIParameterSetMenu:FxGripPDataTestNotification(FxGripNotifyAPI_ParameterSetMenuName, self.effect,
+		FxGripPDataTestParameterUserInfo(kPDataTestParamA, @{ kFxParameterProperty_MenuItems: items,
+															  kFxParameterProperty_Default: @(defaultIndex) }))];
+}
+
+/*! Runs the work queued on the main queue so far. */
+- (void)drainMainQueue
+{
+	XCTestExpectation *drained = [self expectationWithDescription:@"main queue"];
+	dispatch_async(dispatch_get_main_queue(), ^{
+		[drained fulfill];
+	});
+	[self waitForExpectations:@[drained] timeout:10];
+}
+
+/*! @abstract The host shows the declared menu when a document opens and takes a new one only after the callback (Q-FCP-017). It receives the changed menu inside an action, once, and no other. */
+- (void)testAChangedMenuGoesBackToTheHostAfterAReopen
+{
+	[self seedParameter:kPDataTestParamA];
+	[self seedParameter:kPDataTestParamB];
+	[self attachToLiveParameter];
+	[self changeMenu:@[@"One", @"Two"] defaultIndex:1];
+	[self.extension extFlush:FxGripPDataTestNotification(FxGripTileableEffectFlushName, self.effect, nil)];
+
+	[self reopenWithSavedValue:self.savedValue declaring:@[@(kPDataTestParamA), @(kPDataTestParamB)]];
+
+	XCTAssertNil(self.effect.apiManager.dynamicParamAPIv3_Raw.menus, @"nothing is written inside the callback");
+	[self drainMainQueue];
+	XCTAssertEqualObjects(self.effect.apiManager.dynamicParamAPIv3_Raw.menus,
+						  (@[@{ @"id": @(kPDataTestParamA), @"entries": @[@"One", @"Two"], @"default": @1, @"action": @1 }]));
+	XCTAssertEqual(self.effect.apiManager.customParameterActionAPIv4.openActions, (NSInteger)0);
+	[self.extension extAddedToDocument:FxGripPDataTestNotification(FxGripTileableEffectAddedToDocumentName, self.effect, nil)];
+	[self drainMainQueue];
+	XCTAssertEqual(self.effect.apiManager.dynamicParamAPIv3_Raw.menus.count, (NSUInteger)1);
+}
+
+/*! @abstract A menu the plug-in builds on every open is forgotten, and other changes of the parameter stay. */
+- (void)testAForgottenMenuChangeDoesNotComeBack
+{
+	[self seedParameter:kPDataTestParamA];
+	[self attachToLiveParameter];
+	NSArray *declared = [self.extension storedMenus:kPDataTestParamA];
+	[self.extension setObject:@"value" forKey:@"custom" toParameter:kPDataTestParamA];
+	[self changeMenu:@[@"One", @"Two"] defaultIndex:1];
+	[self.extension forgetMenuChangeOfParameter:kPDataTestParamA];
+	[self.extension forgetMenuChangeOfParameter:kPDataTestParamB];
+	XCTAssertEqualObjects([self.extension storedMenus:kPDataTestParamA], (@[@"One", @"Two"]));
+	[self.extension extFlush:FxGripPDataTestNotification(FxGripTileableEffectFlushName, self.effect, nil)];
+
+	[self reopenWithSavedValue:self.savedValue declaring:@[@(kPDataTestParamA)]];
+
+	XCTAssertEqualObjects([self.extension storedMenus:kPDataTestParamA], declared);
+	XCTAssertEqualObjects([self.extension objectForKey:@"custom" fromParameter:kPDataTestParamA], @"value");
+	[self drainMainQueue];
+	XCTAssertNil(self.effect.apiManager.dynamicParamAPIv3_Raw.menus);
+}
+
+/*! @abstract The record of a parameter added while the instance ran is dropped when the host no longer has the parameter. */
+- (void)testARuntimeParameterTheHostDroppedHasNoRecord
+{
+	[self seedParameter:kPDataTestParamA];
+	self.getAPI.missingParameters = [NSSet setWithObject:@(kPDataTestParamB)];
+	self.getAPI.storedValue = @{ @(kPDataTestParamB): @{ kFxParameterProperty_Name: @"Runtime", kExtParameterData_AddedAtRuntime: @YES } };
+
+	[self.extension extAddedToDocument:FxGripPDataTestNotification(FxGripTileableEffectAddedToDocumentName, self.effect, nil)];
+
 	XCTAssertNotNil(self.extension.data[@(kPDataTestParamA)]);
 	XCTAssertNil(self.extension.data[@(kPDataTestParamB)]);
-	XCTAssertEqual(self.getAPI.requestCount, (NSUInteger)0, @"the seeded cache is not replaced");
+}
+
+/*! @abstract Opening a document writes nothing after the add pass, although its changes join the records. */
+- (void)testOpeningADocumentWritesNothing
+{
+	[self reopenWithSavedValue:@{ @(kPDataTestParamA): @{ @"custom": @"value", kExtParameterData_ChangedKeys: @[@"custom"] } }
+					 declaring:@[@(kPDataTestParamA)]];
+
+	XCTAssertEqualObjects([self.extension objectForKey:@"custom" fromParameter:kPDataTestParamA], @"value");
+	XCTAssertFalse(self.extension.isCacheDirty);
+	[self.extension extFlush:FxGripPDataTestNotification(FxGripTileableEffectFlushName, self.effect, nil)];
+	XCTAssertEqual(self.setAPI.values.count, (NSUInteger)1, @"only the add pass wrote");
+}
+
+/*! @abstract A change made before a later added-to-document pass stays, and that pass brings back the rest. */
+- (void)testAChangeInThisSessionOutlivesALaterDocumentPass
+{
+	NSDictionary *saved = @{ @(kPDataTestParamA): @{ @"first": @"saved", @"second": @"saved", kExtParameterData_ChangedKeys: @[@"first", @"second"] } };
+	[self seedParameter:kPDataTestParamA];
+	[self.extension setObject:@"new" forKey:@"first" toParameter:kPDataTestParamA];
+	self.getAPI.storedValue = saved;
+
+	for (NSUInteger pass = 0; pass < 2; pass++) {
+		[self.extension extAddedToDocument:FxGripPDataTestNotification(FxGripTileableEffectAddedToDocumentName, self.effect, nil)];
+	}
+
+	XCTAssertEqualObjects([self.extension objectForKey:@"first" fromParameter:kPDataTestParamA], @"new");
+	XCTAssertEqualObjects([self.extension objectForKey:@"second" fromParameter:kPDataTestParamA], @"saved");
+}
+
+/*! @abstract A list of changes that is damaged, or names an entry the document could not hold, changes nothing. */
+- (void)testADamagedListOfChangesIsIgnored
+{
+	[self reopenWithSavedValue:@{ @(kPDataTestParamA): @{ kFxParameterProperty_Name: @"Saved", kExtParameterData_ChangedKeys: @"name" },
+								  @(kPDataTestParamB): @{ kExtParameterData_ChangedKeys: @[kFxParameterProperty_Name, @7] } }
+					 declaring:@[@(kPDataTestParamA), @(kPDataTestParamB)]];
+
+	XCTAssertEqualObjects(self.extension.data[@(kPDataTestParamA)][kFxParameterProperty_Name], @"Test Parameter");
+	XCTAssertEqualObjects(self.extension.data[@(kPDataTestParamB)][kFxParameterProperty_Name], @"Test Parameter");
+}
+
+/*! @abstract A write that repeats the declared flags or menu counts as no change, so a newer plug-in's declaration wins later. */
+- (void)testAWriteOfTheDeclaredValuesIsNoChange
+{
+	[self seedParameter:kPDataTestParamA];
+	[self.extension extAPIParameterSetFlags:FxGripPDataTestNotification(FxGripNotifyAPI_ParameterSetFlagsName, self.effect,
+		FxGripPDataTestParameterUserInfo(kPDataTestParamA, @{ kFxParameterProperty_Flags: @(kFxParameterFlag_DISABLED | kFxParameterFlag_SAVING) }))];
+
+	XCTAssertNil([self.extension objectForKey:kExtParameterData_ChangedKeys fromParameter:kPDataTestParamA]);
+}
+
+/*! @abstract Only a parameter the configuration does not declare counts as added while the instance ran, so an add pass that comes late marks none. */
+- (void)testADeclaredParameterAddedLateIsNotMarkedAsARuntimeParameter
+{
+	self.effect.configuration = @{ @(kPDataTestParamA): @{ kFxParameterProperty_Id: @(kPDataTestParamA) } };
+	[self.effect.notifier postNotificationName:FxGripTileableEffectAddedToDocumentName object:self.effect];
+
+	[self seedParameter:kPDataTestParamA];
+	[self seedParameter:kPDataTestParamB];
+
+	XCTAssertNil([self.extension objectForKey:kExtParameterData_AddedAtRuntime fromParameter:kPDataTestParamA]);
+	XCTAssertEqualObjects([self.extension objectForKey:kExtParameterData_AddedAtRuntime fromParameter:kPDataTestParamB], @YES);
 }
 
 /*! @abstract Added-to-document leaves the cache unloaded when the document holds nothing, after one host read. */

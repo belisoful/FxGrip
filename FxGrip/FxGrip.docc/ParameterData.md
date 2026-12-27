@@ -21,14 +21,39 @@ record keys alias the parameter property keys the payloads carry: `kExtParameter
 - Add parameters → registers the hidden ParameterData custom parameter. It carries no state,
   is never presented or animated, and stays out of the debug view.
 - Parameter add → copies the parameter's configuration into the store, keyed by ID.
-- Added to document → loads the stored records from the custom parameter when the add pass seeded
-  none, as for a duplicated instance. Seeded records stay.
+- Added to document → reads the stored records from the custom parameter. An instance without an add
+  pass, such as a duplicate, takes them whole. After an add pass they are merged, as
+  <doc:ParameterData#Reopening-a-document> describes.
 - Get flags → merges the stored app-mask flag bits into the flags the read reports.
 - Set flags → recaptures the app-mask flags on a write, dropping temporary bits first.
 - Set menu → recaptures the menu items on a write.
 - Parameter remove → drops the parameter's record.
 - Flush → persists the store to the custom parameter when it has unsaved changes. An entry that a
   secure archive cannot give back, such as a tagged menu entry, stays out of the written value.
+
+## Reopening a document
+
+The host runs the add pass again when a document opens, so the records start from what the plug-in
+declares. The store then lays the saved changes over them:
+
+- An entry that changed while the instance ran → the saved value returns. These are the app-mask flags,
+  the menu items, and entries written with `setObject:forKey:toParameter:`.
+- An entry that never changed → the value of the running plug-in stays, so a new plug-in version can
+  declare another menu or name.
+- A parameter that the configuration does not declare and that was added while the instance ran → its
+  record returns when the host still has the parameter. Final Cut Pro does not bring such a parameter
+  back.
+- A parameter that the plug-in no longer declares → its record is dropped.
+
+A record names its changed entries under `kExtParameterData_ChangedKeys` and carries
+`kExtParameterData_AddedAtRuntime` when the parameter was added while the instance ran. Opening a
+document does not write the store.
+
+Final Cut Pro keeps the selected number of a popup menu and shows the declared entries when a document
+opens. The store therefore gives a changed menu back to the host, on the main queue after the
+added-to-document callback. A menu that the plug-in builds again on every open stays out with
+`forgetMenuChangeOfParameter:`. The About menu and the presets menus do this. A name set while the
+instance ran does not return.
 
 ## Notification priorities
 
@@ -71,6 +96,8 @@ a plain host that loads it.
 
 ### The extension's parameter keys
 
+- ``kExtParameterData_AddedAtRuntime``
+- ``kExtParameterData_ChangedKeys``
 - ``kExtParameterData_Flag``
 - ``kExtParameterData_MenuItems``
 - ``kExtParameterData_Selector``

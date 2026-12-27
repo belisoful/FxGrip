@@ -17,6 +17,7 @@
 #import "FxGripTileableEffect+Extensions.h"
 #import "FxGripTypes.h"
 #import "FxGripParameterFlags.h"
+#import "FxGripOOBParameterAccess.h"
 #import <BEFoundation/NSNotification+MutableUserInfo.h>
 #import "FxGrip_ARC.h"
 
@@ -162,6 +163,19 @@
 }
 
 
+/*! Names an entry the instance changed, so a reopened document lays it over the declared one. The
+	caller holds the lock. */
+static void FxGripParameterDataMarkChanged(NSMutableDictionary<NSString*, id> *record, NSString *key)
+{
+	NSArray<NSString*> *changed = record[kExtParameterData_ChangedKeys];
+	if (![changed isKindOfClass:NSArray.class]) {
+		changed = @[];
+	}
+	if (![changed containsObject:key]) {
+		record[kExtParameterData_ChangedKeys] = [changed arrayByAddingObject:key];
+	}
+}
+
 - (void)setObject:(nonnull id)object forKey:(nonnull NSString *)key toParameter:(FxParameterId)parameterID
 {
 	@synchronized (self) {
@@ -171,6 +185,26 @@
 			return;
 		}
 		record[key] = object;
+		FxGripParameterDataMarkChanged(record, key);
+		_isCacheDirty = YES;
+	}
+}
+
+- (void)forgetMenuChangeOfParameter:(FxParameterId)parameterID
+{
+	@synchronized (self) {
+		NSMutableDictionary *record = _pData[@(parameterID)];
+		NSArray<NSString*> *marked = record[kExtParameterData_ChangedKeys];
+		if (![marked isKindOfClass:NSArray.class]) {
+			return;
+		}
+		NSMutableArray<NSString*> *changed = [NSMutableArray arrayWithArray:marked];
+		[changed removeObject:kFxParameterProperty_MenuItems];
+		[changed removeObject:kFxParameterProperty_Default];
+		if (changed.count == marked.count) {
+			return;
+		}
+		record[kExtParameterData_ChangedKeys] = changed.count > 0 ? NARC_AUTORELEASE([changed copy]) : nil;
 		_isCacheDirty = YES;
 	}
 }
@@ -227,33 +261,117 @@
 /*!
 	@method		extAddedToDocument:
 	@abstract	Loads the stored records from the document's custom parameter.
-	@discussion	Introduced in FxGrip 0.1.0. The store is loaded only when it was not already seeded
-				before the document load. The host decodes immutable dictionaries, so the store
-				holds mutable copies of the records. An entry that is no record is skipped. */
+	@discussion	Introduced in FxGrip 0.1.0. An instance without an add pass, such as a duplicate,
+				takes the stored records whole. After an add pass the new records stay, and the
+				changes the document saved are laid over them. The host decodes immutable
+				dictionaries, so the store holds mutable copies of the records. An entry that is no
+				record is skipped. The store does not become dirty, so opening a document does not
+				write it. The host is asked outside the lock (Q-FCP-015). */
 - (void)extAddedToDocument:(nonnull NSNotification*)notification
 {
-	_documentAdded = YES;
-	if (!self.isLoaded) {
-		NSObject<NSCopying, NSSecureCoding> *object = nil;
-		
-		[self.effect.apiManager.paramGetAPIv6 getCustomParameterValue:&object fromParameter:self.parameterID atTime:kCMTimeZero];
-		if (![object isKindOfClass:NSDictionary.class]) {
-			return;
-		}
+	NSObject<NSCopying, NSSecureCoding> *object = nil;
+	[self.effect.apiManager.paramGetAPIv6 getCustomParameterValue:&object fromParameter:self.parameterID atTime:kCMTimeZero];
+
+	NSMutableDictionary<NSNumber*, NSMutableDictionary<NSString*, id>*> *records = nil;
+	if ([object isKindOfClass:NSDictionary.class]) {
 		NSDictionary *stored = (NSDictionary *)object;
-		NSMutableDictionary<NSNumber*, NSMutableDictionary<NSString*, id>*> *records = [NSMutableDictionary dictionaryWithCapacity:stored.count];
+		records = [NSMutableDictionary dictionaryWithCapacity:stored.count];
 		for (id pid in stored) {
 			id record = stored[pid];
 			if ([pid isKindOfClass:NSNumber.class] && [record isKindOfClass:NSDictionary.class]) {
 				records[pid] = [NSMutableDictionary dictionaryWithDictionary:record];
 			}
 		}
-		@synchronized (self) {
-			if (!_pData) {
-				_pData = NARC_RETAIN(records);
+	}
+	for (NSNumber *pid in records.allKeys) {
+		FxParameterFlags flags = 0;
+		if ([records[pid][kExtParameterData_AddedAtRuntime] isEqual:@YES]
+			&& ![self.effect.apiManager.paramGetAPIv6 getParameterFlags:&flags fromParameter:pid.unsignedIntValue]) {
+			// Final Cut Pro brings no parameter back that the add pass did not add (Q-FCP-017).
+			[records removeObjectForKey:pid];
+		}
+	}
+
+	NSArray<NSNumber*> *menus = nil;
+	@synchronized (self) {
+		_documentAdded = YES;
+		if (!records) {
+			return;
+		}
+		if (!_pData) {
+			_pData = NARC_RETAIN(records);
+			return;
+		}
+		menus = [self mergeSavedRecords:records];
+	}
+	if (menus.count > 0) {
+		// Final Cut Pro offers no dynamic parameter API until this callback returns (Q-FCP-017).
+		dispatch_async(dispatch_get_main_queue(), ^{
+			[self showMenusOfParameters:menus];
+		});
+	}
+}
+
+/*! Gives the host the stored menu of each parameter. Final Cut Pro keeps the selected number across a
+	reopen and shows the declared entries, so a selection past them is blank (Q-FCP-017). The entries are
+	already localized, so they go to the host's own API. */
+- (void)showMenusOfParameters:(NSArray<NSNumber*> *)parameterIDs
+{
+	id<FxGripEffectHost> effect = self.effect;
+	if (!effect) {
+		return;
+	}
+	FxGripOOBParameterAccess *access = [FxGripOOBParameterAccess access:effect];
+	for (NSNumber *pid in parameterIDs) {
+		NSArray *entries = [self storedMenus:pid.unsignedIntValue];
+		NSNumber *defaultIndex = [self objectForKey:kFxParameterProperty_Default fromParameter:pid.unsignedIntValue];
+		if (![entries isKindOfClass:NSArray.class]) {
+			continue;
+		}
+		NSError *error = [effect.apiManager.dynamicParamAPIv3_Raw setPopupMenuParameter:pid.unsignedIntValue
+																				 entries:entries
+																			defaultValue:[defaultIndex isKindOfClass:NSNumber.class] ? defaultIndex.unsignedIntValue : 0];
+		if (error) {
+			NSLog(@"%s Error: could not restore the menu of parameter %@: %@", __func__, pid, error);
+		}
+	}
+	access.active = NO;
+}
+
+/*!
+	Lays the changes a document saved over the records of the add pass. Only an entry the instance
+	changed is taken, so a parameter that a newer plug-in declares otherwise follows the plug-in. An
+	entry that already changed in this session stays. Returns the parameters whose menu came back. The
+	caller holds the lock.
+*/
+- (NSArray<NSNumber*> *)mergeSavedRecords:(NSDictionary<NSNumber*, NSMutableDictionary<NSString*, id>*> *)saved
+{
+	NSMutableArray<NSNumber*> *menus = [NSMutableArray array];
+	for (NSNumber *pid in saved) {
+		NSMutableDictionary<NSString*, id> *savedRecord = saved[pid];
+		NSMutableDictionary<NSString*, id> *record = _pData[pid];
+		if (!record) {
+			if ([savedRecord[kExtParameterData_AddedAtRuntime] isEqual:@YES]) {
+				_pData[pid] = savedRecord;
+			}
+			continue;
+		}
+		NSArray *changed = savedRecord[kExtParameterData_ChangedKeys];
+		if (![changed isKindOfClass:NSArray.class]) {
+			continue;
+		}
+		for (NSString *key in changed) {
+			if (savedRecord[key] == nil || [record[kExtParameterData_ChangedKeys] containsObject:key]) {
+				continue;
+			}
+			record[key] = savedRecord[key];
+			FxGripParameterDataMarkChanged(record, key);
+			if ([key isEqual:kFxParameterProperty_MenuItems]) {
+				[menus addObject:pid];
 			}
 		}
 	}
+	return menus;
 }
 
 
@@ -270,11 +388,16 @@
 		return;
 	}
 
+	BOOL declared = FxGripHostConfigurationForParameter(self.effect, pid.unsignedIntValue) != nil;
 	@synchronized (self) {
 		if (!_pData) {
 			[self initData];
 		}
-		_pData[pid] = parameter.mutableCopy;
+		NSMutableDictionary<NSString*, id> *record = NARC_AUTORELEASE([parameter mutableCopy]);
+		if (_documentAdded && !declared) {
+			record[kExtParameterData_AddedAtRuntime] = @YES;
+		}
+		_pData[pid] = record;
 
 		_isCacheDirty = YES;
 	}
@@ -320,14 +443,19 @@
 		if (!pid || !_pData || !_pData[pid]) {
 			return;
 		}
-		FxParameterFlags notified = ((NSNumber*)parameter[kFxParameterProperty_Flags]).unsignedIntValue;
-		_pData[pid][kFxParameterProperty_Flags] = @(RemoveTempFlags(notified) & kFxParameterFlag_APP_MASK);
+		NSMutableDictionary<NSString*, id> *record = _pData[pid];
+		FxParameterFlags stored = ((NSNumber*)record[kFxParameterProperty_Flags]).unsignedIntValue & kFxParameterFlag_APP_MASK;
+		FxParameterFlags notified = ((NSNumber*)parameter[kFxParameterProperty_Flags]).unsignedIntValue & kFxParameterFlag_APP_MASK;
+		record[kFxParameterProperty_Flags] = @(notified);
+		if (notified != stored) {
+			FxGripParameterDataMarkChanged(record, kFxParameterProperty_Flags);
+		}
 		_isCacheDirty = YES;
 	}
 }
 
 
-/*! @abstract Recaptures a parameter's menu items on a menu write. */
+/*! @abstract Recaptures a parameter's menu items and default index on a menu write. */
 - (void)extAPIParameterSetMenu:(nonnull NSNotification*)notification
 {
 	NSDictionary *parameter = notification.userInfo.fxParameter;
@@ -338,7 +466,16 @@
 			return;
 		}
 
-		_pData[pid][kFxParameterProperty_MenuItems] = parameter[kFxParameterProperty_MenuItems];
+		NSMutableDictionary<NSString*, id> *record = _pData[pid];
+		NSArray *items = parameter[kFxParameterProperty_MenuItems];
+		if (![items isEqual:record[kFxParameterProperty_MenuItems]]) {
+			record[kFxParameterProperty_MenuItems] = items;
+			FxGripParameterDataMarkChanged(record, kFxParameterProperty_MenuItems);
+			if (parameter[kFxParameterProperty_Default] != nil) {
+				record[kFxParameterProperty_Default] = parameter[kFxParameterProperty_Default];
+				FxGripParameterDataMarkChanged(record, kFxParameterProperty_Default);
+			}
+		}
 		_isCacheDirty = YES;
 	}
 }

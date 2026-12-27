@@ -226,6 +226,7 @@ static NSDictionary *FxGripPresetsParamTestTimeDictionary(CMTime time)
 /*! Supplies the live menu the index resolution consults. */
 @interface FxGripPresetsParamTestParameterData : NSObject
 @property (nonatomic, strong) NSMutableDictionary<NSNumber *, NSArray<NSString *> *> *menusByParameter;
+@property (nonatomic, strong) NSMutableArray<NSNumber *> *forgottenMenus;
 @end
 
 @implementation FxGripPresetsParamTestParameterData
@@ -235,8 +236,14 @@ static NSDictionary *FxGripPresetsParamTestTimeDictionary(CMTime time)
 	self = [super init];
 	if (self) {
 		_menusByParameter = NSMutableDictionary.new;
+		_forgottenMenus = NSMutableArray.new;
 	}
 	return self;
+}
+
+- (void)forgetMenuChangeOfParameter:(FxParameterId)parameterID
+{
+	[self.forgottenMenus addObject:@(parameterID)];
 }
 
 - (NSArray<NSString *> *)storedMenus:(FxParameterId)parameterID
@@ -1399,6 +1406,7 @@ static NSDictionary *FxGripPresetsParamTestTimeDictionary(CMTime time)
 											 kFxPresetsMenuEntry_Reveal,
 											 kFxPresetsMenuEntry_Save]));
 	XCTAssertEqualObjects(call[@"default"], @0);
+	XCTAssertEqualObjects(self.effect.parameterData.forgottenMenus, (@[@(kPresetsParamTestParameter)]), @"the preset files decide the menu of a reopened document");
 }
 
 /*! @abstract A refresh runs inside a single out-of-band access context. */

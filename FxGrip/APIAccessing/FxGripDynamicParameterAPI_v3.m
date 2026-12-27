@@ -143,9 +143,7 @@
 		}.mutableCopy
 	}.mutableCopy;
 	
-	id nObject = self.effect[parameterID];
-	
-	[self.effect.notifier postNotificationName:FxGripNotifyAPI_ParameterSetNamePreName object:nObject userInfo:userInfo];
+	[self.effect.notifier postNotificationName:FxGripNotifyAPI_ParameterSetNamePreName object:self.effect userInfo:userInfo];
 	newName = userInfo.fxParameter[kFxParameterProperty_Name];
 	
 	userInfo.parameterID = parameterID;
@@ -161,7 +159,7 @@
 		NSLog(@"%@", error);
 #endif
 	} else {
-		[self.effect.notifier postNotificationName:FxGripNotifyAPI_ParameterSetNameName object:nObject userInfo:userInfo.copy];
+		[self.effect.notifier postNotificationName:FxGripNotifyAPI_ParameterSetNameName object:self.effect userInfo:userInfo.copy];
 	}
 	return error;
 }
@@ -282,9 +280,7 @@
 			}.mutableCopy
 		}.mutableCopy;
 	
-	id nObject = self.effect[parameterID];
-	
-	[self.effect.notifier postNotificationName:FxGripNotifyAPI_ParameterSetMenuPreName object:nObject userInfo:userInfo];
+	[self.effect.notifier postNotificationName:FxGripNotifyAPI_ParameterSetMenuPreName object:self.effect userInfo:userInfo];
 	
 	userInfo.parameterID = parameterID;
 	userInfo.mutableFxParameter.parameterID = parameterID;
@@ -302,8 +298,7 @@
 		NSLog(@"%@", error);
 #endif
 	} else {
-		// @todo self.effect.notify
-		[self.effect.notifier postNotificationName:FxGripNotifyAPI_ParameterSetMenuName object:nObject userInfo:userInfo.copy];
+		[self.effect.notifier postNotificationName:FxGripNotifyAPI_ParameterSetMenuName object:self.effect userInfo:userInfo.copy];
 	}
 	return error;
 }

@@ -9,7 +9,8 @@
 	            items, or selector back to the plugin after creation. This extension captures those
 	            entries from the add notification into a hidden custom parameter, persists them on
 	            flush, and answers reads for them. On a flags read it restores the stored app-mask
-	            bits; on a flags or menu write it recaptures the change.
+	            bits; on a flags or menu write it recaptures the change. When a document reopens, the
+	            changes it saved are laid over the records of the new add pass.
 */
 
 #ifndef FxGripParameterData_h
@@ -31,6 +32,10 @@
 #define kExtParameterData_MenuItems kFxParameterProperty_MenuItems
 /*! The record key for a parameter's action selector. */
 #define kExtParameterData_Selector kFxParameterProperty_Selector
+/*! The record key for the names of the entries that changed after the parameter was added. */
+#define kExtParameterData_ChangedKeys @"changedKeys"
+/*! The record key that marks a parameter the configuration does not declare, added while the instance ran. */
+#define kExtParameterData_AddedAtRuntime @"addedAtRuntime"
 
 // store tags	-	 Custom API
 // store target presets	-	Custom API
@@ -70,6 +75,15 @@
 - (void)setObject:(nonnull id)object forKey:(nonnull NSString *)key toParameter:(FxParameterId)parameterID;
 /*! Reads a value from a parameter's record. */
 - (nullable id)objectForKey:(nonnull NSString *)key fromParameter:(FxParameterId)parameterID;
+
+/*!
+	@method		forgetMenuChangeOfParameter:
+	@abstract	Keeps a menu change for this session only.
+	@param		parameterID	The popup menu parameter.
+	@discussion	Introduced in FxGrip 0.1.0. A reopened document shows the menu the add pass declares
+				instead of the saved one. Call it after a menu write whose entries the plug-in builds
+				again on every open, such as a list of files. */
+- (void)forgetMenuChangeOfParameter:(FxParameterId)parameterID;
 
 /*! The notification priority for a name; seeds before construction and flushes after the base. */
 - (NSInteger)ncPriority:(nullable NSNotificationName)aName;

@@ -303,6 +303,18 @@
 											   FxGripNotifyAPI_ParameterSetMenuName]));
 }
 
+/*! @abstract Name and menu changes are posted for the effect, the object the extensions observe. */
+- (void)testNameAndMenuChangesArePostedForTheEffect
+{
+	[self.apiV3 setParameter:kDynamicTestParameter name:@"Renamed"];
+	[self.apiV3 setPopupMenuParameter:kDynamicTestParameter entries:@[@"One"] defaultValue:0];
+
+	XCTAssertEqual(self.posted.count, (NSUInteger)4);
+	for (NSNotification *notification in self.posted) {
+		XCTAssertEqual(notification.object, self.effect, @"%@", notification.name);
+	}
+}
+
 /*! @abstract setPopupMenuParameter:entries:defaultValue: returns the observer's error and skips the host call when an observer sets an error on the menu pre-notification. */
 - (void)testAnObserverSettingAnErrorOnTheMenuPreNotificationAbortsTheChange
 {
