@@ -73,8 +73,6 @@ static const CGFloat kFxGripOSCDoubleClickSlop = 4.0;
 	BOOL _fxShadowPass;
 	simd_float4 _fxShadowColor;
 	vector_float2 _fxShadowOffset;
-	id<MTLRenderPipelineState> _fxBlendTexturedPipeline;	// cached for _fxBlendPipelineDevice
-	id<MTLDevice> _fxBlendPipelineDevice;
 }
 @end
 
@@ -108,7 +106,6 @@ static const CGFloat kFxGripOSCDoubleClickSlop = 4.0;
 	NARC_RELEASE(_pluginUUID);
 	NARC_RELEASE(_parts);
 	NARC_RELEASE(_lastPositionLock);
-	NARC_RELEASE(_fxBlendTexturedPipeline);
 	SUPER_DEALLOC();
 }
 
@@ -389,7 +386,9 @@ static const CGFloat kFxGripOSCDoubleClickSlop = 4.0;
 		[deviceCacheItem pipelineStateWithLibrary:library
 									 vertexShader:@"fxGripOSCVertexShader"
 								   fragmentShader:@"fxGripOSCFragmentShader"
-								   constantValues:nil];
+								   constantValues:nil
+								specializedFormat:nil
+										  options:[FxGripMTLPipelineOptions flatOptionsWithBlendMode:FxGripBlendModeNone]];
 	if (flatPipeline == nil) {
 		NSLog(@"%s Error: no OSC pipeline state", __func__);
 		[commandBuffer commit];
@@ -466,8 +465,7 @@ static const CGFloat kFxGripOSCDoubleClickSlop = 4.0;
 	id<MTLTexture> shadowTexture = [self fxOffscreenTextureForDevice:device
 															   size:canvasSize
 														pixelFormat:outputTexture.pixelFormat];
-	id<MTLRenderPipelineState> compositePipeline = [self fxBlendTexturedPipelineForDevice:device
-																			   pixelFormat:outputTexture.pixelFormat];
+	id<MTLRenderPipelineState> compositePipeline = [self fxTexturedPipelineWithBlendMode:FxGripBlendModeStraightOver];
 	if (shadowTexture == nil || compositePipeline == nil) {
 		return NO;
 	}
@@ -535,41 +533,15 @@ static const CGFloat kFxGripOSCDoubleClickSlop = 4.0;
 	return [device newTextureWithDescriptor:descriptor];
 }
 
-/*! The textured pipeline with over-blend, for compositing a shadow texture. Cached per device. */
-- (nullable id<MTLRenderPipelineState>)fxBlendTexturedPipelineForDevice:(id<MTLDevice>)device
-															 pixelFormat:(MTLPixelFormat)pixelFormat
+/*! The textured pipeline of the active render pass with a blend mode. */
+- (nullable id<MTLRenderPipelineState>)fxTexturedPipelineWithBlendMode:(FxGripBlendMode)blendMode
 {
-	if (_fxBlendTexturedPipeline != nil && _fxBlendPipelineDevice == device) {
-		return _fxBlendTexturedPipeline;
-	}
-	id<MTLFunction> vertexFunction = NARC_AUTORELEASE([_activeLibrary newFunctionWithName:@"fxGripOSCTexturedVertexShader"]);
-	id<MTLFunction> fragmentFunction = NARC_AUTORELEASE([_activeLibrary newFunctionWithName:@"fxGripOSCTexturedFragmentShader"]);
-	if (vertexFunction == nil || fragmentFunction == nil) {
-		return nil;
-	}
-	MTLRenderPipelineDescriptor *descriptor = [[MTLRenderPipelineDescriptor alloc] init];
-	descriptor.vertexFunction = vertexFunction;
-	descriptor.fragmentFunction = fragmentFunction;
-	MTLRenderPipelineColorAttachmentDescriptor *attachment = descriptor.colorAttachments[0];
-	attachment.pixelFormat = pixelFormat;
-	attachment.blendingEnabled = YES;
-	attachment.rgbBlendOperation = MTLBlendOperationAdd;
-	attachment.alphaBlendOperation = MTLBlendOperationAdd;
-	attachment.sourceRGBBlendFactor = MTLBlendFactorSourceAlpha;
-	attachment.sourceAlphaBlendFactor = MTLBlendFactorOne;
-	attachment.destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
-	attachment.destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
-	NSError *error = nil;
-	id<MTLRenderPipelineState> pipeline = [device newRenderPipelineStateWithDescriptor:descriptor error:&error];
-	NARC_RELEASE(descriptor);
-	if (pipeline == nil) {
-		NSLog(@"%s Error building the shadow composite pipeline: %@", __func__, error);
-		return nil;
-	}
-	NARC_RELEASE(_fxBlendTexturedPipeline);
-	_fxBlendTexturedPipeline = NARC_RETAIN(pipeline);
-	_fxBlendPipelineDevice = device;
-	return pipeline;
+	return [_activeDeviceCacheItem pipelineStateWithLibrary:_activeLibrary
+											   vertexShader:@"fxGripOSCTexturedVertexShader"
+											 fragmentShader:@"fxGripOSCTexturedFragmentShader"
+											 constantValues:nil
+										  specializedFormat:nil
+													options:[FxGripMTLPipelineOptions flatOptionsWithBlendMode:blendMode]];
 }
 
 /*! Draws a texture across the whole canvas, upright, for the shadow composite. */
@@ -750,11 +722,7 @@ static const CGFloat kFxGripOSCDoubleClickSlop = 4.0;
 	if (texture == nil) {
 		return;
 	}
-	id<MTLRenderPipelineState> texturedPipeline =
-		[_activeDeviceCacheItem pipelineStateWithLibrary:_activeLibrary
-										   vertexShader:@"fxGripOSCTexturedVertexShader"
-										 fragmentShader:@"fxGripOSCTexturedFragmentShader"
-										 constantValues:nil];
+	id<MTLRenderPipelineState> texturedPipeline = [self fxTexturedPipelineWithBlendMode:FxGripBlendModeNone];
 	if (texturedPipeline == nil) {
 		return;
 	}

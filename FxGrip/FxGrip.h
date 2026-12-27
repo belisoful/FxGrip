@@ -99,6 +99,7 @@ FOUNDATION_EXPORT const unsigned char FxGripVersionString[];
 #import <FxGrip/FxGripImageBuffer.h>
 #import <FxGrip/FxGripImageCompression.h>
 #import <FxGrip/FxGripMTLDeviceCache.h>
+#import <FxGrip/FxGripMTLPipelineOptions.h>
 #import <FxGrip/FxGripEventModifiers.h>
 
 #import <FxGrip/FxGripCodeSignature.h>

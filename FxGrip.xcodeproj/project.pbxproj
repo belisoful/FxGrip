@@ -553,6 +553,7 @@
 				Utilities/FxGripImageBuffer.h,
 				Utilities/FxGripImageCompression.h,
 				Utilities/FxGripMTLDeviceCache.h,
+				Utilities/FxGripMTLPipelineOptions.h,
 				Utilities/FxGripParameterUtility.h,
 				Utilities/FxGripPluginHost.h,
 				Utilities/FxGripPluginInfo.h,

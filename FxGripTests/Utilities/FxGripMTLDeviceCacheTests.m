@@ -569,6 +569,7 @@ static NSString * const kCommandQueueKey = @"CommandQueue";
 	XCTAssertEqual(texture.width, 64u);
 	XCTAssertEqual(texture.height, 48u);
 	XCTAssertEqual(texture.pixelFormat, MTLPixelFormatDepth32Float);
+	XCTAssertTrue(texture.usage & MTLTextureUsageRenderTarget, @"a render pass takes the texture as its depth attachment");
 	id<MTLDevice> noDevice = nil;
 	XCTAssertNil([FxGripMTLDeviceCache depthTexture:bounds forDevice:noDevice]);
 }

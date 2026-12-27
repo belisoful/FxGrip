@@ -143,16 +143,22 @@
 /*! @abstract A private-storage Depth32Float texture sized to bounds; nil for a nil device. */
 + (id<MTLTexture>)depthTexture:(FxRect)bounds forDevice:(id<MTLDevice>)device
 {
-	if (!device) {
+	return [self depthTexture:bounds pixelFormat:MTLPixelFormatDepth32Float forDevice:device];
+}
+
++ (id<MTLTexture>)depthTexture:(FxRect)bounds pixelFormat:(MTLPixelFormat)pixelFormat forDevice:(id<MTLDevice>)device
+{
+	if (!device || pixelFormat == MTLPixelFormatInvalid) {
 		return nil;
 	}
 	id<MTLTexture>  result  = nil;
 
-	MTLTextureDescriptor*   depthTexDesc    = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatDepth32Float
+	MTLTextureDescriptor*   depthTexDesc    = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:pixelFormat
 																								 width:bounds.right - bounds.left
 																								height:bounds.top - bounds.bottom
 																							 mipmapped:NO];
 	depthTexDesc.storageMode = MTLStorageModePrivate;
+	depthTexDesc.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
 	result = NARC_RETAIN_AUTORELEASE([device newTextureWithDescriptor:depthTexDesc]);
 
 	return result;
@@ -921,7 +927,12 @@ static NSString*    kKey_CommandQueue   = @"CommandQueue";
 
 - (id<MTLRenderPipelineState>)pipelineStateWithVertexShader:(NSString*)vertexShader fragmentShader:(NSString*)fragmentShader
 {
-	return [self pipelineStateWithLibrary:nil vertexShader:vertexShader fragmentShader:fragmentShader constantValues:nil specializedFormat:nil];
+	return [self pipelineStateWithVertexShader:vertexShader fragmentShader:fragmentShader options:nil];
+}
+
+- (id<MTLRenderPipelineState>)pipelineStateWithVertexShader:(NSString*)vertexShader fragmentShader:(NSString*)fragmentShader options:(FxGripMTLPipelineOptions*)options
+{
+	return [self pipelineStateWithLibrary:nil vertexShader:vertexShader fragmentShader:fragmentShader constantValues:nil specializedFormat:nil options:options];
 }
 
 - (id<MTLRenderPipelineState>)pipelineStateWithVertexShader:(NSString*)vertexShader fragmentShader:(NSString*)fragmentShader constantValues:(MTLFunctionConstantValues *)constantValues
@@ -946,6 +957,16 @@ static NSString*    kKey_CommandQueue   = @"CommandQueue";
 	return fragmentName ? [NSString stringWithFormat:@"%@:%@", vertexName, fragmentName] : @"";
 }
 
+/*! @abstract The key for a function pair with options; the pair's own key when the options are the defaults. */
+- (NSString*)pipelineKey:(NSString*)key withOptions:(FxGripMTLPipelineOptions*)options
+{
+	FxGripMTLPipelineOptions *defaults = NARC_AUTORELEASE([[FxGripMTLPipelineOptions alloc] init]);
+	if (options == nil || [options isEqual:defaults]) {
+		return key;
+	}
+	return [NSString stringWithFormat:@"%@|depth %lu|blend %lu", key, (unsigned long)options.depthPixelFormat, (unsigned long)options.blendMode];
+}
+
 - (id<MTLRenderPipelineState>)cachedPipelineStateForKey:(NSString*)key
 {
 	@synchronized (self) {
@@ -953,13 +974,19 @@ static NSString*    kKey_CommandQueue   = @"CommandQueue";
 	}
 }
 
+- (id<MTLRenderPipelineState>)pipelineStateWithLibrary:(id<MTLLibrary>)library vertexShader:(NSString*)vertexShader fragmentShader:(NSString*)fragmentShader
+	constantValues:(MTLFunctionConstantValues *)constantValues specializedFormat:(nullable NSString*)specializedFormat
+{
+	return [self pipelineStateWithLibrary:library vertexShader:vertexShader fragmentShader:fragmentShader constantValues:constantValues specializedFormat:specializedFormat options:nil];
+}
+
 /*!
-	@method		pipelineStateWithLibrary:vertexShader:fragmentShader:constantValues:specializedFormat:
+	@method		pipelineStateWithLibrary:vertexShader:fragmentShader:constantValues:specializedFormat:options:
 	@abstract	The render pipeline state for a function pair, built once and cached by name.
 	@discussion	Introduced in FxGrip 0.1.0. A specialized format specializes the function names for
 				the cache key. A nil library uses the item's default library cache. */
 - (id<MTLRenderPipelineState>)pipelineStateWithLibrary:(id<MTLLibrary>)library vertexShader:(NSString*)vertexShader fragmentShader:(NSString*)fragmentShader
-	constantValues:(MTLFunctionConstantValues *)constantValues specializedFormat:(nullable NSString*)specializedFormat
+	constantValues:(MTLFunctionConstantValues *)constantValues specializedFormat:(nullable NSString*)specializedFormat options:(FxGripMTLPipelineOptions*)options
 {
 	NSString *specializedVertexName = nil;
 	NSString *specializedFragmentName = nil;
@@ -970,6 +997,7 @@ static NSString*    kKey_CommandQueue   = @"CommandQueue";
 	NSString *key = specializedFormat
 		? [self pipelineKeyForVertexName:specializedVertexName fragmentName:specializedFragmentName]
 		: [self pipelineKeyForVertexName:vertexShader fragmentName:fragmentShader];
+	key = [self pipelineKey:key withOptions:options];
 	id<MTLRenderPipelineState> pipelineState = [self cachedPipelineStateForKey:key];
 	if (pipelineState) {
 		return pipelineState;
@@ -990,7 +1018,7 @@ static NSString*    kKey_CommandQueue   = @"CommandQueue";
 		fragmentDescriptor.constantValues = constantValues;
 	}
 
-	return [self pipelineStateWithLibrary:library vertexDescriptor:vertexDescriptor fragmentDescriptor:fragmentDescriptor];
+	return [self pipelineStateWithLibrary:library vertexDescriptor:vertexDescriptor fragmentDescriptor:fragmentDescriptor options:options];
 }
 
 - (id<MTLRenderPipelineState>)pipelineStateWithVertexDescriptor:(MTLFunctionDescriptor*)vertexDescriptor fragmentDescriptor:(MTLFunctionDescriptor*)fragmentDescriptor
@@ -998,12 +1026,17 @@ static NSString*    kKey_CommandQueue   = @"CommandQueue";
 	return [self pipelineStateWithLibrary:nil vertexDescriptor:vertexDescriptor fragmentDescriptor:fragmentDescriptor];
 }
 
+- (id<MTLRenderPipelineState>)pipelineStateWithLibrary:(id<MTLLibrary>)library vertexDescriptor:(MTLFunctionDescriptor*)vertexDescriptor fragmentDescriptor:(MTLFunctionDescriptor*)fragmentDescriptor
+{
+	return [self pipelineStateWithLibrary:library vertexDescriptor:vertexDescriptor fragmentDescriptor:fragmentDescriptor options:nil];
+}
+
 /*!
-	@method		pipelineStateWithLibrary:vertexDescriptor:fragmentDescriptor:
+	@method		pipelineStateWithLibrary:vertexDescriptor:fragmentDescriptor:options:
 	@abstract	The pipeline state for a function descriptor pair, cached by name.
 	@discussion	Introduced in FxGrip 0.1.0. A nil library uses the item's default library cache.
 				Returns nil when a descriptor has no name or the vertex function fails to load. */
-- (id<MTLRenderPipelineState>)pipelineStateWithLibrary:(id<MTLLibrary>)library vertexDescriptor:(MTLFunctionDescriptor*)vertexDescriptor fragmentDescriptor:(MTLFunctionDescriptor*)fragmentDescriptor
+- (id<MTLRenderPipelineState>)pipelineStateWithLibrary:(id<MTLLibrary>)library vertexDescriptor:(MTLFunctionDescriptor*)vertexDescriptor fragmentDescriptor:(MTLFunctionDescriptor*)fragmentDescriptor options:(FxGripMTLPipelineOptions*)options
 {
 	if (!library) {
 		library = self.defaultLibraryCache;
@@ -1016,6 +1049,7 @@ static NSString*    kKey_CommandQueue   = @"CommandQueue";
 	NSString *vertexName = vertexDescriptor.specializedName ? vertexDescriptor.specializedName : vertexDescriptor.name;
 	NSString *fragmentName = fragmentDescriptor.specializedName ? fragmentDescriptor.specializedName : fragmentDescriptor.name;
 	NSString *key = fragmentDescriptor ? [self pipelineKeyForVertexName:vertexName fragmentName:fragmentName] : @"";
+	key = [self pipelineKey:key withOptions:options];
 
 	id<MTLRenderPipelineState> pipelineState = [self cachedPipelineStateForKey:key];
 	if (pipelineState) {
@@ -1029,18 +1063,25 @@ static NSString*    kKey_CommandQueue   = @"CommandQueue";
 		NSLog(@"Error loading vertex function %@: %@", vertexName, vertexError);
 		return nil;
 	}
-	return [self pipelineStateWithVertexFunction:vertexFunction fragmentFunction:fragmentFunction];
+	return [self pipelineStateWithVertexFunction:vertexFunction fragmentFunction:fragmentFunction options:options];
+}
+
+- (id<MTLRenderPipelineState>)pipelineStateWithVertexFunction:(id<MTLFunction>)vertexFunction fragmentFunction:(id<MTLFunction>)fragmentFunction
+{
+	return [self pipelineStateWithVertexFunction:vertexFunction fragmentFunction:fragmentFunction options:nil];
 }
 
 /*!
-	@method		pipelineStateWithVertexFunction:fragmentFunction:
+	@method		pipelineStateWithVertexFunction:fragmentFunction:options:
 	@abstract	The pipeline state for an already-built function pair, compiled once and cached.
 	@discussion	Introduced in FxGrip 0.1.0. The lock spans lookup and compilation so concurrent
-				misses compile one state. The state targets the item's pixel format and a
-				Depth32Float attachment. */
-- (id<MTLRenderPipelineState>)pipelineStateWithVertexFunction:(id<MTLFunction>)vertexFunction fragmentFunction:(id<MTLFunction>)fragmentFunction
+				misses compile one state. The state targets the item's pixel format, with the
+				depth format and blending of the options. */
+- (id<MTLRenderPipelineState>)pipelineStateWithVertexFunction:(id<MTLFunction>)vertexFunction fragmentFunction:(id<MTLFunction>)fragmentFunction options:(FxGripMTLPipelineOptions*)options
 {
+	options = options ?: NARC_AUTORELEASE([[FxGripMTLPipelineOptions alloc] init]);
 	NSString *key = fragmentFunction ? [self pipelineKeyForVertexName:vertexFunction.name fragmentName:fragmentFunction.name] : @"";
+	key = [self pipelineKey:key withOptions:options];
 
 	// The lock spans lookup and compilation so concurrent misses compile one state, not one per thread.
 	@synchronized (self) {
@@ -1059,7 +1100,7 @@ static NSString*    kKey_CommandQueue   = @"CommandQueue";
 		pipelineStateDescriptor.vertexFunction = vertexFunction;
 		pipelineStateDescriptor.fragmentFunction = fragmentFunction;
 		pipelineStateDescriptor.colorAttachments[0].pixelFormat = _pixelFormat;
-		pipelineStateDescriptor.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
+		[options applyToDescriptor:pipelineStateDescriptor];
 
 		pipelineState = NARC_AUTORELEASE([_gpuDevice newRenderPipelineStateWithDescriptor:pipelineStateDescriptor error:&error]);
 		if (pipelineState) {

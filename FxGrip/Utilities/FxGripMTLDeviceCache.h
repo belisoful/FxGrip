@@ -16,6 +16,7 @@
 #import <Metal/Metal.h>
 #import <BEFoundation/BESingleton.h>
 #import <FxGrip/FxTileImage+FxGrip.h>
+#import <FxGrip/FxGripMTLPipelineOptions.h>
 
 /*! The plugin ID that selects the shared, non-per-plugin cache item. */
 #define kDefaultPluginID			nil
@@ -96,8 +97,10 @@
 /*! The MTLDevice for a device registry ID; nil when none matches. */
 + (nullable id<MTLDevice>)metalDeviceFromID:(uint64_t)registryID;
 
-/*! A depth texture sized to bounds on a device; nil on allocation failure. */
+/*! A Depth32Float texture sized to bounds on a device; nil on allocation failure. */
 + (nullable id<MTLTexture>)depthTexture:(FxRect)bounds forDevice:(nonnull id<MTLDevice>)device;
+/*! A depth texture of a pixel format, sized to bounds on a device; nil for MTLPixelFormatInvalid and on allocation failure. */
++ (nullable id<MTLTexture>)depthTexture:(FxRect)bounds pixelFormat:(MTLPixelFormat)pixelFormat forDevice:(nonnull id<MTLDevice>)device;
 
 /*! The cache item for a device registry ID, of any pixel format and the default plugin ID. */
 - (nullable FxGripMTLDeviceCacheItem*)deviceWithRegistryID:(uint64_t)registryID;
@@ -364,7 +367,9 @@ API_AVAILABLE(macos(15.0), ios(18.0));
 				library, and depth-stencil state for a given pixel format and plugin ID.
 	@discussion Introduced in FxGrip 0.1.0. The command-queue pool starts with a fixed number of
 				queues and grows when every pooled queue is checked out. Pipeline states are keyed
-				by vertex and fragment function names. All methods are safe to call concurrently.
+				by vertex and fragment function names, and by the options when they differ from the
+				defaults. A method without an options argument builds a state for a pass with a
+				Depth32Float attachment and no blending. All methods are safe to call concurrently.
 
 	The default library is the `default.metallib` of the process's main bundle. An
 	FxPlug plugin runs in its own XPC service, which is that main bundle, so the
@@ -382,7 +387,7 @@ API_AVAILABLE(macos(15.0), ios(18.0));
 @property (readonly, nullable)  		id<MTLLibrary>                          defaultLibrary;
 /*! The memoizing cache over the default library; nil when there is no default library. */
 @property (readonly, nullable)  		FxGripMTLLibraryCache*                  defaultLibraryCache;
-/*! The render pipeline states, keyed by vertex and fragment function names. */
+/*! The render pipeline states, keyed by vertex and fragment function names and by options other than the defaults. */
 @property (retain, nonnull)     		NSMutableDictionary<NSString*, id<MTLRenderPipelineState>>*   pipelineStates;
 /*! The depth-stencil state for this item's pixel format. */
 @property (readonly, retain, nonnull, nonatomic) id<MTLDepthStencilState>		depthState;
@@ -422,6 +427,8 @@ API_AVAILABLE(macos(15.0), ios(18.0));
 
 /*! The render pipeline state for a vertex and fragment function pair, cached by name. */
 - (nullable id<MTLRenderPipelineState>)pipelineStateWithVertexShader:(nonnull NSString*)vertexShader fragmentShader:(nonnull NSString*)fragmentShader;
+/*! The render pipeline state for a function pair with a depth format and blending; nil options are the defaults. */
+- (nullable id<MTLRenderPipelineState>)pipelineStateWithVertexShader:(nonnull NSString*)vertexShader fragmentShader:(nonnull NSString*)fragmentShader options:(nullable FxGripMTLPipelineOptions*)options;
 /*! The pipeline state for a function pair with function constants applied. */
 - (nullable id<MTLRenderPipelineState>)pipelineStateWithVertexShader:(nonnull NSString*)vertexShader fragmentShader:(nonnull NSString*)fragmentShader constantValues:(nullable MTLFunctionConstantValues *)constantValues;
 /*! The pipeline state for a function pair with function constants, cached under a specialized format key. */
@@ -434,14 +441,22 @@ API_AVAILABLE(macos(15.0), ios(18.0));
 /*! The pipeline state for a function pair from a given library, with function constants and a specialized format key. */
 - (nullable id<MTLRenderPipelineState>)pipelineStateWithLibrary:(nullable id<MTLLibrary>)library vertexShader:(nonnull NSString*)vertexShader fragmentShader:(nonnull NSString*)fragmentShader
 										constantValues:(nullable MTLFunctionConstantValues *)constantValues specializedFormat:(nullable NSString*)specializedFormat;
+/*! The pipeline state for a function pair from a given library, with function constants, a specialized format key, and options; nil options are the defaults. */
+- (nullable id<MTLRenderPipelineState>)pipelineStateWithLibrary:(nullable id<MTLLibrary>)library vertexShader:(nonnull NSString*)vertexShader fragmentShader:(nonnull NSString*)fragmentShader
+										constantValues:(nullable MTLFunctionConstantValues *)constantValues specializedFormat:(nullable NSString*)specializedFormat
+											   options:(nullable FxGripMTLPipelineOptions*)options;
 
 
 /*! The pipeline state for a vertex and fragment function descriptor pair. */
 - (nullable id<MTLRenderPipelineState>)pipelineStateWithVertexDescriptor:(nonnull MTLFunctionDescriptor*)vertexDescriptor fragmentDescriptor:(nonnull MTLFunctionDescriptor*)fragmentDescriptor;
 /*! The pipeline state for a function descriptor pair from a given library. */
 - (nullable id<MTLRenderPipelineState>)pipelineStateWithLibrary:(nullable id<MTLLibrary>)library vertexDescriptor:(nonnull MTLFunctionDescriptor*)vertexDescriptor fragmentDescriptor:(nonnull MTLFunctionDescriptor*)fragmentDescriptor;
+/*! The pipeline state for a function descriptor pair from a given library, with options; nil options are the defaults. */
+- (nullable id<MTLRenderPipelineState>)pipelineStateWithLibrary:(nullable id<MTLLibrary>)library vertexDescriptor:(nonnull MTLFunctionDescriptor*)vertexDescriptor fragmentDescriptor:(nonnull MTLFunctionDescriptor*)fragmentDescriptor options:(nullable FxGripMTLPipelineOptions*)options;
 
 /*! The pipeline state for an already-built vertex and fragment function pair. */
 - (nullable id<MTLRenderPipelineState>)pipelineStateWithVertexFunction:(nonnull id<MTLFunction>)vertexFunction fragmentFunction:(nonnull id<MTLFunction>)fragmentFunction;
+/*! The pipeline state for an already-built function pair, with options; nil options are the defaults. */
+- (nullable id<MTLRenderPipelineState>)pipelineStateWithVertexFunction:(nonnull id<MTLFunction>)vertexFunction fragmentFunction:(nonnull id<MTLFunction>)fragmentFunction options:(nullable FxGripMTLPipelineOptions*)options;
 
 @end

@@ -140,13 +140,43 @@ id<MTLCommandBuffer> commands = [queue commandBuffer];
 ### Pipeline states and libraries
 
 A cache item caches render pipeline states by vertex and fragment function names, with
-optional function constants and a specialized-format key. It exposes the device's default
+optional function constants, a specialized-format key, and ``FxGripMTLPipelineOptions``. It exposes the device's default
 library through a ``FxGripMTLLibraryCache``, an `MTLLibrary` pass-through that memoizes the
 `MTLFunction` objects it compiles. Concurrent asynchronous requests for one name share a
 single compile; a synchronous request for a name whose asynchronous compile is in flight
 compiles on the calling thread. `+depthTexture:forDevice:` allocates a depth texture sized
-to a bounds rectangle, and `+MTLPixelFormatForImageTile:` reports the Metal pixel format
-for a tile's IOSurface.
+to a bounds rectangle, `+depthTexture:pixelFormat:forDevice:` allocates one of another depth
+format, and `+MTLPixelFormatForImageTile:` reports the Metal pixel format for a tile's
+IOSurface.
+
+### Depth and blending
+
+A pipeline state must declare the same depth format as the render pass that uses it. The
+methods without an options argument build a state for a pass with a Depth32Float attachment
+and no blending, which suits an opaque 3D drawing. ``FxGripMTLPipelineOptions`` sets both:
+
+- `depthPixelFormat` → the pass's depth format, or `MTLPixelFormatInvalid` for a pass with no
+  depth attachment.
+- `blendMode` → how a fragment combines with the color already in the target.
+
+| Blend mode | Fragment color | Result |
+| --- | --- | --- |
+| `FxGripBlendModeNone` | any | The fragment replaces the target. |
+| `FxGripBlendModePremultipliedOver` | multiplied by its alpha | Source-over. |
+| `FxGripBlendModeStraightOver` | not multiplied by its alpha | Source-over, with a premultiplied result. |
+| `FxGripBlendModeAdd` | multiplied by its alpha | The colors add. The alpha combines as in source-over. |
+
+```objc
+FxGripMTLPipelineOptions *options =
+    [FxGripMTLPipelineOptions flatOptionsWithBlendMode:FxGripBlendModePremultipliedOver];
+id<MTLRenderPipelineState> state =
+    [queue.deviceCacheItem pipelineStateWithVertexShader:@"overlayVertex"
+                                          fragmentShader:@"overlayFragment"
+                                                 options:options];
+```
+
+The cache keeps one state for each function pair and set of options. A plug-in that builds its
+own state calls `applyToDescriptor:` to use the same blend modes.
 
 ## Topics
 
@@ -177,6 +207,8 @@ for a tile's IOSurface.
 - ``FxGripMTLDeviceCacheItem``
 - ``FxGripMTLCommandQueue``
 - ``FxGripMTLLibraryCache``
+- ``FxGripMTLPipelineOptions``
+- ``FxGripBlendMode``
 
 ### Related
 
