@@ -143,12 +143,23 @@
 
 #pragma mark - Textures
 
+// Renders on several threads share a source tile, as they do in a host.
+
 - (NSArray<id<MTLDevice>> *)stubRequestedDevices
 {
-	return [self.stubRequestedDeviceList copy];
+	@synchronized (self) {
+		return [self.stubRequestedDeviceList copy];
+	}
 }
 
 - (id<MTLTexture>)metalTextureForDevice:(id<MTLDevice>)metalDevice
+{
+	@synchronized (self) {
+		return [self stubMakeTextureForDevice:metalDevice];
+	}
+}
+
+- (id<MTLTexture>)stubMakeTextureForDevice:(id<MTLDevice>)metalDevice
 {
 	if (metalDevice != nil) {
 		[self.stubRequestedDeviceList addObject:metalDevice];
