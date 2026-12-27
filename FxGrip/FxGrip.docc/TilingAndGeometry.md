@@ -129,7 +129,9 @@ The `FxImageTile` `FxGripText` category composites onto the tile's output textur
 texture's pixel space, where the origin is the texture's bottom-left corner and one unit is
 one pixel. `fxg_drawText:attributes:atPixelPoint:error:` rasterizes text and composites it
 at native resolution. Both read the output texture, composite, and write the result back,
-and both return NO with an error set when the tile has no backing device. See
+and both return NO with an error set when the tile has no backing device.
+`fxg_drawAttributedString:inPixelRect:colorInfo:error:` blends styled text into the texture at its
+own depth, in the rectangle `fxg_pixelRectForAttributedString:centeredAtPoint:` gives. See
 <doc:TextAndWatermark> for the text and watermark paths built on these methods.
 
 ## The transform bridge

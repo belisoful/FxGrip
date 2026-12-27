@@ -298,36 +298,7 @@ static const CGFloat kFxGripOSCDoubleClickSlop = 4.0;
 /*! The FxGrip framework's shader library for the tile's device, cached per device. */
 - (nullable id<MTLLibrary>)fxOSCLibraryForDevice:(nullable id<MTLDevice>)device
 {
-	if (device == nil) {
-		return nil;
-	}
-	static NSMutableDictionary<NSNumber *, id<MTLLibrary>> *libraries = nil;
-	static NSLock *librariesLock = nil;
-	static dispatch_once_t onceToken;
-	dispatch_once(&onceToken, ^{
-		libraries = NARC_RETAIN(NSMutableDictionary.new);
-		librariesLock = [[NSLock alloc] init];
-	});
-
-	NSNumber *key = @(device.registryID);
-	[librariesLock lock];
-	id<MTLLibrary> library = libraries[key];
-	[librariesLock unlock];
-	if (library != nil) {
-		return library;
-	}
-
-	NSError *error = nil;
-	library = [device newDefaultLibraryWithBundle:[NSBundle bundleForClass:FxGripOnScreenControl.class]
-											error:&error];
-	if (library == nil) {
-		NSLog(@"%s Error: unable to load the FxGrip shader library: %@", __func__, error);
-		return nil;
-	}
-	[librariesLock lock];
-	libraries[key] = library;
-	[librariesLock unlock];
-	return NARC_AUTORELEASE(library);
+	return [FxGripMTLDeviceCache frameworkLibraryForDevice:device];
 }
 
 /*! The distinct shadow blur radii among the parts that cast a shadow, ascending. Each radius is

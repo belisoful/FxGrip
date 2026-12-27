@@ -25,7 +25,7 @@ pipeline states, and shader libraries per device. See <doc:ImageBuffer>.
 
 ## Text and watermarks
 
-``FxGripTextImage`` rasterizes an attributed string into a Metal texture.
+``FxGripTextImage`` styles, measures, and rasterizes text into a Metal texture.
 ``FxGripWatermark`` composites a configured text watermark onto a render tile in one of
 four layouts. See <doc:TextAndWatermark>.
 

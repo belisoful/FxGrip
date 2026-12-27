@@ -139,6 +139,37 @@ FxRect FxGripPixelBoundsForImageRect(CGRect imageRect, FxMatrix44 *_Nullable tra
 	   atPixelPoint:(CGPoint)pixelPoint
 			  error:(NSError *_Nullable *_Nullable)outError;
 
+/*!
+	@method     fxg_pixelRectForAttributedString:centeredAtPoint:
+	@abstract   The rectangle text covers in this image, centered on a point parameter's value.
+	@param      text The attributed string, as `FxGripTextImage` rasterizes it.
+	@param      point The center as a fraction of the image, from 0, 0 at the bottom left to 1, 1 at
+					the top right, the form a point parameter returns.
+	@discussion Introduced in FxGrip 0.1.0. The rectangle is in the pixel space of imagePixelBounds.
+				The text's size is multiplied by pixelScale, so the text covers the same part of the
+				picture at each render resolution and pixel aspect ratio. An effect also uses the
+				rectangle to grow its output rectangle around the text.
+*/
+- (CGRect)fxg_pixelRectForAttributedString:(NSAttributedString *)text centeredAtPoint:(CGPoint)point;
+
+/*!
+	@method     fxg_drawAttributedString:inPixelRect:colorInfo:error:
+	@abstract   Draws text over this tile's picture, scaled to a rectangle of the image.
+	@param      text The attributed string to draw.
+	@param      pixelRect Where the text goes, in the pixel space of imagePixelBounds. The part
+					outside this tile is cut off, so the same rectangle serves every tile.
+	@param      colorInfo The encoding of the tile's values: the effect's desiredProcessingColorInfo.
+	@discussion Introduced in FxGrip 0.1.0. Call it after the tile's picture is rendered. The GPU
+				blends the text into the output texture, so the picture keeps its own depth and its
+				values above 1. The text colors use Rec. 709 primaries. The method returns when the
+				GPU is done. An empty string or rectangle draws nothing and returns YES. Returns NO
+				and sets outError when the tile has no backing Metal device or the draw fails.
+*/
+- (BOOL)fxg_drawAttributedString:(NSAttributedString *)text
+					 inPixelRect:(CGRect)pixelRect
+					   colorInfo:(FxImageColorInfo)colorInfo
+						   error:(NSError *_Nullable *_Nullable)outError;
+
 @end
 
 NS_ASSUME_NONNULL_END

@@ -1,24 +1,65 @@
 # Text and Watermark Images
 
-Rasterize an attributed string into a Metal texture, and composite a configured text
-watermark onto a render tile.
+Turn font, size, and color parameters into text placed on a render tile, rasterize an
+attributed string into a Metal texture, and composite a configured text watermark.
 
 ## Overview
 
-``FxGripTextImage`` draws text into a Metal texture. ``FxGripWatermark`` renders a
+``FxGripTextImage`` styles and measures text and draws it into a Metal texture. ``FxGripWatermark`` renders a
 declarative ``FxGripWatermarkConfiguration`` onto a render tile in one of four layouts.
 Both depend only on the base FxGrip tile and the Metal layer, with no dependency on
 FxGrip's extension, notification, or licensing subsystems, so a plug-in that drives its
 own licensing or activation logic reuses them directly. <doc:Licensing> renders them by
 license status, from a configuration declared in the plug-in's registration record.
 
+## Text from parameters
+
+An effect that draws text reads its font, size, and color parameters while it encodes its
+state, and draws while it renders. `attributedStringWithText:fontName:fontSize:color:tightLines:`
+takes the values the parameters return. The system font replaces a font that is not installed.
+The string supports secure coding, so the plug-in coder carries it.
+
+```objc
+- (BOOL)pluginCoder:(NSCoder *)coder atTime:(CMTime)renderTime
+            quality:(FxQuality)quality error:(NSError **)error
+{
+    NSAttributedString *text =
+        [FxGripTextImage attributedStringWithText:@"Scene 4"
+                                         fontName:[(FxGripFontMenuParameter *)self[kFont] valueAtTime:renderTime]
+                                         fontSize:[(FxGripFloatParameter *)self[kSize] valueAtTime:renderTime]
+                                            color:[(FxGripColorParameter *)self[kColor] valueAtTime:renderTime]
+                                       tightLines:YES];
+    [coder encodeObject:text forKey:@"text"];
+    return YES;
+}
+```
+
+The render places the text and draws it over the finished picture:
+
+```objc
+NSAttributedString *text = [coder decodeObjectOfClass:NSAttributedString.class forKey:@"text"];
+CGRect rect = [destinationImage fxg_pixelRectForAttributedString:text
+                                                 centeredAtPoint:CGPointMake(0.5, 0.1)];
+BOOL ok = [destinationImage fxg_drawAttributedString:text
+                                         inPixelRect:rect
+                                           colorInfo:self.desiredProcessingColorInfo
+                                               error:&error];
+```
+
+`fxg_pixelRectForAttributedString:centeredAtPoint:` takes a point parameter's value and applies
+the tile's `pixelScale`, so the text covers the same part of the picture in a proxy, a full
+resolution, and an enlarged render. `fxg_drawAttributedString:inPixelRect:colorInfo:error:`
+blends on the GPU, so the picture under the text keeps its own depth and its values above 1.
+The text blends in the encoding `colorInfo` names. `sizeOfAttributedString:` gives the text's
+size alone.
+
 ## Rasterizing text
 
 Every ``FxGripTextImage`` method is a class method that allocates and returns an
-independent texture. The primary rasterizer draws an attributed string into a
+independent object. The primary rasterizer draws an attributed string into a
 premultiplied RGBA8 sRGB bitmap and uploads it to a new `MTLTexture` sized to the text
-plus padding. The texture carries top-first row order, so a sampler reads row 0 as the
-visual top. The pixel size is read from the returned texture's `width` and `height`.
+plus padding. Row 0 of the texture is the bottom of the text, so a texture coordinate of 0
+reads the bottom. The pixel size is read from the returned texture's `width` and `height`.
 
 ```objc
 NSDictionary *attributes = @{
@@ -34,7 +75,13 @@ id<MTLTexture> texture = [FxGripTextImage textureForAttributedString:string
 ```
 
 The method returns nil when the text is empty, the device is nil, or texture allocation
-fails. Two convenience methods draw a plain string: `textureForText:font:color:device:`
+fails. `textureForAttributedString:padding:options:device:` adds two options:
+
+- `FxGripTextImageTopFirst` → row 0 is the top of the text.
+- `FxGripTextImageLinear` → an RGBA16Float texture with linear values, for a shader that renders
+  in linear light.
+
+Two convenience methods draw a plain string: `textureForText:font:color:device:`
 uses a four-pixel padding, and `textureForText:fontSize:color:device:` draws in Helvetica
 and takes color as a `simd_float4` read as sRGB, retained for the on-screen controls.
 
@@ -101,14 +148,16 @@ The compositing path lives on the `FxImageTile` `FxGripText` category.
 `fxg_compositeCIImage:opacity:error:` reads a tile's output texture as the background,
 source-over composites a Core Image positioned in the texture's pixel space, and writes
 the result back. `fxg_drawText:attributes:atPixelPoint:error:` rasterizes text and
-composites it at native resolution. Both are the workhorses the watermark and text paths
-share. See <doc:TilingAndGeometry> for the tile category and its coordinate helpers.
+composites it at native resolution. The watermark draws through both. They render the tile
+through an 8-bit image, so text over a high dynamic range picture uses
+`fxg_drawAttributedString:inPixelRect:colorInfo:error:`. See <doc:TilingAndGeometry> for the tile category and its coordinate helpers.
 
 ## Topics
 
 ### Text
 
 - ``FxGripTextImage``
+- ``FxGripTextImageOptions``
 
 ### Watermark
 

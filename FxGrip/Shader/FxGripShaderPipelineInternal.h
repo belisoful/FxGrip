@@ -63,6 +63,12 @@ void FxGripShaderWriteComponents(MTLDataType scalar, NSUInteger count, NSArray<N
 /*! The FxPlug primaries a declared rec709 or rec2020 maps to; NO for host primaries. */
 BOOL FxGripShaderFxColorPrimaries(FxGripShaderPrimaries primaries, FxColorPrimaries *colorPrimaries);
 
+/*! True when the pixel y of the tile increases downward, as in the image of an image well. */
+BOOL FxGripShaderIsLeftHanded(FxImageTile *tile);
+
+/*! True when row 0 of the tile's texture holds the lowest y of its pixel space. */
+BOOL FxGripShaderRowsAscend(FxImageTile *tile);
+
 /*! The destination pixels per image-space unit along x and y. */
 simd_float2 FxGripShaderPixelScale(FxMatrix44 *_Nullable pixelTransform);
 

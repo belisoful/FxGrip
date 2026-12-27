@@ -23,6 +23,7 @@
 #import <FxGrip/FxGripErrors.h>
 #import <FxGrip/FxGripRect.h>
 #import <FxGrip/FxTileImage+FxGrip.h>
+#import <FxGrip/FxGripTextImage.h>
 
 /*!
 	The IOSurface designated initializer, reached through the runtime. The test bundle does
@@ -447,6 +448,171 @@
 	XCTAssertFalse(drawn);
 	XCTAssertEqualObjects(error.domain, FxGripPlugErrorDomain);
 	XCTAssertEqual(error.code, (NSInteger)kFxGripError_WatermarkRender);
+}
+
+#pragma mark Placed text
+
+- (NSAttributedString *)styledText:(NSString *)text
+{
+	return [FxGripTextImage attributedStringWithText:text fontName:@"Menlo" fontSize:32.0 color:(FxGripColor){ 1.0, 1.0, 1.0, 1.0 } tightLines:YES];
+}
+
+/*! A 128 bit float tile of an image, filled with one color. */
+- (FxImageTile *)floatTileWithBounds:(FxRect)tileBounds imageBounds:(FxRect)imageBounds color:(simd_float4)color
+{
+	FxImageTile *tile = [FxImageTile stubTileWithPixelBounds:tileBounds pixelFormat:kCVPixelFormatType_128RGBAFloat device:self.device];
+	tile.imagePixelBounds = imageBounds;
+	id<MTLTexture> texture = tile.metalTexture;
+	NSMutableData *pixels = [NSMutableData dataWithLength:texture.width * texture.height * sizeof(simd_float4)];
+	simd_float4 *pixel = pixels.mutableBytes;
+	for (NSUInteger index = 0; index < texture.width * texture.height; index++) {
+		pixel[index] = color;
+	}
+	[texture replaceRegion:MTLRegionMake2D(0, 0, texture.width, texture.height) mipmapLevel:0 withBytes:pixels.bytes bytesPerRow:texture.width * sizeof(simd_float4)];
+	return tile;
+}
+
+/*! The color of a float tile at a texture column and row. */
+- (simd_float4)colorOfTile:(FxImageTile *)tile column:(NSUInteger)column row:(NSUInteger)row
+{
+	simd_float4 color = { 0.0f, 0.0f, 0.0f, 0.0f };
+	[tile.metalTexture getBytes:&color bytesPerRow:sizeof(color) fromRegion:MTLRegionMake2D(column, row, 1, 1) mipmapLevel:0];
+	return color;
+}
+
+/*! The texture row of a tile with the most red. */
+- (NSUInteger)brightestRowOfTile:(FxImageTile *)tile
+{
+	id<MTLTexture> texture = tile.metalTexture;
+	NSUInteger brightest = 0;
+	float most = -1.0f;
+	for (NSUInteger row = 0; row < texture.height; row++) {
+		float sum = 0.0f;
+		for (NSUInteger column = 0; column < texture.width; column++) {
+			sum += [self colorOfTile:tile column:column row:row].x;
+		}
+		if (sum > most) {
+			most = sum;
+			brightest = row;
+		}
+	}
+	return brightest;
+}
+
+/*! @abstract The text rectangle is centered on the point and follows the image's origin and render scale. */
+- (void)testTheTextRectangleFollowsTheImageOriginAndScale
+{
+	NSAttributedString *text = [self styledText:@"Fx"];
+	CGSize size = [FxGripTextImage sizeOfAttributedString:text];
+	FxImageTile *tile = [FxImageTile stubTileWithPixelBounds:(FxRect){ -100, -50, 100, 50 }];
+
+	CGRect full = [tile fxg_pixelRectForAttributedString:text centeredAtPoint:CGPointMake(0.25, 0.75)];
+	XCTAssertEqualWithAccuracy(CGRectGetMidX(full), -50.0, 1.0e-6);
+	XCTAssertEqualWithAccuracy(CGRectGetMidY(full), 25.0, 1.0e-6);
+	XCTAssertEqualWithAccuracy(full.size.width, size.width, 1.0e-6);
+	XCTAssertEqualWithAccuracy(full.size.height, size.height, 1.0e-6);
+
+	tile.pixelTransform = [FxMatrix44 stubMatrixWithScaleX:0.5 scaleY:0.25 translationX:0.0 translationY:0.0];
+	CGRect scaled = [tile fxg_pixelRectForAttributedString:text centeredAtPoint:CGPointMake(0.25, 0.75)];
+	XCTAssertEqualWithAccuracy(CGRectGetMidX(scaled), -50.0, 1.0e-6);
+	XCTAssertEqualWithAccuracy(scaled.size.width, size.width * 0.5, 1.0e-4);
+	XCTAssertEqualWithAccuracy(scaled.size.height, size.height * 0.25, 1.0e-4);
+}
+
+/*! @abstract An image whose pixel y increases downward places a high point at a low y. */
+- (void)testTheTextRectangleFollowsAMirroredImage
+{
+	FxImageTile *tile = [FxImageTile stubTileWithPixelBounds:(FxRect){ 0, 0, 200, 100 }];
+	tile.imageOrigin = kFxImageOrigin_TOP_LEFT;
+	tile.pixelTransform = [FxMatrix44 stubMatrixWithScaleX:1.0 scaleY:-1.0 translationX:0.0 translationY:0.0];
+
+	CGRect rect = [tile fxg_pixelRectForAttributedString:[self styledText:@"Fx"] centeredAtPoint:CGPointMake(0.5, 0.9)];
+	XCTAssertEqualWithAccuracy(CGRectGetMidY(rect), 10.0, 1.0e-6);
+}
+
+/*! @abstract Text draws upright for each row order: the bar of an L lands at the bottom of the rectangle. */
+- (void)testDrawnTextIsUprightForEachImageOrigin
+{
+	XCTSkipIf(self.device == nil, @"No Metal device.");
+	NSAttributedString *text = [self styledText:@"L"];
+	CGSize size = [FxGripTextImage sizeOfAttributedString:text];
+	const FxRect bounds = { 0, 0, (SInt32)size.width, (SInt32)size.height };
+
+	for (NSNumber *origin in @[ @(kFxImageOrigin_BOTTOM_LEFT), @(kFxImageOrigin_TOP_LEFT) ]) {
+		FxImageTile *tile = [self floatTileWithBounds:bounds imageBounds:bounds color:(simd_float4){ 0.0f, 0.0f, 0.0f, 0.0f }];
+		tile.imageOrigin = origin.unsignedIntegerValue;
+		NSError *error = nil;
+		XCTAssertTrue([tile fxg_drawAttributedString:text inPixelRect:CGRectMake(0.0, 0.0, size.width, size.height)
+										   colorInfo:kFxImageColorInfo_RGB_LINEAR error:&error], @"%@", error);
+		NSUInteger bar = [self brightestRowOfTile:tile];
+		if (origin.unsignedIntegerValue == kFxImageOrigin_TOP_LEFT) {
+			XCTAssertGreaterThan(bar, tile.metalTexture.height / 2);
+		} else {
+			XCTAssertLessThan(bar, tile.metalTexture.height / 2);
+		}
+	}
+}
+
+/*! @abstract The picture outside the text keeps values above 1, and the text's alpha blends with the picture under it. */
+- (void)testDrawnTextKeepsAHighDynamicRangePicture
+{
+	XCTSkipIf(self.device == nil, @"No Metal device.");
+	const FxRect bounds = { 0, 0, 96, 64 };
+	NSAttributedString *text = [FxGripTextImage attributedStringWithText:@"\u2588" fontName:@"Menlo" fontSize:40.0
+																  color:(FxGripColor){ 0.0, 1.0, 0.0, 0.5 } tightLines:YES];
+	for (NSNumber *colorInfo in @[ @(kFxImageColorInfo_RGB_LINEAR), @(kFxImageColorInfo_RGB_GAMMA_VIDEO) ]) {
+		FxImageTile *tile = [self floatTileWithBounds:bounds imageBounds:bounds color:(simd_float4){ 4.0f, 0.0f, 0.0f, 1.0f }];
+		CGRect rect = [tile fxg_pixelRectForAttributedString:text centeredAtPoint:CGPointMake(0.5, 0.5)];
+		NSError *error = nil;
+		XCTAssertTrue([tile fxg_drawAttributedString:text inPixelRect:rect colorInfo:colorInfo.unsignedIntegerValue error:&error], @"%@", error);
+
+		XCTAssertEqual([self colorOfTile:tile column:2 row:2].x, 4.0f);
+		simd_float4 middle = [self colorOfTile:tile column:48 row:32];
+		XCTAssertEqualWithAccuracy(middle.x, 2.0f, 0.02f);
+		XCTAssertEqualWithAccuracy(middle.y, 0.5f, 0.01f);
+		XCTAssertEqualWithAccuracy(middle.w, 1.0f, 0.01f);
+	}
+}
+
+/*! @abstract Two tiles of one image show the same text as the whole image, with no seam. */
+- (void)testTilesShowTheirOwnPartOfTheText
+{
+	XCTSkipIf(self.device == nil, @"No Metal device.");
+	const FxRect image = { -48, -32, 48, 32 };
+	const FxRect left = { -48, -32, 0, 32 };
+	const FxRect right = { 0, -32, 48, 32 };
+	const simd_float4 clear = { 0.0f, 0.0f, 0.0f, 0.0f };
+	NSAttributedString *text = [self styledText:@"Grip"];
+	FxImageTile *whole = [self floatTileWithBounds:image imageBounds:image color:clear];
+	FxImageTile *leftTile = [self floatTileWithBounds:left imageBounds:image color:clear];
+	FxImageTile *rightTile = [self floatTileWithBounds:right imageBounds:image color:clear];
+	CGRect rect = [whole fxg_pixelRectForAttributedString:text centeredAtPoint:CGPointMake(0.5, 0.5)];
+	for (FxImageTile *tile in @[ whole, leftTile, rightTile ]) {
+		XCTAssertTrue([tile fxg_drawAttributedString:text inPixelRect:rect colorInfo:kFxImageColorInfo_RGB_LINEAR error:NULL]);
+	}
+
+	float ink = 0.0f;
+	for (NSUInteger row = 0; row < 64; row++) {
+		for (NSUInteger column = 0; column < 96; column++) {
+			float expected = [self colorOfTile:whole column:column row:row].w;
+			float actual = column < 48 ? [self colorOfTile:leftTile column:column row:row].w : [self colorOfTile:rightTile column:column - 48 row:row].w;
+			XCTAssertEqualWithAccuracy(actual, expected, 0.01f, @"column %lu row %lu", (unsigned long)column, (unsigned long)row);
+			ink += expected;
+		}
+	}
+	XCTAssertGreaterThan(ink, 100.0f);
+}
+
+/*! @abstract No text draws nothing and succeeds; a tile with no device reports the error. */
+- (void)testDrawingPlacedTextReportsAMissingDevice
+{
+	FxImageTile *tile = [FxImageTile stubTileWithPixelBounds:(FxRect){ 0, 0, 32, 32 }];
+	tile.deviceRegistryID = 0;
+	NSError *error = nil;
+	XCTAssertTrue([tile fxg_drawAttributedString:[[NSAttributedString alloc] init] inPixelRect:CGRectMake(0.0, 0.0, 8.0, 8.0) colorInfo:kFxImageColorInfo_RGB_LINEAR error:&error]);
+	XCTAssertNil(error);
+	XCTAssertFalse([tile fxg_drawAttributedString:[self styledText:@"Fx"] inPixelRect:CGRectMake(0.0, 0.0, 8.0, 8.0) colorInfo:kFxImageColorInfo_RGB_LINEAR error:&error]);
+	XCTAssertEqual(error.code, (NSInteger)kFxGripError_WatermarkNoDevice);
 }
 
 @end

@@ -57,6 +57,8 @@
 }
 /*! The default library cache for a device; nil when no cache item matches. */
 + (nullable FxGripMTLLibraryCache*)libraryCacheForDevice:(nullable id<MTLDevice>)device;
+/*! FxGrip's own shader library for a device, loaded once; nil when the framework's library fails to load. */
++ (nullable id<MTLLibrary>)frameworkLibraryForDevice:(nullable id<MTLDevice>)device;
 /*! The default library cache for a device registry ID; nil when no cache item matches. */
 + (nullable FxGripMTLLibraryCache*)libraryCacheForRegistryID:(uint64_t)registryID;
 

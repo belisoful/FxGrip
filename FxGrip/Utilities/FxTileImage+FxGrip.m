@@ -18,6 +18,7 @@
 #import "FxGripTextImage.h"
 #import "FxGripMTLDeviceCache.h"
 #import "FxGripShaderPipelineInternal.h"
+#import "FxGripOSCShaderTypes.h"
 #import <objc/runtime.h>
 #import <AppKit/AppKit.h>
 #import <MetalKit/MetalKit.h>
@@ -292,6 +293,100 @@ FxRect FxGripPixelBoundsForImageRect(CGRect imageRect, FxMatrix44 *transform)
 											 options:@{ kCIImageColorSpace: (__bridge id)colorSpace }];
 	textImage = [textImage imageByApplyingTransform:CGAffineTransformMakeTranslation(pixelPoint.x, pixelPoint.y)];
 	return [self fxg_compositeCIImage:textImage opacity:1.0 error:outError];
+}
+
+- (CGRect)fxg_pixelRectForAttributedString:(NSAttributedString *)text centeredAtPoint:(CGPoint)point
+{
+	CGSize size = [FxGripTextImage sizeOfAttributedString:text];
+	simd_float2 scale = self.pixelScale;
+	CGFloat width = size.width * scale.x;
+	CGFloat height = size.height * scale.y;
+
+	CGRect image = FxGripRectToCGRect(self.imagePixelBounds);
+	CGFloat fromLowestY = FxGripShaderIsLeftHanded(self) ? 1.0 - point.y : point.y;
+	return CGRectMake(CGRectGetMinX(image) + point.x * CGRectGetWidth(image) - width / 2.0,
+					  CGRectGetMinY(image) + fromLowestY * CGRectGetHeight(image) - height / 2.0,
+					  width, height);
+}
+
+/*!
+	@method		fxg_drawAttributedString:inPixelRect:colorInfo:error:
+	@abstract	Blends text into the tile's output texture.
+	@discussion	Introduced in FxGrip 0.1.0. A linear tile takes text rasterized in linear light. A tile
+				in video gamma takes the text's sRGB values as they are. */
+- (BOOL)fxg_drawAttributedString:(NSAttributedString *)text
+					 inPixelRect:(CGRect)pixelRect
+					   colorInfo:(FxImageColorInfo)colorInfo
+						   error:(NSError *_Nullable *_Nullable)outError
+{
+	if (text.length == 0 || CGRectIsEmpty(pixelRect)) {
+		return YES;
+	}
+	id<MTLDevice> gpuDevice = self.device;
+	id<MTLTexture> outputTexture = gpuDevice ? [self metalTextureForDevice:gpuDevice] : nil;
+	if (outputTexture == nil) {
+		return FxGripShaderFail(outError, kFxGripError_WatermarkNoDevice, @"The tile has no backing Metal device.", nil);
+	}
+
+	BOOL linear = colorInfo == kFxImageColorInfo_RGB_LINEAR;
+	id<MTLTexture> textTexture = [FxGripTextImage textureForAttributedString:text
+																	 padding:0
+																	 options:linear ? FxGripTextImageLinear : FxGripTextImageDefault
+																	  device:gpuDevice];
+	if (!linear) {
+		textTexture = NARC_AUTORELEASE([textTexture newTextureViewWithPixelFormat:MTLPixelFormatRGBA8Unorm]);
+	}
+
+	FxGripMTLCommandQueue *commandQueue = [FxGripMTLDeviceCache scopedCommandQueueForImageTile:self];
+	FxGripMTLPipelineOptions *options = [FxGripMTLPipelineOptions flatOptionsWithBlendMode:FxGripBlendModePremultipliedOver];
+	id<MTLRenderPipelineState> pipeline =
+		[commandQueue.deviceCacheItem pipelineStateWithLibrary:[FxGripMTLDeviceCache frameworkLibraryForDevice:gpuDevice]
+												  vertexShader:@"fxGripOSCTexturedVertexShader"
+												fragmentShader:@"fxGripOSCTexturedFragmentShader"
+												constantValues:nil
+											 specializedFormat:nil
+													   options:options];
+	if (textTexture == nil || pipeline == nil) {
+		return FxGripShaderFail(outError, kFxGripError_WatermarkRender, @"The text produced no image.", nil);
+	}
+
+	FxRect tile = self.tilePixelBounds;
+	BOOL rowsAscend = FxGripShaderRowsAscend(self);
+	BOOL bottomIsLowestY = !FxGripShaderIsLeftHanded(self);
+	FxGripOSCTexturedVertex vertices[4];
+	for (NSUInteger index = 0; index < 4; index++) {
+		BOOL right = (index & 1) != 0;
+		BOOL highY = (index & 2) != 0;
+		CGFloat y = highY ? CGRectGetMaxY(pixelRect) : CGRectGetMinY(pixelRect);
+		CGFloat column = (right ? CGRectGetMaxX(pixelRect) : CGRectGetMinX(pixelRect)) - tile.left;
+		CGFloat row = rowsAscend ? y - tile.bottom : tile.top - y;
+		vertices[index].position = simd_make_float2((float)(column - outputTexture.width / 2.0), (float)(outputTexture.height / 2.0 - row));
+		vertices[index].texCoord = simd_make_float2(right ? 1.0f : 0.0f, highY == bottomIsLowestY ? 1.0f : 0.0f);
+	}
+	const simd_uint2 viewportSize = { (unsigned int)outputTexture.width, (unsigned int)outputTexture.height };
+	const simd_float4 tint = { 1.0f, 1.0f, 1.0f, 1.0f };
+
+	MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
+	pass.colorAttachments[0].texture = outputTexture;
+	pass.colorAttachments[0].loadAction = MTLLoadActionLoad;
+	pass.colorAttachments[0].storeAction = MTLStoreActionStore;
+
+	id<MTLCommandBuffer> commandBuffer = [commandQueue commandBuffer];
+	commandBuffer.label = @"FxGrip text";
+	id<MTLRenderCommandEncoder> encoder = [commandBuffer renderCommandEncoderWithDescriptor:pass];
+	[encoder setRenderPipelineState:pipeline];
+	[encoder setVertexBytes:vertices length:sizeof(vertices) atIndex:FxGripOSCVertexInputIndexVertices];
+	[encoder setVertexBytes:&viewportSize length:sizeof(viewportSize) atIndex:FxGripOSCVertexInputIndexViewportSize];
+	[encoder setFragmentTexture:textTexture atIndex:FxGripOSCFragmentTextureIndexColor];
+	[encoder setFragmentBytes:&tint length:sizeof(tint) atIndex:FxGripOSCFragmentInputIndexColor];
+	[encoder drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
+	[encoder endEncoding];
+	[commandBuffer commit];
+	[commandBuffer waitUntilCompleted];
+	if (commandBuffer.status != MTLCommandBufferStatusCompleted) {
+		return FxGripShaderFail(outError, kFxGripError_WatermarkRender, @"The text failed to draw.", commandBuffer.error);
+	}
+	return YES;
 }
 
 @end

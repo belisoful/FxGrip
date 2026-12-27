@@ -141,6 +141,40 @@
 
 
 /*! @abstract A private-storage Depth32Float texture sized to bounds; nil for a nil device. */
++ (id<MTLLibrary>)frameworkLibraryForDevice:(id<MTLDevice>)device
+{
+	if (device == nil) {
+		return nil;
+	}
+	static NSMutableDictionary<NSNumber *, id<MTLLibrary>> *libraries = nil;
+	static NSLock *librariesLock = nil;
+	static dispatch_once_t onceToken;
+	dispatch_once(&onceToken, ^{
+		libraries = NARC_RETAIN(NSMutableDictionary.new);
+		librariesLock = [[NSLock alloc] init];
+	});
+
+	NSNumber *key = @(device.registryID);
+	[librariesLock lock];
+	id<MTLLibrary> library = libraries[key];
+	[librariesLock unlock];
+	if (library != nil) {
+		return library;
+	}
+
+	NSError *error = nil;
+	library = [device newDefaultLibraryWithBundle:[NSBundle bundleForClass:FxGripMTLDeviceCache.class]
+											error:&error];
+	if (library == nil) {
+		NSLog(@"%s Error: unable to load the FxGrip shader library: %@", __func__, error);
+		return nil;
+	}
+	[librariesLock lock];
+	libraries[key] = library;
+	[librariesLock unlock];
+	return NARC_AUTORELEASE(library);
+}
+
 + (id<MTLTexture>)depthTexture:(FxRect)bounds forDevice:(id<MTLDevice>)device
 {
 	return [self depthTexture:bounds pixelFormat:MTLPixelFormatDepth32Float forDevice:device];

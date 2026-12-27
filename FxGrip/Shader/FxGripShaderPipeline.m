@@ -301,7 +301,7 @@ static FxPoint2D FxGripShaderTransformPoint(FxMatrix44 *_Nullable matrix, FxPoin
 
 /*! True when the pixel y of the tile increases downward: the host declares a top-left origin, and the pixel
 	transform mirrors the image. Motion and Final Cut Pro deliver the image of an image well this way. */
-static BOOL FxGripShaderIsLeftHanded(FxImageTile *tile)
+BOOL FxGripShaderIsLeftHanded(FxImageTile *tile)
 {
 	FxMatrix44 *transform = tile.pixelTransform;
 	if (tile.imageOrigin != kFxImageOrigin_TOP_LEFT || transform == nil) {
@@ -314,7 +314,7 @@ static BOOL FxGripShaderIsLeftHanded(FxImageTile *tile)
 }
 
 /*! True when row 0 of the tile's texture holds the lowest y of its pixel space. */
-static BOOL FxGripShaderRowsAscend(FxImageTile *tile)
+BOOL FxGripShaderRowsAscend(FxImageTile *tile)
 {
 	return tile.imageOrigin != kFxImageOrigin_TOP_LEFT || FxGripShaderIsLeftHanded(tile);
 }
