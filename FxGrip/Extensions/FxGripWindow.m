@@ -30,6 +30,7 @@ NSString * const FxGripWindowExtensionKey = @"FxGripWindow";
 	NSView *_windowParentView;
 	NSView *_contentView;
 	BOOL _windowPresented;
+	CGSize _fixedContentSize;	// zero in a resizable window
 }
 
 - (NSString *)extKey
@@ -74,14 +75,21 @@ NSString * const FxGripWindowExtensionKey = @"FxGripWindow";
 	}
 }
 
-/*! Fills the host's parent view with the content view. */
+/*! Adds the content view to the host's parent view: at the requested size in a fixed-size window, filling the parent
+	in a resizable one. The host can hand out a parent view larger than the request, which also reaches past the
+	window's edge. */
 - (void)installContentView
 {
 	if (_contentView == nil || _windowParentView == nil) {
 		return;
 	}
-	_contentView.frame = _windowParentView.bounds;
-	_contentView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+	if (CGSizeEqualToSize(_fixedContentSize, CGSizeZero)) {
+		_contentView.frame = _windowParentView.bounds;
+		_contentView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+	} else {
+		_contentView.frame = NSMakeRect(0.0, 0.0, _fixedContentSize.width, _fixedContentSize.height);
+		_contentView.autoresizingMask = NSViewNotSizable;
+	}
 	if (_contentView.superview != _windowParentView) {
 		[_windowParentView addSubview:_contentView];
 	}
@@ -89,8 +97,9 @@ NSString * const FxGripWindowExtensionKey = @"FxGripWindow";
 
 #pragma mark Presentation
 
-/*! The host's window reply: records the parent, installs the content, and runs the completion. */
+/*! The host's window reply: records the parent and the fixed content size, installs the content, and runs the completion. */
 - (void)acceptParentView:(nullable NSView *)parentView
+		fixedContentSize:(CGSize)fixedContentSize
 				   error:(nullable NSError *)error
 			  completion:(void (^ _Nullable)(NSView * _Nullable, NSError * _Nullable))completion
 {
@@ -98,6 +107,7 @@ NSString * const FxGripWindowExtensionKey = @"FxGripWindow";
 	NARC_RELEASE(_windowParentView);
 	_windowParentView = retained;
 	_windowPresented = (parentView != nil);
+	_fixedContentSize = fixedContentSize;
 	if (_windowPresented) {
 		[self installContentView];
 	}
@@ -120,12 +130,12 @@ NSString * const FxGripWindowExtensionKey = @"FxGripWindow";
 {
 	id<FxRemoteWindowAPI> api = self.effect.apiManager.remoteWindowAPIv1;
 	if (api == nil) {
-		[self acceptParentView:nil error:[self noWindowAPIError] completion:completion];
+		[self acceptParentView:nil fixedContentSize:CGSizeZero error:[self noWindowAPIError] completion:completion];
 		return;
 	}
 	[api remoteWindowOfSize:contentSize
 					  reply:^(NSView *parentView, NSError *error) {
-		[self acceptParentView:parentView error:error completion:completion];
+		[self acceptParentView:parentView fixedContentSize:contentSize error:error completion:completion];
 	}];
 }
 
@@ -142,7 +152,7 @@ NSString * const FxGripWindowExtensionKey = @"FxGripWindow";
 	[api remoteWindowWithMinimumSize:minContentSize
 						 maximumSize:maxContentSize
 							   reply:^(NSView *parentView, NSError *error) {
-		[self acceptParentView:parentView error:error completion:completion];
+		[self acceptParentView:parentView fixedContentSize:CGSizeZero error:error completion:completion];
 	}];
 }
 

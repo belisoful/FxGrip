@@ -5,7 +5,7 @@
 	@date       2026-09-06
 	@header     FxGripWindowTests
 	@abstract   Unit tests for the FxGripWindow remote-window extension lifecycle.
-	@discussion Introduced in FxGrip 0.1.0. Stubbed FxRemoteWindowAPI versions reply synchronously with a staged parent view or error, so no waiting is needed. The tests cover the host reply, content-view installation and swapping, the v2 ranged-size present with its v1 fixed-size fallback, the v3 close with its no-v3 behavior, and the closed-window reset.
+	@discussion Introduced in FxGrip 0.1.0. Stubbed FxRemoteWindowAPI versions reply synchronously with a staged parent view or error, so no waiting is needed. The tests cover the host reply, content-view installation, size and swapping, the v2 ranged-size present with its v1 fixed-size fallback, the v3 close with its no-v3 behavior, and the closed-window reset.
 */
 
 #import <XCTest/XCTest.h>
@@ -161,7 +161,7 @@ static NSView *FxGripWindowTestView(void)
 	XCTAssertTrue(self.window.isWindowPresented);
 	XCTAssertEqual(self.window.windowParentView, parent);
 	XCTAssertEqual(repliedParent, parent);
-	XCTAssertEqual(content.superview, parent, @"the content view fills the host parent");
+	XCTAssertEqual(content.superview, parent);
 	XCTAssertEqual(self.api.fixedRequests, 1u);
 }
 
@@ -313,6 +313,74 @@ static NSView *FxGripWindowTestView(void)
 	XCTAssertNil(self.window.contentView);
 	XCTAssertNil(content.superview, @"the outgoing view leaves the host's parent view");
 	XCTAssertEqual(parent.subviews.count, (NSUInteger)0);
+}
+
+#pragma mark The size of the content view
+
+/*! @abstract In a fixed-size window the content view has the requested size, also when the host's parent view is larger. */
+- (void)testAFixedWindowKeepsTheRequestedContentSize
+{
+	NSView *parent = FxGripWindowTestView();
+	parent.frame = NSMakeRect(11, 0, 222, 200);
+	self.api.stagedParentView = parent;
+	NSView *content = FxGripWindowTestView();
+	self.window.contentView = content;
+
+	[self.window presentWindowOfSize:CGSizeMake(200, 200) completion:nil];
+	XCTAssertTrue(NSEqualRects(content.frame, NSMakeRect(0, 0, 200, 200)), @"%@", NSStringFromRect(content.frame));
+
+	[parent setFrameSize:NSMakeSize(400, 300)];
+	XCTAssertTrue(NSEqualRects(content.frame, NSMakeRect(0, 0, 200, 200)), @"%@", NSStringFromRect(content.frame));
+}
+
+/*! @abstract A content view set while a fixed-size window is presented has the requested size too. */
+- (void)testASwappedContentViewKeepsTheRequestedSize
+{
+	NSView *parent = FxGripWindowTestView();
+	parent.frame = NSMakeRect(11, 0, 222, 200);
+	self.api.stagedParentView = parent;
+	[self.window presentWindowOfSize:CGSizeMake(200, 200) completion:nil];
+
+	NSView *content = FxGripWindowTestView();
+	self.window.contentView = content;
+
+	XCTAssertTrue(NSEqualRects(content.frame, NSMakeRect(0, 0, 200, 200)), @"%@", NSStringFromRect(content.frame));
+}
+
+/*! @abstract The fixed window that replaces a ranged one on a v1 host has the minimum size. */
+- (void)testTheV1FallbackKeepsTheMinimumContentSize
+{
+	self.effect.manager.vendsV2 = NO;
+	NSView *parent = FxGripWindowTestView();
+	parent.frame = NSMakeRect(11, 0, 222, 100);
+	self.api.stagedParentView = parent;
+	NSView *content = FxGripWindowTestView();
+	self.window.contentView = content;
+
+	[self.window presentWindowWithMinimumSize:CGSizeMake(200, 100)
+								  maximumSize:CGSizeMake(800, 600)
+								   completion:nil];
+
+	XCTAssertTrue(NSEqualRects(content.frame, NSMakeRect(0, 0, 200, 100)), @"%@", NSStringFromRect(content.frame));
+}
+
+/*! @abstract In a resizable window the content view fills the host's parent view and follows its size, also after a fixed-size present. */
+- (void)testAResizableWindowFillsAndFollowsTheParent
+{
+	self.effect.manager.vendsV2 = YES;
+	NSView *parent = FxGripWindowTestView();
+	self.api.stagedParentView = parent;
+	NSView *content = FxGripWindowTestView();
+	self.window.contentView = content;
+	[self.window presentWindowOfSize:CGSizeMake(200, 100) completion:nil];
+
+	[self.window presentWindowWithMinimumSize:CGSizeMake(200, 100)
+								  maximumSize:CGSizeMake(800, 600)
+								   completion:nil];
+	XCTAssertTrue(NSEqualRects(content.frame, NSMakeRect(0, 0, 320, 200)), @"%@", NSStringFromRect(content.frame));
+
+	[parent setFrameSize:NSMakeSize(500, 400)];
+	XCTAssertTrue(NSEqualRects(content.frame, NSMakeRect(0, 0, 500, 400)), @"%@", NSStringFromRect(content.frame));
 }
 
 #pragma mark The effect-side accessors

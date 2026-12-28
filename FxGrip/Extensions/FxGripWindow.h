@@ -48,7 +48,8 @@ extern NSString * const FxGripWindowExtensionKey;
 /*! YES between a successful presentation and closeWindow (or a failed present). */
 @property (readonly, nonatomic, getter=isWindowPresented) BOOL windowPresented;
 
-/*! The view installed into the window. Setting while presented swaps it in place. */
+/*! The view installed into the window. Setting while presented swaps it in place. It has the requested size in a
+	fixed-size window and fills the host's parent view in a resizable one. */
 @property (readwrite, strong, nullable, nonatomic) NSView *contentView;
 
 /*!
@@ -57,6 +58,9 @@ extern NSString * const FxGripWindowExtensionKey;
 	@discussion Completion receives the host's parent view, or nil and an error when the host
 				cannot create the window or no FxRemoteWindowAPI is vended. While a window is
 				already presented, the host returns the same parent view.
+
+	contentView gets contentSize at the parent view's origin and keeps it. The parent view can be larger than
+	contentSize: Final Cut Pro 13.0.1 answers a request for 200 x 200 points with one 222 points wide.
 */
 - (void)presentWindowOfSize:(CGSize)contentSize
 				 completion:(void (^ _Nullable)(NSView * _Nullable parentView, NSError * _Nullable error))completion;
@@ -65,6 +69,7 @@ extern NSString * const FxGripWindowExtensionKey;
 	@method     presentWindowWithMinimumSize:maximumSize:completion:
 	@abstract   Requests a resizable host window; installs contentView on arrival.
 	@discussion Uses FxRemoteWindowAPI_v2. The host caps the maximum at 80% of its own window.
+				contentView fills the host's parent view and follows its size.
 				Falls back to a fixed-size window of minContentSize when the host vends only v1.
 */
 - (void)presentWindowWithMinimumSize:(CGSize)minContentSize

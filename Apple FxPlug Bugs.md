@@ -48,6 +48,8 @@ The oldest SDK available for comparison is 4.3.3. "4.3.3 to 4.3.5" means that th
 | [FXB-024](#fxb-024) | The dynamic parameter API is missing while an instance joins its document | Final Cut Pro | 4.3.5 SDK, 4.3.6 host | |
 | [FXB-025](#fxb-025) | A popup menu loses the entries set at run time, and keeps the selection | Final Cut Pro | 4.3.5 SDK, 4.3.6 host | |
 | [FXB-026](#fxb-026) | A linear image names a gamma-encoded color space | Motion | 4.3.5 SDK, 4.3.6 host | |
+| [FXB-027](#fxb-027) | A plug-in window's parent view reaches past the window | Final Cut Pro, Motion | 4.3.5 SDK, 4.3.6 host | |
+| [FXB-028](#fxb-028) | FxSimpleColorCorrector puts the knob beside the click in its window | Example | 4.3.5 | |
 
 [Unconfirmed](#unconfirmed) lists behavior that needs a test before it counts as a bug.
 
@@ -184,6 +186,18 @@ The oldest SDK available for comparison is 4.3.3. "4.3.3 to 4.3.5" means that th
 - Reproduce: log `destinationImage.colorSpace` in two effects that differ in `kFxPropertyKey_DesiredProcessingColorInfo` alone.
 - Workaround: for a linear effect, convert to `CGColorSpaceCreateExtendedLinearized(tile.colorSpace)`. FxGrip's drawing methods do this when they get the effect's `colorInfo`.
 - Evidence: live test, 2026-12-26. Final Cut Pro is not tested.
+
+### FXB-027
+
+**A plug-in window's parent view reaches past the window**
+
+- Found in: FxPlug SDK 4.3.5, Final Cut Pro 13.0.1 and Motion 7.0 (FxPlug 4.3.6)
+- Fixed in: open
+- Expected: the parent view that `remoteWindowOfSize:reply:` hands out has the requested size, or covers the window's content area.
+- Actual: for a request of 200 x 200 points the window is 222 points wide, and the parent view's frame is `{11, 0, 222, 200}`. The view is as wide as the window but starts 11 points in, so its right edge lies outside. A view that fills the parent is stretched and cut off on the right.
+- Reproduce: request a window of 200 x 200 points, and log the parent view's frame in the reply.
+- Workaround: give the view the requested size at the parent's origin, which also centers it in the window. `FxGripWindow` does this for a fixed-size window.
+- Evidence: live tests, 2026-12-27 and 2026-12-28, with one size. The parent view's frame was read in Final Cut Pro. Motion's window is also 222 points wide, and a view at the parent's origin starts 11 points in there too.
 
 ## Headers
 
@@ -326,6 +340,16 @@ The examples are the starting point for many plug-ins, so a bug in one spreads. 
 - Found in: FxPlug SDK 4.3.5
 - Fixed in: open
 - Actual: when drop frame is set, the timecode has a semicolon at every frame rate. Drop frame exists only at 29.97 and its multiples.
+
+### FXB-028
+
+**FxSimpleColorCorrector puts the knob beside the click in its window**
+
+- Found in: FxPlug SDK 4.3.5
+- Fixed in: open
+- Actual: `mouseDragged:` calls `convertPoint:toView:` with a location that is already in window coordinates. In the inspector the view starts at the window's origin, so the result is right. In the plug-in window the view starts 11 points in ([FXB-027](#fxb-027)), and the knob lands 22 points to the right of the click.
+- Workaround: call `convertPoint:fromView:` with nil.
+- Evidence: live test in Motion 7.0, 2026-12-28. The same click puts the knob on the spot in the corrected port and 22 points to the right in Apple's build.
 
 ## Unconfirmed
 

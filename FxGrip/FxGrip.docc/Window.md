@@ -32,9 +32,15 @@ While a window is already presented, the host returns the same parent view.
 
 ## Content view
 
-`contentView` is the view installed into the window. Setting it fills the host's parent view,
-sizing to the bounds with a width-and-height-sizable autoresizing mask. Setting a new content
-view while presented swaps it in place.
+`contentView` is the view installed into the window. Setting a new content view while presented
+swaps it in place. The present method decides its size:
+
+- Fixed-size window → the view has the requested size, at the origin of the host's parent view.
+- Resizable window → the view fills the host's parent view and follows its size.
+
+The parent view can be larger than a fixed-size request. Final Cut Pro 13.0.1 answers a request for
+200 x 200 points with a parent view of 222 x 200 that reaches 11 points past the window's right edge.
+A view that fills that parent is stretched and cut off.
 
 ## Closing
 
