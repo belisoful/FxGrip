@@ -349,7 +349,7 @@ The examples are the starting point for many plug-ins, so a bug in one spreads. 
 - Fixed in: open
 - Actual: `mouseDragged:` calls `convertPoint:toView:` with a location that is already in window coordinates. In the inspector the view starts at the window's origin, so the result is right. In the plug-in window the view starts 11 points in ([FXB-027](#fxb-027)), and the knob lands 22 points to the right of the click.
 - Workaround: call `convertPoint:fromView:` with nil.
-- Evidence: live test in Motion 7.0, 2026-12-28. The same click puts the knob on the spot in the corrected port and 22 points to the right in Apple's build.
+- Evidence: live tests in Motion 7.0 and Final Cut Pro 13.0.1, 2026-12-28. In both, the same click puts the knob on the spot in the corrected port and 22 points to the right in Apple's build.
 
 ## Unconfirmed
 
