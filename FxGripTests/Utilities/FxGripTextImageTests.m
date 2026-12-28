@@ -217,4 +217,16 @@ typedef void *(*FxGripTextImageTestCreateDevice)(void);
 	XCTAssertEqualWithAccuracy(pixel[3], 0.5, 0.003);
 }
 
+/*! @abstract A text image longer than a Metal texture can be is refused. Metal ends the process for one. */
+- (void)testATextImageLargerThanATextureIsRefused
+{
+	id<MTLDevice> device = [self metalDevice];
+	XCTSkipIf(device == nil, @"No Metal device.");
+	NSAttributedString *text = [[NSAttributedString alloc] initWithString:@"A"];
+
+	XCTAssertNil([FxGripTextImage textureForAttributedString:text padding:8192 device:device]);
+	XCTAssertNil([FxGripTextImage textureForAttributedString:text padding:NSUIntegerMax / 2 device:device]);
+	XCTAssertNotNil([FxGripTextImage textureForAttributedString:text padding:4 device:device]);
+}
+
 @end

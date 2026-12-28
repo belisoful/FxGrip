@@ -552,6 +552,52 @@
 	XCTAssertTrue(self.licensing.isLicensed, @"the cached verdict stands");
 }
 
+/*! @abstract A trial that ends without a report is found by asking the provider again, and the effect hears of it. */
+- (void)testAnEndedTrialIsFoundWithoutAReport
+{
+	[self.licensing setValue:@0.05 forKey:@"timedStatusInterval"];
+	self.provider.status = FxGripLicenseStatusTrial;
+	XCTAssertEqual(self.licensing.licenseStatus, FxGripLicenseStatusTrial);
+	self.provider.status = FxGripLicenseStatusExpired;
+	XCTAssertEqual(self.licensing.licenseStatus, FxGripLicenseStatusTrial, @"the status is kept for the interval");
+	NSUInteger writes = self.licensing.boolWriteCount;
+
+	[NSThread sleepForTimeInterval:0.1];
+
+	XCTAssertEqual(self.licensing.licenseStatus, FxGripLicenseStatusExpired);
+	XCTAssertEqual(self.licensing.boolWriteCount, writes, @"a render that asks makes no host call");
+	XCTestExpectation *applied = [self expectationWithDescription:@"applied on the main thread"];
+	dispatch_async(dispatch_get_main_queue(), ^{ [applied fulfill]; });
+	[self waitForExpectations:@[applied] timeout:10.0];
+	XCTAssertEqual(self.licensing.boolWriteCount, writes + 1);
+	XCTAssertFalse(self.licensing.recordedBoolValue);
+}
+
+/*! @abstract A license whose entitlement ends is asked for again at that date, before the interval. */
+- (void)testALicenseIsAskedForAgainWhenItsEntitlementEnds
+{
+	self.provider.status = FxGripLicenseStatusLicensed;
+	self.provider.entitlement = [FxGripLicenseEntitlement entitlementWithProductID:@"p" providerName:@"mock" status:FxGripLicenseStatusLicensed];
+	[self.provider.entitlement setValue:[NSDate dateWithTimeIntervalSinceNow:0.1] forKey:@"expiresAt"];
+	XCTAssertTrue(self.licensing.isLicensed);
+	self.provider.status = FxGripLicenseStatusExpired;
+
+	[NSThread sleepForTimeInterval:0.2];
+
+	XCTAssertEqual(self.licensing.licenseStatus, FxGripLicenseStatusExpired);
+}
+
+/*! @abstract A license without an end date is not asked for again. */
+- (void)testALicenseWithoutAnEndIsNotAskedForAgain
+{
+	[self.licensing setValue:@0.0 forKey:@"timedStatusInterval"];
+	self.provider.status = FxGripLicenseStatusLicensed;
+	XCTAssertTrue(self.licensing.isLicensed);
+	self.provider.status = FxGripLicenseStatusUnlicensed;
+
+	XCTAssertTrue(self.licensing.isLicensed);
+}
+
 /*! @abstract The entitlement comes from the provider, and a provider without one reports nil. */
 - (void)testTheEntitlementComesFromTheProvider
 {

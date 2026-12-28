@@ -146,6 +146,8 @@ Inference is too slow to run per frame, and a model's output is a pure function 
 and parameters. ``FxGripMLImageEffect`` caches each output by frame through the
 ``FxGripMLCache`` extension for the life of the effect instance. Large outputs go to the project
 media folder when there is one. Switching the backend or changing a parameter clears the cache.
+The signature that decides this holds the exact value of every number and text, and a digest of
+data and coded objects.
 Each stored output carries a fingerprint of its source pixels
 (`cacheSourceFingerprintForTile:`). A render whose source differs at that frame runs the model
 again and replaces the one output. An output stored without a fingerprint also runs again.

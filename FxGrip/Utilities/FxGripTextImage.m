@@ -70,7 +70,8 @@
 	@param		padding	The transparent border in pixels added on every side.
 	@param		options	The row order and color encoding.
 	@param		device	The Metal device that allocates the texture.
-	@return		A new texture, or nil when text is empty, device is nil, or allocation fails.
+	@return		A new texture, or nil when text is empty, device is nil, a side is longer than
+				kFxGripMaxTextureSide, or allocation fails.
 	@discussion	Introduced in FxGrip 0.1.0. A linear texture is drawn in a linear bitmap, so the
 				color of a partly covered pixel is multiplied by its alpha in linear light. */
 + (nullable id<MTLTexture>)textureForAttributedString:(NSAttributedString *)text
@@ -83,6 +84,12 @@
 	}
 
 	CGSize size = [self sizeOfAttributedString:text];
+	double border = (double)padding * 2.0;
+	// Written so that a size that is not a number is refused too.
+	if (!(size.width + border <= kFxGripMaxTextureSide && size.height + border <= kFxGripMaxTextureSide)) {
+		NSLog(@"Error: a text image of %g by %g pixels is larger than a texture can be.", size.width + border, size.height + border);
+		return nil;
+	}
 	NSUInteger pixelWidth = (NSUInteger)size.width + padding * 2;
 	NSUInteger pixelHeight = (NSUInteger)size.height + padding * 2;
 	if (pixelWidth == 0 || pixelHeight == 0) {

@@ -97,8 +97,8 @@ Records store under `NSNumber` frame-index keys, and the store is sparse.
 so a frame re-simulates forward from the nearest stored index.
 
 Storage is size-gated. A record whose secure-coded archive exceeds
-``FxGripFrameData/spillThreshold`` spills to
-`<cacheURL>/<instanceUUID>/<index>.fxframe`, and a small marker takes its place in
+``FxGripFrameData/spillThreshold`` spills to a new file,
+`<cacheURL>/<instanceUUID>/<index>-<UUID>.fxframe`, and a small marker takes its place in
 the parameter, so the host document carries only the manifest.
 ``FxGripFrameData/attachProjectMediaCacheForEffect:`` points the spill home at the
 effect's project media folder, which the host deletes with its project and
@@ -106,6 +106,11 @@ carries with collected media. Without a media folder the store spills nothing an
 every record stays inline. A document opened where the cache files are absent
 returns nil for spilled records, and the caller re-simulates. The class does not
 interpolate.
+
+A duplicate of an effect refers to the same spill files as the original, and so do a
+saved project and an undo state. A store never rewrites a spill file. It deletes a
+file only while no archive or copy of the store has been made since it wrote the file.
+Files that are left behind go with the media folder.
 
 ## The default value
 

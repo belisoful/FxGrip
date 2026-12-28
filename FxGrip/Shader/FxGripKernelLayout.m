@@ -70,13 +70,14 @@ static NSError *FxGripKernelLayoutInvalid(NSString *format, ...)
 	return FxGripKernelLayoutError(kFxGripError_KernelLayoutInvalid, reason, nil);
 }
 
+/*! A whole number of 0 through UINT32_MAX, so that a sum or a product of two never overflows. */
 static BOOL FxGripKernelUnsignedValue(id _Nullable value, NSUInteger *outValue)
 {
 	if (![value isKindOfClass:NSNumber.class]) {
 		return NO;
 	}
 	double number = [(NSNumber *)value doubleValue];
-	if (!isfinite(number) || number < 0.0 || number != floor(number)) {
+	if (!isfinite(number) || number < 0.0 || number > UINT32_MAX || number != floor(number)) {
 		return NO;
 	}
 	*outValue = [(NSNumber *)value unsignedIntegerValue];
@@ -116,6 +117,27 @@ static FxGripKernelScalarType FxGripKernelScalarTypeNamed(NSString *_Nullable na
 		}));
 	});
 	return name != nil ? types[name].integerValue : FxGripKernelScalarTypeNone;
+}
+
+static NSUInteger FxGripKernelScalarLength(FxGripKernelScalarType scalarType)
+{
+	switch (scalarType) {
+		case FxGripKernelScalarTypeFloat32:
+		case FxGripKernelScalarTypeInt32:
+		case FxGripKernelScalarTypeUInt32:
+			return 4;
+		case FxGripKernelScalarTypeFloat16:
+		case FxGripKernelScalarTypeInt16:
+		case FxGripKernelScalarTypeUInt16:
+			return 2;
+		case FxGripKernelScalarTypeInt8:
+		case FxGripKernelScalarTypeUInt8:
+		case FxGripKernelScalarTypeBool:
+			return 1;
+		case FxGripKernelScalarTypeNone:
+			return 0;
+	}
+	return 0;
 }
 
 /*! The scalar type and component count of a scalar or vector type description; NO for any other kind. */
@@ -401,6 +423,9 @@ MTLDataType FxGripKernelMetalDataType(FxGripKernelScalarType scalarType, NSUInte
 			return FxGripKernelLayoutInvalid(@"the entry point \"%@\" has no threadgroup size of three positive counts.", name);
 		}
 	}
+	if (dimensions[0] * dimensions[1] > UINT32_MAX / dimensions[2]) {
+		return FxGripKernelLayoutInvalid(@"the entry point \"%@\" has a threadgroup size larger than any device runs.", name);
+	}
 	for (id entry in FxGripKernelArray(entryPoint[kFxGripKernelJSONParameters])) {
 		NSDictionary *parameter = FxGripKernelDictionary(entry);
 		if (parameter[kFxGripKernelJSONBinding] != nil) {
@@ -511,6 +536,11 @@ MTLDataType FxGripKernelMetalDataType(FxGripKernelScalarType scalarType, NSUInte
 		}
 		if (scalarType == FxGripKernelScalarTypeNone) {
 			componentCount = 0;
+		}
+		NSUInteger written = MAX(length, componentCount * FxGripKernelScalarLength(scalarType));
+		if (offset + written > self.uniformsLength) {
+			return FxGripKernelLayoutInvalid(@"the member \"%@\" ends at byte %lu of the %lu bytes of \"%@\".", name,
+											 (unsigned long)(offset + written), (unsigned long)self.uniformsLength, bufferName);
 		}
 		[self.members addObject:NARC_AUTORELEASE([[FxGripKernelMember alloc] initWithName:name offset:offset length:length
 																				 scalarType:scalarType componentCount:componentCount])];

@@ -62,8 +62,9 @@ static BOOL FxGripRenderPathRectsEqual(FxRect lhs, FxRect rhs)
 
 @end
 
-/*! Stands in for FxImageTile: pixel bounds plus scale transforms. */
+/*! Stands in for FxImageTile: the parameter it came from, pixel bounds, and scale transforms. */
 @interface FxGripRenderPathTestTile : NSObject
+@property (nonatomic, assign) UInt32 parameterID;
 @property (nonatomic, assign) FxRect bounds;
 @property (nonatomic, assign) double pixelScale;
 @property (nonatomic, assign) double inversePixelScale;

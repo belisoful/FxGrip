@@ -104,10 +104,20 @@ static const NSInteger kFxGripFrameDataNeverSpill = -1;
 									  compression:FxGripCompressionLZFSE];
 }
 
+/*! The file the store's marker names at an index, or a file that does not exist when the record is inline. */
 - (NSURL *)spillFileURLForIndex:(NSInteger)index
 {
+	id marker = [self.store objectForKey:@(index)];
+	NSString *name = [marker isKindOfClass:NSDictionary.class] ? ((NSDictionary *)marker)[kFxGripFrameDataKey_SpillFile] : nil;
 	return [[self.sandboxURL URLByAppendingPathComponent:self.store.instanceUUID isDirectory:YES]
-			URLByAppendingPathComponent:[NSString stringWithFormat:@"%ld.fxframe", (long)index] isDirectory:NO];
+			URLByAppendingPathComponent:name ?: @"no-such-record.fxframe" isDirectory:NO];
+}
+
+/*! The names of the files in the store's spill folder. */
+- (NSArray<NSString *> *)spillFileNames
+{
+	NSURL *folderURL = [self.sandboxURL URLByAppendingPathComponent:self.store.instanceUUID isDirectory:YES];
+	return [NSFileManager.defaultManager contentsOfDirectoryAtPath:folderURL.path error:NULL];
 }
 
 /*! A store whose spill gate is open and set low enough for the large record to cross it. */
@@ -336,7 +346,8 @@ static const NSInteger kFxGripFrameDataNeverSpill = -1;
 	id marker = [self.store objectForKey:@7];
 
 	XCTAssertTrue([marker isKindOfClass:NSDictionary.class]);
-	XCTAssertEqualObjects(((NSDictionary *)marker)[kFxGripFrameDataKey_SpillFile], @"7.fxframe");
+	NSString *name = ((NSDictionary *)marker)[kFxGripFrameDataKey_SpillFile];
+	XCTAssertTrue([name hasPrefix:@"7-"] && [name hasSuffix:@".fxframe"], @"%@", name);
 	XCTAssertGreaterThan(((NSNumber *)((NSDictionary *)marker)[kFxGripFrameDataKey_SpillLength]).unsignedIntegerValue, 1024u);
 }
 
@@ -488,10 +499,97 @@ static const NSInteger kFxGripFrameDataNeverSpill = -1;
 	[self enableSpillWithThreshold:1024];
 	[self.store setRecord:[self largeRecord] atIndex:7];
 
-	NSURL *folderURL = [self.sandboxURL URLByAppendingPathComponent:self.store.instanceUUID isDirectory:YES];
+	XCTAssertEqualObjects([self spillFileNames], @[[self spillFileURLForIndex:7].lastPathComponent]);
+}
 
-	XCTAssertEqualObjects([NSFileManager.defaultManager contentsOfDirectoryAtPath:folderURL.path error:NULL],
-						  @[@"7.fxframe"]);
+/*! @abstract Overwriting a record only this store refers to leaves one file. */
+- (void)testOverwritingASpilledRecordDeletesTheReplacedFile
+{
+	[self enableSpillWithThreshold:1024];
+	[self.store setRecord:[self largeRecord] atIndex:7];
+	NSString *replaced = [self spillFileURLForIndex:7].lastPathComponent;
+	[self.store setRecord:[self largeRecord] atIndex:7];
+
+	XCTAssertEqual([self spillFileNames].count, 1u);
+	XCTAssertFalse([[self spillFileNames] containsObject:replaced]);
+
+	[self.store setRecord:@"small" atIndex:7];
+	XCTAssertEqual([self spillFileNames].count, 0u);
+}
+
+/*! @abstract A duplicate made from the archive keeps its frames when the original overwrites and removes them. */
+- (void)testADuplicateKeepsItsSpilledRecordsWhenTheOriginalChanges
+{
+	[self enableSpillWithThreshold:1024];
+	FxGripImageBuffer *record = [self largeRecord];
+	[self.store setRecord:record atIndex:7];
+	[self.store setRecord:record atIndex:8];
+	FxGripFrameData *duplicate = [self decodedStore];
+	duplicate.cacheURL = self.sandboxURL;
+
+	NSMutableData *otherPixels = [NSMutableData dataWithLength:32 * 32 * 4];
+	arc4random_buf(otherPixels.mutableBytes, otherPixels.length);
+	FxGripImageBuffer *other = [FxGripImageBuffer.alloc initWithBytes:otherPixels.bytes rowBytes:32 * 4 width:32 height:32
+															  format:FxGripPixelFormatRGBA8U compression:FxGripCompressionLZFSE];
+	[self.store setRecord:other atIndex:7];
+	[self.store removeRecordAtIndex:8];
+
+	XCTAssertEqualObjects([self.store recordAtIndex:7], other);
+	XCTAssertEqualObjects([duplicate recordAtIndex:7], record);
+	XCTAssertEqualObjects([duplicate recordAtIndex:8], record);
+
+	[duplicate removeRecordAtIndex:7];
+	XCTAssertEqualObjects([self.store recordAtIndex:7], other, @"nor does the duplicate change the original");
+}
+
+/*! @abstract A copy keeps its frames when the original removes them. */
+- (void)testACopyKeepsItsSpilledRecordsWhenTheOriginalRemovesThem
+{
+	[self enableSpillWithThreshold:1024];
+	FxGripImageBuffer *record = [self largeRecord];
+	[self.store setRecord:record atIndex:7];
+	FxGripFrameData *copy = [self.store copy];
+	copy.cacheURL = self.sandboxURL;
+
+	[self.store removeRecordAtIndex:7];
+
+	XCTAssertEqualObjects([copy recordAtIndex:7], record);
+}
+
+/*! @abstract A stored folder or file name that leaves the spill folder is never read or deleted. */
+- (void)testAStoredNameNeverReachesAFileOutsideTheSpillFolder
+{
+	NSURL *home = [self.sandboxURL URLByAppendingPathComponent:@"media" isDirectory:YES];
+	NSURL *victim = [self.sandboxURL URLByAppendingPathComponent:@"victim.fxframe" isDirectory:NO];
+	[NSFileManager.defaultManager createDirectoryAtURL:home withIntermediateDirectories:YES attributes:nil error:NULL];
+	for (NSArray<NSString *> *names in @[@[@"..", @"victim.fxframe"], @[@"../", @"victim.fxframe"], @[@"folder", @".."], @[@"folder/../..", @"victim.fxframe"]]) {
+		[[NSData dataWithBytes:"x" length:1] writeToURL:victim atomically:YES];
+		FxGripFrameData *store = FxGripFrameData.new;
+		store.cacheURL = home;
+		[store setObject:names[0] forKey:kFxGripFrameDataKey_InstanceUUID];
+		[store setObject:@{kFxGripFrameDataKey_SpillFile: names[1], kFxGripFrameDataKey_SpillLength: @1} forKey:@7];
+
+		XCTAssertNil([store recordAtIndex:7]);
+		[store setRecord:@"inline" atIndex:7];
+		[store removeRecordAtIndex:7];
+
+		XCTAssertTrue([NSFileManager.defaultManager fileExistsAtPath:victim.path], @"%@", names);
+		XCTAssertFalse([store.instanceUUID containsString:@"."], @"a folder name that is a path is replaced");
+	}
+}
+
+/*! @abstract A file name from an earlier version still loads. */
+- (void)testAnEarlierFileNameStillLoads
+{
+	[self enableSpillWithThreshold:1024];
+	FxGripImageBuffer *record = [self largeRecord];
+	[self.store setRecord:record atIndex:7];
+	NSURL *written = [self spillFileURLForIndex:7];
+	NSURL *earlier = [written.URLByDeletingLastPathComponent URLByAppendingPathComponent:@"9.fxframe" isDirectory:NO];
+	[NSFileManager.defaultManager copyItemAtURL:written toURL:earlier error:NULL];
+	[self.store setObject:@{kFxGripFrameDataKey_SpillFile: @"9.fxframe", kFxGripFrameDataKey_SpillLength: @1} forKey:@9];
+
+	XCTAssertEqualObjects([self.store recordAtIndex:9], record);
 }
 
 #pragma mark Configuration

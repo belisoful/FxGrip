@@ -36,6 +36,8 @@ The on-disk form is an XML property list in FxFactory's `.fxpreset` format, exte
 
 The FxGrip additions have no FxFactory equivalent. The seven `FxGripPreset*` keys carry the framework, the preset UUID, the display name, the tag, the created time, and the parameter tags and meta, and they ride alongside the FxFactory keys as flat siblings. A reader ignores keys it does not know, so both directions degrade to the shared subset. Parameter-keyed dictionaries use string parameter-ID keys on disk, matching FxFactory.
 
+The framework key also states the units of the values. FxGrip and FxFactory store the host's units: a point is a fraction of the image, and an angle is in radians. AEGrip and OfxGrip store angles in degrees and points in full-resolution pixels, which are the layer's own pixels for AEGrip and square pixels for OfxGrip. Applying a preset converts these values, and the preset object keeps the values of its file. The size comes from `imageSize`, which is known once the host has asked for the output bounds. Before that, applying a preset leaves out the points that count pixels, applies the rest, and returns an error.
+
 `savePresetToURL:` writes the property list, and `loadPresetFromURL:` reads a file written by FxGrip or by FxFactory.
 
 A preset also converts to and from an FCPXML `filter-video`, the element an FxPlug effect occupies in a Final Cut Pro project; <doc:FCPXML> covers that form and the capture and apply API behind it.

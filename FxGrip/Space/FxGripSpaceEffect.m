@@ -388,7 +388,7 @@ static NSInteger FxGripFirstRowOffset(FxRect area, FxRect frame, BOOL firstRowIs
 		return tileBounds;
 	}
 	const long width = lround(frame.size.width), height = lround(frame.size.height);
-	const long largestSide = 16384; // of a Metal texture
+	const long largestSide = kFxGripMaxTextureSide;
 	if (width < 1 || height < 1 || width > largestSide || height > largestSide
 		|| fabs(frame.origin.x) > INT32_MAX / 2 || fabs(frame.origin.y) > INT32_MAX / 2) {
 		return tileBounds;

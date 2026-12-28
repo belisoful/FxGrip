@@ -100,6 +100,35 @@
 	[_samples removeAllObjects];
 }
 
+/*! The sampled frames within a distance of a frame, in ascending order. The work is bounded by the number of
+	samples, because a document states the distance. */
+- (NSArray<NSNumber *> *)sampleFramesWithin:(NSInteger)distance ofFrame:(NSInteger)frameIndex
+{
+	NSInteger first = 0, last = 0;
+	if (__builtin_sub_overflow(frameIndex, distance, &first)) {
+		first = NSIntegerMin;
+	}
+	if (__builtin_add_overflow(frameIndex, distance, &last)) {
+		last = NSIntegerMax;
+	}
+	NSMutableArray<NSNumber *> *frames = [NSMutableArray array];
+	if ((NSUInteger)last - (NSUInteger)first < _samples.count) {
+		for (NSUInteger step = 0; step <= (NSUInteger)last - (NSUInteger)first; step++) {
+			NSNumber *frame = @(first + (NSInteger)step);
+			if (_samples[frame] != nil) {
+				[frames addObject:frame];
+			}
+		}
+		return frames;
+	}
+	for (NSNumber *frame in _samples) {
+		if (frame.integerValue >= first && frame.integerValue <= last) {
+			[frames addObject:frame];
+		}
+	}
+	return [frames sortedArrayUsingSelector:@selector(compare:)];
+}
+
 /*!
 	@method		transform:atFrame:
 	@abstract	Resolves the tracked transform at a frame into the output structure.
@@ -122,11 +151,8 @@
 	if (_smoothing > 0) {
 		CGFloat sumX = 0.0, sumY = 0.0, sumW = 0.0, sumH = 0.0, sumRotation = 0.0;
 		NSInteger count = 0;
-		for (NSInteger index = frameIndex - _smoothing; index <= frameIndex + _smoothing; index++) {
-			FxGripObjectTrackerSample *sample = _samples[@(index)];
-			if (sample == nil) {
-				continue;
-			}
+		for (NSNumber *index in [self sampleFramesWithin:_smoothing ofFrame:frameIndex]) {
+			FxGripObjectTrackerSample *sample = _samples[index];
 			sumX += sample.boundingBox.origin.x;
 			sumY += sample.boundingBox.origin.y;
 			sumW += sample.boundingBox.size.width;

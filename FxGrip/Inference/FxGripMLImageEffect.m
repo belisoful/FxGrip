@@ -25,6 +25,67 @@
 #import "FxGripMLCache.h"
 #import "FxGripErrors.h"
 #import "FxGrip_ARC.h"
+#import <CommonCrypto/CommonDigest.h>
+
+static NSString *FxGripMLHexDigest(NSData *data)
+{
+	unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+	CC_SHA256(data.bytes, (CC_LONG)data.length, digest);
+	NSMutableString *hex = [NSMutableString stringWithCapacity:CC_SHA256_DIGEST_LENGTH * 2];
+	for (NSUInteger i = 0; i < CC_SHA256_DIGEST_LENGTH; i++) {
+		[hex appendFormat:@"%02x", digest[i]];
+	}
+	return hex;
+}
+
+/*! Appends a value so that two values with different content or type never read the same. Each text states
+	its length, because a description leaves out where one text ends and shortens long data. */
+static void FxGripMLAppendSignature(NSMutableString *signature, id value)
+{
+	if ([value isKindOfClass:NSString.class]) {
+		[signature appendFormat:@"s%lu:%@", (unsigned long)[(NSString *)value length], value];
+	} else if ([value isKindOfClass:NSNumber.class]) {
+		NSNumber *number = value;
+		if (CFGetTypeID((__bridge CFTypeRef)number) == CFBooleanGetTypeID()) {
+			[signature appendString:number.boolValue ? @"b1;" : @"b0;"];
+		} else if (CFNumberIsFloatType((__bridge CFNumberRef)number)) {
+			[signature appendFormat:@"d%a;", number.doubleValue];
+		} else {
+			[signature appendFormat:@"i%@;", number.stringValue];
+		}
+	} else if ([value isKindOfClass:NSData.class]) {
+		[signature appendFormat:@"x%lu:%@;", (unsigned long)[(NSData *)value length], FxGripMLHexDigest(value)];
+	} else if ([value isKindOfClass:NSDate.class]) {
+		[signature appendFormat:@"t%a;", [(NSDate *)value timeIntervalSinceReferenceDate]];
+	} else if ([value isKindOfClass:NSArray.class]) {
+		[signature appendFormat:@"a%lu(", (unsigned long)[(NSArray *)value count]];
+		for (id entry in (NSArray *)value) {
+			FxGripMLAppendSignature(signature, entry);
+		}
+		[signature appendString:@")"];
+	} else if ([value isKindOfClass:NSDictionary.class]) {
+		NSMutableArray<NSString *> *entries = [NSMutableArray array];
+		[(NSDictionary *)value enumerateKeysAndObjectsUsingBlock:^(id key, id entry, BOOL *stop) {
+			NSMutableString *text = [NSMutableString string];
+			FxGripMLAppendSignature(text, key);
+			FxGripMLAppendSignature(text, entry);
+			[entries addObject:text];
+		}];
+		[entries sortUsingSelector:@selector(compare:)];
+		[signature appendFormat:@"m%lu(%@)", (unsigned long)entries.count, [entries componentsJoinedByString:@""]];
+	} else {
+		NSData *archive = nil;
+		if ([value conformsToProtocol:@protocol(NSSecureCoding)]) {
+			@try {
+				archive = [NSKeyedArchiver archivedDataWithRootObject:value requiringSecureCoding:YES error:NULL];
+			} @catch (NSException *exception) {
+				archive = nil;
+			}
+		}
+		NSString *content = archive != nil ? FxGripMLHexDigest(archive) : [value description];
+		[signature appendFormat:@"o%@:%lu:%@", NSStringFromClass([value class]), (unsigned long)content.length, content];
+	}
+}
 
 static NSString * const FxGripMLCacheSignatureKey = @"__mlCacheSignature";
 static NSString * const FxGripMLCacheSourceKeyPrefix = @"__mlCacheSource.";
@@ -262,11 +323,14 @@ static uint64_t FxGripMLFingerprintRows(uint64_t head, const uint8_t *base, size
 	return (NSInteger)canonical.value;
 }
 
-/*! The cache-validity signature: the backend identifier and the frame's parameters. */
+/*! The cache-validity signature: the backend identifier and the frame's parameters. Numbers keep their exact
+	value, and data and coded objects count by a digest of their content. */
 - (NSString *)cacheSignatureForParametersAtTime:(CMTime)time
 {
 	NSDictionary<NSString *, id> *parameters = [self inferenceParametersAtTime:time] ?: @{};
-	return [NSString stringWithFormat:@"%@|%@", self.inferenceBackend.backendIdentifier, parameters];
+	NSMutableString *signature = [NSMutableString stringWithFormat:@"%@|", self.inferenceBackend.backendIdentifier];
+	FxGripMLAppendSignature(signature, parameters);
+	return signature;
 }
 
 /*! A fingerprint of the tile's bounds, layout, and pixels: empty without a tile, nil for a tile the

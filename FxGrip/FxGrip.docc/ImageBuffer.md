@@ -95,7 +95,7 @@ conversion passes through a canonical RGBA double intermediate:
 
 `newTextureWithDevice:` allocates a texture holding the pixels: Gray maps to R, GrayAlpha
 to RG, and RGBA to RGBA. Metal has no packed 3-channel storage, so the RGB formats return
-nil. `+bufferWithTexture:compression:` reads a texture back into a buffer for the R, RG,
+nil. So does an image with a side longer than `kFxGripMaxTextureSide`, 16,384 pixels. `+bufferWithTexture:compression:` reads a texture back into a buffer for the R, RG,
 and RGBA members of Unorm 8/16, Uint 32, and Float 16/32, and returns nil for any other
 format. `bitmapRep` and `image` produce an RGBA8U preview.
 

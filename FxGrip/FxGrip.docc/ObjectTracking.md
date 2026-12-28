@@ -53,7 +53,8 @@ inspector through `FxGripObjectTrackerView`:
 
 Half resolution scales the frame down before Vision, which speeds tracking of a
 high-resolution clip. Smoothing averages the tracked box across a window of
-frames when the result is read.
+frames when the result is read. The work is bounded by the number of tracked
+frames, whatever the window.
 
 ## Mapping the result
 

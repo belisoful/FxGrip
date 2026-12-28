@@ -80,7 +80,7 @@ FOUNDATION_EXPORT NSString *const FxGripWorkflowMessageKindExport;
 - (NSDictionary<NSString *, id> *)dictionaryRepresentation;
 /*! The file name the record is stored under: the process and session identifiers. */
 @property (readonly, copy) NSString *recordName;
-/*! YES when `lastSeen` is older than an age in seconds. */
+/*! YES when `lastSeen` lies further from now than an age in seconds, in the past or in the future. */
 - (BOOL)isStaleAfter:(NSTimeInterval)age;
 
 @end
@@ -148,7 +148,7 @@ FOUNDATION_EXPORT NSString *const FxGripWorkflowMessageKindExport;
 - (NSArray<FxGripWorkflowInstanceRecord *> *)instanceRecords;
 /*! The records of one plug-in, newest first. */
 - (NSArray<FxGripWorkflowInstanceRecord *> *)instanceRecordsForPluginUUID:(NSString *)pluginUUID;
-/*! Removes records not refreshed within an age in seconds; returns the count removed. */
+/*! Removes the files of stale records, as `isStaleAfter:` tells; returns the count removed. */
 - (NSUInteger)removeInstanceRecordsStaleAfter:(NSTimeInterval)age;
 
 #pragma mark Extension presence

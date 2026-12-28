@@ -293,6 +293,24 @@ static float FxGripTestSampleLUT(const float *lut, int n, float x)
 	}
 }
 
+/*! @abstract A negative x too small to change 1 folds to 0, and the curve stays a number. */
+- (void)testATinyNegativeXFoldsToZero
+{
+	const int n = kCurveN;
+	float folded[kCurveN];
+	float direct[kCurveN];
+	const float outside[3][2] = {{0.0f, 0.5f}, {-1e-10f, 0.5f}, {0.5f, 0.4f}};
+	const float inside[2][2] = {{0.0f, 0.5f}, {0.5f, 0.4f}};
+
+	FxGripBuildCurveLUTPeriodic(outside, 3, folded, n);
+	FxGripBuildCurveLUTPeriodic(inside, 2, direct, n);
+
+	for (int i = 0; i < n; i++) {
+		XCTAssertTrue(isfinite(folded[i]), @"%d", i);
+		XCTAssertEqualWithAccuracy(folded[i], direct[i], 0.0f, @"%d", i);
+	}
+}
+
 /*! @abstract For degenerate input (NULL, one point, one distinct x) the periodic builder agrees with the clamped builder. */
 - (void)testThePeriodicBuilderMatchesTheClampedBuilderForDegenerateInput
 {

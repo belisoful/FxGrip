@@ -84,9 +84,10 @@ typedef NS_OPTIONS(NSUInteger, FxGripTextImageOptions) {
 	@param      text The attributed string to draw. Carries its own font and color runs.
 	@param      padding Transparent border in pixels added on every side.
 	@param      device The Metal device that allocates the texture.
-	@discussion The primary rasterizer. Returns nil when text is empty, device is nil, or
-				texture allocation fails. The pixel size is available from the returned
-				texture's width and height.
+	@discussion The primary rasterizer. Returns nil when text is empty, device is nil, a side of
+				the image with its padding is longer than kFxGripMaxTextureSide, or texture
+				allocation fails. The pixel size is available from the returned texture's width
+				and height.
 */
 + (nullable id<MTLTexture>)textureForAttributedString:(NSAttributedString *)text
 											  padding:(NSUInteger)padding

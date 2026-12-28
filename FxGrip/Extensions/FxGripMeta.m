@@ -180,9 +180,29 @@
 	}
 }
 
+/*! The names a record lists under a seeded key; empty for a document from before the lists. */
+static NSArray<NSString *> *FxGripMetaSeededNames(NSDictionary *record, NSString *seededKey)
+{
+	NSArray *names = record[seededKey];
+	return [names isKindOfClass:NSArray.class] ? names : @[];
+}
+
+/*! Adds names to a record's seeded list. The manager's unsaved flag stays as it is: the list matters only
+	once a tag or meta key is removed, and that removal raises the flag. */
+static void FxGripMetaAddSeededNames(NSMutableDictionary *record, NSString *seededKey, NSArray<NSString *> *names)
+{
+	NSMutableOrderedSet<NSString *> *seeded = [NSMutableOrderedSet orderedSetWithArray:FxGripMetaSeededNames(record, seededKey)];
+	NSUInteger known = seeded.count;
+	[seeded addObjectsFromArray:names];
+	if (seeded.count != known) {
+		record[seededKey] = seeded.array;
+	}
+}
+
 /*!
 	Carries the records seeded before the document load into the loaded manager. The
 	document's own entries win; a seeded record only fills entries the document lacks.
+	A tag or meta key the document lists as seeded was removed there, so it stays absent.
 */
 - (void)mergeSeededRecordsFrom:(FxGripMetaManager *)seeded into:(FxGripMetaManager *)loaded
 {
@@ -194,22 +214,32 @@
 			[loaded addParameter:pid];
 		}
 
+		NSMutableDictionary *seededRecord = [seeded parameterData:pid];
+		NSMutableDictionary *loadedRecord = [loaded parameterData:pid];
+		NSArray<NSString *> *knownTags = FxGripMetaSeededNames(loadedRecord, kFxMetaProperty_SeededTags);
+		NSArray<NSString *> *knownMeta = FxGripMetaSeededNames(loadedRecord, kFxMetaProperty_SeededMeta);
+
 		for (NSString *tag in [seeded parameterTags:pid]) {
-			[loaded addTag:tag toParameter:pid];
+			if (![knownTags containsObject:tag]) {
+				[loaded addTag:tag toParameter:pid];
+			}
 		}
 
 		NSDictionary *seededMeta = nil;
 		[seeded getMeta:&seededMeta fromParameter:pid];
 		for (NSString *key in seededMeta) {
-			if (![loaded getMeta:nil forKey:key fromParameter:pid]) {
+			if (![knownMeta containsObject:key] && ![loaded getMeta:nil forKey:key fromParameter:pid]) {
 				[loaded setMeta:seededMeta[key] forKey:key toParameter:pid];
 			}
 		}
 
-		NSMutableDictionary *seededRecord = [seeded parameterData:pid];
-		NSMutableDictionary *loadedRecord = [loaded parameterData:pid];
+		FxGripMetaAddSeededNames(loadedRecord, kFxMetaProperty_SeededTags, FxGripMetaSeededNames(seededRecord, kFxMetaProperty_SeededTags));
+		FxGripMetaAddSeededNames(loadedRecord, kFxMetaProperty_SeededMeta, FxGripMetaSeededNames(seededRecord, kFxMetaProperty_SeededMeta));
+
 		for (NSString *key in seededRecord) {
 			BOOL isContainerKey = [key isEqualToString:kFxMetaProperty_ParamId]
+				|| [key isEqualToString:kFxMetaProperty_SeededTags]
+				|| [key isEqualToString:kFxMetaProperty_SeededMeta]
 				|| [key isEqualToString:kFxMetaProperty_ParamTags]
 				|| [key isEqualToString:kFxMetaProperty_ParamMeta];
 			if (!isContainerKey && !loadedRecord[key]) {
@@ -266,7 +296,8 @@
 
 /*!
 	Transfers configuration state into the parameter's record. Additive: existing
-	entries, including customizations restored from the document, are kept.
+	entries, including customizations restored from the document, are kept. Each
+	configured tag and meta key is added once, so one removed since stays absent.
 */
 - (void)seedRecordForParameter:(FxParameterId)pid manager:(FxGripMetaManager *)manager
 {
@@ -275,21 +306,26 @@
 		return;
 	}
 
+	NSMutableDictionary *record = [manager parameterData:pid];
 	NSArray *tags = config.parameterTags;
 	for (NSString *tag in tags) {
-		[manager addTag:tag toParameter:pid];
+		if (![FxGripMetaSeededNames(record, kFxMetaProperty_SeededTags) containsObject:tag]) {
+			[manager addTag:tag toParameter:pid];
+		}
 	}
 
 	NSDictionary *meta = config.parameterMeta;
 	for (NSString *key in meta) {
-		if (![manager getMeta:nil forKey:key fromParameter:pid]) {
+		if (![FxGripMetaSeededNames(record, kFxMetaProperty_SeededMeta) containsObject:key]
+			&& ![manager getMeta:nil forKey:key fromParameter:pid]) {
 			[manager setMeta:meta[key] forKey:key toParameter:pid];
 		}
 	}
+	FxGripMetaAddSeededNames(record, kFxMetaProperty_SeededTags, tags);
+	FxGripMetaAddSeededNames(record, kFxMetaProperty_SeededMeta, meta.allKeys);
 
 	// Reset value and target-preset definitions become per-instance record entries so
 	// runtime customizations persist in the document.
-	NSMutableDictionary *record = [manager parameterData:pid];
 	for (NSString *key in config) {
 		BOOL isTargetKey = [key hasPrefix:kFxParameterProperty_TargetPrefix];
 		BOOL isResetKey = [key isEqualToString:kFxParameterProperty_ResetValue];

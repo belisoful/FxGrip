@@ -171,6 +171,9 @@ typedef UInt32	FxParameterId;
 #define kFxParameterProperty_TargetPresetValues	@"values"
 #define kFxParameterProperty_TargetPresetMeta	@"meta"
 
+/*! The longest side of a Metal texture FxGrip creates. Metal ends the process for a longer one. */
+#define kFxGripMaxTextureSide	16384
+
 // FxGripMetaManager archive keys. The root archive holds exactly two entries: the
 // tag reverse index and the per-parameter record store. Per-parameter records reuse
 // the kFxParameterProperty_* strings for their "tags" and "meta" containers.
@@ -179,6 +182,9 @@ typedef UInt32	FxParameterId;
 #define kFxMetaProperty_ParamId		kFxParameterProperty_Id
 #define kFxMetaProperty_ParamTags	kFxParameterProperty_Tags
 #define kFxMetaProperty_ParamMeta	kFxParameterProperty_Meta
+/*! The configured tags and meta keys a record has already received, so one removed at run time stays removed. */
+#define kFxMetaProperty_SeededTags	@"seededTags"
+#define kFxMetaProperty_SeededMeta	@"seededMeta"
 
 /*!
 	@typedef	FxGripPresetOptions

@@ -146,6 +146,33 @@ static NSDictionary *FxGripStringKeyedDictionary(NSDictionary *dictionary)
 	return dictionary;
 }
 
+- (nullable id)valueInHostUnits:(nonnull id)value
+						 ofType:(FxParameterType)type
+					  imageSize:(CGSize)imageSize
+					pixelAspect:(double)pixelAspect
+{
+	BOOL imagePixels = [self.framework isEqualToString:kFxGripPresetFramework_AEGrip];
+	if (!imagePixels && ![self.framework isEqualToString:kFxGripPresetFramework_OfxGrip]) {
+		return value;
+	}
+	if (type == FxParameterType_Angle && [value isKindOfClass:NSNumber.class]) {
+		return @(((NSNumber *)value).doubleValue * M_PI / 180.0);
+	}
+	if (type != FxParameterType_Point || ![value isKindOfClass:NSDictionary.class]) {
+		return value;
+	}
+	if (!(imageSize.width > 0.0 && imageSize.height > 0.0 && pixelAspect > 0.0)) {
+		return nil;
+	}
+	double width = imagePixels ? imageSize.width / pixelAspect : imageSize.width;
+	NSMutableDictionary *point = NARC_AUTORELEASE([(NSDictionary *)value mutableCopy]);
+	NSNumber *x = FxGripPresetValueOfClass(point, kFxParameterProperty_X, NSNumber.class);
+	NSNumber *y = FxGripPresetValueOfClass(point, kFxParameterProperty_Y, NSNumber.class);
+	point[kFxParameterProperty_X] = @(x.doubleValue / width);
+	point[kFxParameterProperty_Y] = @(y.doubleValue / imageSize.height);
+	return point;
+}
+
 /*! @abstract The values, tags, and meta sections in the shape applyPreset: consumes. */
 - (nonnull NSDictionary*)presetSections
 {

@@ -28,6 +28,11 @@
 #import "FxGrip_ARC.h"
 
 
+@interface FxGripPreset (FxGripParameterTypes)
++ (FxParameterType)parameterTypeFor:(FxParameterId)parameterID withAPI:(id<FxParameterSettingAPI_v5>)setterAPI;
++ (FxParameterType)inferredTypeForValue:(id)value;
+@end
+
 /*! A display name from the plist is a string or a per-language dictionary; take the
 	string, or the "English" entry, or any entry. */
 static NSString *FxGripDisplayNameString(id displayName)
@@ -136,9 +141,13 @@ static NSString *FxGripFolderNameString(NSString *name)
 				kFxParameterPreset_IgnoreCompatibility. Applies the values, tags, and meta
 				sections, withholding meta under kFxParameterPreset_IgnoreMetaData, with
 				FxGripPresetSourceFile and the preset's tag so the tag boundary governs which
-				parameters change.
+				parameters change. The values of a file from AEGrip or OfxGrip are converted to the
+				host's units. Points in those files count pixels, so they need the image size, which
+				the effect learns from the host's first request for the output bounds. Until then the
+				points are left out and the rest of the preset is applied.
 	@return		An error when the preset is nil, incompatible, or the tag API is unavailable;
-				otherwise the first application error, or nil.
+				otherwise the first application error, an error when a point could not be converted,
+				or nil.
 */
 - (NSError * _Nullable)setPreset:(FxGripPreset * _Nonnull)preset options:(FxGripParameterPresetFlags)flags atTime:(CMTime)time
 {
@@ -160,12 +169,50 @@ static NSString *FxGripFolderNameString(NSString *name)
 		options &= ~FxGripPresetMeta;
 	}
 
-	return [(FxGripParameterTagsAPI_v1*)tagsAPI applyPreset:preset.presetSections
-													  atTime:time
-													 options:options
-												 presetFlags:flags
-													  source:FxGripPresetSourceFile
-														 tag:preset.tag];
+	NSMutableDictionary *sections = NARC_AUTORELEASE([preset.presetSections mutableCopy]);
+	BOOL complete = YES;
+	sections[kFxParameterProperty_TargetPresetValues] = [self hostValuesOfPreset:preset complete:&complete];
+
+	NSError *error = [(FxGripParameterTagsAPI_v1*)tagsAPI applyPreset:sections
+															   atTime:time
+															  options:options
+														  presetFlags:flags
+															   source:FxGripPresetSourceFile
+																  tag:preset.tag];
+	if (error == nil && !complete) {
+		error = [self errorWithDescription:@"The preset's points count pixels, and the image size is not known yet."];
+	}
+	return error;
+}
+
+/*! The preset's values in the host's units. A point that cannot be converted is left out, and complete is NO. */
+- (nullable NSDictionary *)hostValuesOfPreset:(FxGripPreset *)preset complete:(BOOL *)complete
+{
+	if (preset.parameterValues == nil) {
+		return nil;
+	}
+	id<FxGripEffectHost> effect = self.effect;
+	id<FxParameterSettingAPI_v5> setterAPI = effect.apiManager.paramSetAPIv5;
+	FxGripTileableEffect *base = effect.effectBase;
+	BOOL knowsImage = [base respondsToSelector:@selector(imageSize)];
+	CGSize imageSize = knowsImage ? base.imageSize : CGSizeZero;
+	double pixelAspect = knowsImage ? base.imagePixelAspect : 1.0;
+
+	NSMutableDictionary *values = [NSMutableDictionary dictionaryWithCapacity:preset.parameterValues.count];
+	for (id key in preset.parameterValues) {
+		id value = preset.parameterValues[key];
+		FxParameterType type = [FxGripPreset parameterTypeFor:(FxParameterId)[key longLongValue] withAPI:setterAPI];
+		if (type == FxParameterType_None) {
+			type = [FxGripPreset inferredTypeForValue:value];
+		}
+		id converted = [preset valueInHostUnits:value ofType:type imageSize:imageSize pixelAspect:pixelAspect];
+		if (converted != nil) {
+			values[key] = converted;
+		} else {
+			*complete = NO;
+		}
+	}
+	return values;
 }
 
 

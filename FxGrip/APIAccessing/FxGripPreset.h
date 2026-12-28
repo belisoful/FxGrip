@@ -64,6 +64,10 @@
 #define kFxGripPresetKey_Thumbnail		@"FxGripPresetThumbnail"
 #define kFxGripPresetKey_Preview		@"FxGripPresetPreview"
 
+/*! The framework names of the siblings whose files hold angles in degrees and points in pixels. */
+#define kFxGripPresetFramework_AEGrip	@"AEGrip"
+#define kFxGripPresetFramework_OfxGrip	@"OfxGrip"
+
 /*!
 	@class      FxGripPreset
 	@abstract   The preset model: parameter values, tags, and meta plus the identity of
@@ -99,7 +103,7 @@
 	@property (copy, nullable) NSDictionary *parameterTags;
 
 	/*! The framework that produced the preset, such as FxGrip or FxFactory. */
-	@property (copy, nullable) NSString *framework; // FxGrip, FxFactory, etc
+	@property (copy, nullable) NSString *framework; // FxGrip, FxFactory, AEGrip, OfxGrip, etc
 	/*! The preset's own UUID. */
 	@property (copy, nullable) NSString *uuid; //preset uuid
 	/*! The preset's display name. */
@@ -164,6 +168,25 @@
 				dictionary.
 */
 - (nullable instancetype)initWithPresetDictionary:(nullable NSDictionary*)dictionary;
+
+/*!
+	@method     valueInHostUnits:ofType:imageSize:pixelAspect:
+	@abstract   Converts one of the preset's values to the units the host stores.
+	@param      value       An entry of `parameterValues`.
+	@param      type        The type of the parameter the value is for.
+	@param      imageSize   The full-resolution image size in square pixels, or CGSizeZero when unknown.
+	@param      pixelAspect The width of an image pixel divided by its height.
+	@discussion Introduced in FxGrip 0.1.0. FxGrip and FxFactory files hold the host's units:
+				points as fractions of the image, and angles in radians. AEGrip and OfxGrip
+				files hold angles in degrees and points in full-resolution pixels, which are the
+				image's own pixels for AEGrip and square pixels for OfxGrip. A value of any other
+				type, or from any other framework, is returned as it is.
+	@result     The converted value, or nil for a point in pixels when the image size is unknown.
+*/
+- (nullable id)valueInHostUnits:(nonnull id)value
+						 ofType:(FxParameterType)type
+					  imageSize:(CGSize)imageSize
+					pixelAspect:(double)pixelAspect;
 
 /*!
 	@method     presetDictionary

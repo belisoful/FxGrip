@@ -50,6 +50,7 @@
 #import "FxGripRect.h"
 #import "FxTileImage+FxGrip.h"
 #import <MetalPerformanceShaders/MetalPerformanceShaders.h>
+#import <os/lock.h>
 #import "FxGrip_ARC.h"
 #import <FxPlug/FxOnScreenControl.h>
 #import <objc/runtime.h>
@@ -73,6 +74,9 @@
 	BOOL _instancePrepared;	// parameters added, or joined a document, or prepared as a duplicate
 	BOOL _loadedParameters;	// the parameter objects came from the configuration, not the host's add pass
 	id _notifierObservers[7];
+	os_unfair_lock _imageLock;
+	CGSize _imageSize;
+	double _imagePixelAspect;
 }
 
 //effect properties
@@ -1384,6 +1388,60 @@ static void FxGripParameterClickTrampoline(id self, SEL _cmd)
 //	@required
 //---------------------------------------------------------
 
+/*! Keeps the full-resolution size and pixel aspect of the effect's image. A tile whose pixel transform turns,
+	skews, or projects the image states no size, because its bounds are those of the placed image. */
+- (void)fxg_noteImageOfSourceImages:(NSArray<FxImageTile *> *)sourceImages destinationImage:(FxImageTile *)destinationImage
+{
+	FxImageTile *image = destinationImage;
+	for (FxImageTile *sourceImage in sourceImages) {
+		if (sourceImage.parameterID == 0 && !FxGripRectIsEmpty(sourceImage.imagePixelBounds)) {
+			image = sourceImage;
+			break;
+		}
+	}
+	CGSize size = CGSizeZero;
+	double pixelAspect = 1.0;
+	if (!FxGripRectIsEmpty(image.imagePixelBounds)) {
+		const double reach = 1000.0, tolerance = 1e-3;
+		FxMatrix44 *transform = image.pixelTransform;
+		FxPoint2D origin = { 0.0, 0.0 }, right = { reach, 0.0 }, up = { 0.0, reach }, corner = { reach, reach };
+		if (transform != nil) {
+			origin = [transform transform2DPoint:origin];
+			right = [transform transform2DPoint:right];
+			up = [transform transform2DPoint:up];
+			corner = [transform transform2DPoint:corner];
+		}
+		double width = fabs(right.x - origin.x), height = fabs(up.y - origin.y);
+		BOOL upright = width > 0.0 && height > 0.0
+			&& fabs(right.y - origin.y) <= tolerance && fabs(up.x - origin.x) <= tolerance
+			&& fabs(corner.x - right.x) <= tolerance && fabs(corner.y - up.y) <= tolerance;
+		if (upright) {
+			size = FxGripImageRectForPixelBounds(image.imagePixelBounds, image.inversePixelTransform).size;
+			pixelAspect = height / width;
+		}
+	}
+	os_unfair_lock_lock(&_imageLock);
+	_imageSize = size;
+	_imagePixelAspect = pixelAspect;
+	os_unfair_lock_unlock(&_imageLock);
+}
+
+- (CGSize)imageSize
+{
+	os_unfair_lock_lock(&_imageLock);
+	CGSize size = _imageSize;
+	os_unfair_lock_unlock(&_imageLock);
+	return size;
+}
+
+- (double)imagePixelAspect
+{
+	os_unfair_lock_lock(&_imageLock);
+	double pixelAspect = _imagePixelAspect;
+	os_unfair_lock_unlock(&_imageLock);
+	return pixelAspect > 0.0 ? pixelAspect : 1.0;
+}
+
 /*! The union of the source images' bounds in the destination's pixel space. A source with no area, such as a
 	frame outside the clip or an unset image well, adds nothing. No sources → the destination image's bounds. */
 - (FxRect)fxg_unionOfSourceImages:(NSArray<FxImageTile *> *)sourceImages destinationImage:(FxImageTile *)destinationImage
@@ -1430,6 +1488,7 @@ static void FxGripParameterClickTrampoline(id self, SEL _cmd)
 	// Assigned before dispatch so the rect is defined even when neither the subclass
 	// nor an observer writes it.
 	*destinationImageRect = [self fxg_unionOfSourceImages:sourceImages destinationImage:destinationImage];
+	[self fxg_noteImageOfSourceImages:sourceImages destinationImage:destinationImage];
 
 	NSKeyedUnarchiver *state = [self fxg_unarchiverForPluginState:pluginState error:error];
 	if (*error || !state) {

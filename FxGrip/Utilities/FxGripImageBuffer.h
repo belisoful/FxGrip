@@ -121,7 +121,7 @@
 
 /*! A new Metal texture holding the pixels. Gray maps to R, GrayAlpha to RG, RGBA to
 	RGBA (8U as Unorm, 16U as Unorm, 32U as Uint, floats as Float); nil for the
-	3-channel formats. */
+	3-channel formats and for a side longer than kFxGripMaxTextureSide. */
 - (nullable id<MTLTexture>)newTextureWithDevice:(nonnull id<MTLDevice>)device;
 
 /*!

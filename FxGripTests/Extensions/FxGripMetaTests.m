@@ -688,6 +688,59 @@ static NSString * const kFxMetaTestResetEvent = @"reset";
 	XCTAssertEqualObjects(value, @"seeded");
 }
 
+/*! Opens a document that holds a manager, as a new instance whose configuration declares tags and meta. */
+- (FxGripMetaManager *)reopenedManager:(FxGripMetaManager *)saved withTags:(NSArray *)tags meta:(NSDictionary *)meta
+{
+	NSData *archive = [NSKeyedArchiver archivedDataWithRootObject:saved requiringSecureCoding:NO error:NULL];
+	NSKeyedUnarchiver *unarchiver = [NSKeyedUnarchiver.alloc initForReadingFromData:archive error:NULL];
+	unarchiver.requiresSecureCoding = NO;
+	FxGripMetaManager *loaded = [unarchiver decodeObjectForKey:NSKeyedArchiveRootObjectKey];
+	XCTAssertNotNil(loaded);
+	self.effect.apiManager.paramGetAPIv6.storedValue = loaded;
+	FxGripMeta *extension = [FxGripMeta.alloc init];
+	self.extension = extension;
+	[extension extLoadWithEffect:(id)self.effect];
+	[self seedParameter:kMetaTestParamA withConfiguration:[self configurationWithTags:tags meta:meta]];
+	[extension extAddedToDocument:[NSNotification notificationWithName:FxGripTileableEffectAddedToDocumentName
+																object:self.effect userInfo:nil]];
+	return extension.manager;
+}
+
+/*! @abstract A configured tag and meta key removed at run time stay removed after the document reopens. */
+- (void)testARemovedTagAndMetaKeyStayRemovedAfterReopening
+{
+	[self.extension extLoadWithEffect:(id)self.effect];
+	[self seedParameter:kMetaTestParamA
+	  withConfiguration:[self configurationWithTags:@[@"a", @"b"] meta:@{@"k": @"v", @"keep": @"w"}]];
+	FxGripMetaManager *manager = self.extension.manager;
+	[manager removeTag:@"a" fromParameter:kMetaTestParamA];
+	XCTAssertTrue([manager removeMetaKey:@"k" fromParameter:kMetaTestParamA]);
+
+	// Twice, because the first reopening must keep what it knows.
+	for (NSUInteger round = 0; round < 2; round++) {
+		manager = [self reopenedManager:manager withTags:@[@"a", @"b", @"new"] meta:@{@"k": @"v", @"keep": @"w", @"added": @"x"}];
+
+		XCTAssertEqualObjects([NSSet setWithArray:[manager parameterTags:kMetaTestParamA]], ([NSSet setWithArray:@[@"b", @"new"]]),
+							  @"a tag a newer version declares still arrives");
+		XCTAssertFalse([manager getMeta:nil forKey:@"k" fromParameter:kMetaTestParamA]);
+		XCTAssertTrue([manager getMeta:nil forKey:@"keep" fromParameter:kMetaTestParamA]);
+		XCTAssertTrue([manager getMeta:nil forKey:@"added" fromParameter:kMetaTestParamA]);
+	}
+}
+
+/*! @abstract Seeding a parameter again does not bring a removed tag back. */
+- (void)testARemovedTagStaysRemovedWhenTheParameterIsSeededAgain
+{
+	[self.extension extLoadWithEffect:(id)self.effect];
+	NSDictionary *configuration = [self configurationWithTags:@[@"a", @"b"] meta:@{}];
+	[self seedParameter:kMetaTestParamA withConfiguration:configuration];
+	[self.extension.manager removeTag:@"a" fromParameter:kMetaTestParamA];
+
+	[self seedParameter:kMetaTestParamA withConfiguration:configuration];
+
+	XCTAssertEqualObjects([self.extension.manager parameterTags:kMetaTestParamA], @[@"b"]);
+}
+
 /*! @abstract Added-to-document creates a manager when the document holds none. */
 - (void)testAddedToDocumentCreatesAManagerWhenTheDocumentHoldsNone
 {

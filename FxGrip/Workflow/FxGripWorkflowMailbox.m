@@ -40,6 +40,19 @@ static NSDictionary *FxGripWorkflowDictionaryAtURL(NSURL *fileURL)
 	return [dictionary isKindOfClass:NSDictionary.class] ? dictionary : nil;
 }
 
+/*! The number a mailbox file stores under a key; nil for a value of any other class. */
+static NSNumber *FxGripWorkflowNumber(id value)
+{
+	return [value isKindOfClass:NSNumber.class] ? value : nil;
+}
+
+/*! YES when a date lies within an interval of now, on either side: a clock that was set back leaves dates
+	in the future. */
+static BOOL FxGripWorkflowDateIsWithin(NSDate *date, NSTimeInterval age)
+{
+	return fabs(date.timeIntervalSinceNow) <= age;
+}
+
 static NSDictionary *FxGripWorkflowTimeDictionary(CMTime time)
 {
 	if (!CMTIME_IS_NUMERIC(time)) {
@@ -80,20 +93,20 @@ static CMTime FxGripWorkflowTimeFromDictionary(id dictionary)
 	if (![uuid isKindOfClass:NSString.class] || uuid.length == 0) {
 		return nil;
 	}
-	self = [self initWithPluginUUID:uuid sessionID:[dictionary[@"sessionID"] unsignedLongLongValue]];
+	self = [self initWithPluginUUID:uuid sessionID:FxGripWorkflowNumber(dictionary[@"sessionID"]).unsignedLongLongValue];
 	if (self) {
 		id name = dictionary[@"pluginDisplayName"];
 		_pluginDisplayName = [name isKindOfClass:NSString.class] ? name : nil;
 		id version = dictionary[@"pluginVersion"];
 		_pluginVersion = [version isKindOfClass:NSString.class] ? version : nil;
-		_documentID = [dictionary[@"documentID"] unsignedIntegerValue];
+		_documentID = FxGripWorkflowNumber(dictionary[@"documentID"]).unsignedIntegerValue;
 		id host = dictionary[@"hostBundleIdentifier"];
 		_hostBundleIdentifier = [host isKindOfClass:NSString.class] ? host : nil;
-		_processIdentifier = [dictionary[@"processIdentifier"] intValue];
+		_processIdentifier = FxGripWorkflowNumber(dictionary[@"processIdentifier"]).intValue;
 		_timelineInPoint = FxGripWorkflowTimeFromDictionary(dictionary[@"timelineInPoint"]);
 		_timelineOutPoint = FxGripWorkflowTimeFromDictionary(dictionary[@"timelineOutPoint"]);
 		id lastSeen = dictionary[@"lastSeen"];
-		_lastSeen = [lastSeen isKindOfClass:NSDate.class] ? lastSeen : NSDate.date;
+		_lastSeen = [lastSeen isKindOfClass:NSDate.class] ? lastSeen : NSDate.distantPast;
 	}
 	return self;
 }
@@ -133,7 +146,7 @@ static CMTime FxGripWorkflowTimeFromDictionary(id dictionary)
 
 - (BOOL)isStaleAfter:(NSTimeInterval)age
 {
-	return -[self.lastSeen timeIntervalSinceNow] > age;
+	return !FxGripWorkflowDateIsWithin(self.lastSeen, age);
 }
 
 - (id)copyWithZone:(NSZone *)zone
@@ -218,7 +231,7 @@ static CMTime FxGripWorkflowTimeFromDictionary(id dictionary)
 		id kind = dictionary[@"kind"];
 		_kind = [kind isKindOfClass:NSString.class] ? kind : FxGripWorkflowMessageKindApply;
 		_pluginUUID = pluginUUID;
-		_sessionID = [dictionary[@"sessionID"] unsignedLongLongValue];
+		_sessionID = FxGripWorkflowNumber(dictionary[@"sessionID"]).unsignedLongLongValue;
 		id sender = dictionary[@"sender"];
 		_sender = [sender isKindOfClass:NSString.class] ? sender : nil;
 		id name = dictionary[@"name"];
@@ -407,14 +420,24 @@ static CMTime FxGripWorkflowTimeFromDictionary(id dictionary)
 	return [NSFileManager.defaultManager removeItemAtURL:file error:error];
 }
 
+- (NSArray<NSURL *> *)instanceFolders
+{
+	return [NSFileManager.defaultManager contentsOfDirectoryAtURL:self.instancesURL
+									   includingPropertiesForKeys:nil
+														  options:NSDirectoryEnumerationSkipsHiddenFiles
+															error:NULL];
+}
+
+- (FxGripWorkflowInstanceRecord *)instanceRecordInFile:(NSURL *)file
+{
+	NSDictionary *dictionary = FxGripWorkflowDictionaryAtURL(file);
+	return dictionary ? [[FxGripWorkflowInstanceRecord alloc] initWithDictionary:dictionary] : nil;
+}
+
 - (NSArray<FxGripWorkflowInstanceRecord *> *)instanceRecords
 {
 	NSMutableArray *records = [NSMutableArray array];
-	NSArray<NSURL *> *folders = [NSFileManager.defaultManager contentsOfDirectoryAtURL:self.instancesURL
-															includingPropertiesForKeys:nil
-																			   options:NSDirectoryEnumerationSkipsHiddenFiles
-																				 error:NULL];
-	for (NSURL *folder in folders) {
+	for (NSURL *folder in self.instanceFolders) {
 		[records addObjectsFromArray:[self instanceRecordsInFolder:folder]];
 	}
 	return [self sortedRecords:records];
@@ -424,8 +447,7 @@ static CMTime FxGripWorkflowTimeFromDictionary(id dictionary)
 {
 	NSMutableArray *records = [NSMutableArray array];
 	for (NSURL *file in [self filesInFolder:folder withExtension:@"plist"]) {
-		NSDictionary *dictionary = FxGripWorkflowDictionaryAtURL(file);
-		FxGripWorkflowInstanceRecord *record = dictionary ? [[FxGripWorkflowInstanceRecord alloc] initWithDictionary:dictionary] : nil;
+		FxGripWorkflowInstanceRecord *record = [self instanceRecordInFile:file];
 		if (record != nil) {
 			[records addObject:record];
 		}
@@ -449,9 +471,13 @@ static CMTime FxGripWorkflowTimeFromDictionary(id dictionary)
 - (NSUInteger)removeInstanceRecordsStaleAfter:(NSTimeInterval)age
 {
 	NSUInteger removed = 0;
-	for (FxGripWorkflowInstanceRecord *record in self.instanceRecords) {
-		if ([record isStaleAfter:age] && [self removeInstanceRecord:record error:NULL]) {
-			removed += 1;
+	for (NSURL *folder in self.instanceFolders) {
+		for (NSURL *file in [self filesInFolder:folder withExtension:@"plist"]) {
+			// The file goes, not the name its contents state: that can be the file of a live instance.
+			if ([[self instanceRecordInFile:file] isStaleAfter:age]
+				&& [NSFileManager.defaultManager removeItemAtURL:file error:NULL]) {
+				removed += 1;
+			}
 		}
 	}
 	return removed;
@@ -482,7 +508,7 @@ static CMTime FxGripWorkflowTimeFromDictionary(id dictionary)
 - (BOOL)isExtensionPresentWithin:(NSTimeInterval)age
 {
 	id lastSeen = self.extensionPresence[@"lastSeen"];
-	return [lastSeen isKindOfClass:NSDate.class] && -[lastSeen timeIntervalSinceNow] <= age;
+	return [lastSeen isKindOfClass:NSDate.class] && FxGripWorkflowDateIsWithin(lastSeen, age);
 }
 
 #pragma mark Messages

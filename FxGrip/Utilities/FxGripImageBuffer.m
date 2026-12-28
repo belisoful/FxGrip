@@ -13,6 +13,7 @@
 */
 
 #import "FxGripImageBuffer.h"
+#import "FxGripTypes.h"
 #import <ImageIO/ImageIO.h>
 #import "FxGrip_ARC.h"
 
@@ -78,6 +79,15 @@ static void FxGripWriteComponent(void *component, FxGripComponentType type, doub
 		default:
 			break;
 	}
+}
+
+/*! The byte count of tightly-packed pixels; NO when a side is zero, the format is unknown, or the count
+	does not fit. */
+static BOOL FxGripImageByteCount(NSUInteger width, NSUInteger height, FxGripPixelFormat format, NSUInteger *outCount)
+{
+	NSUInteger rowBytes = 0;
+	return !__builtin_mul_overflow(width, FxGripPixelFormatBytesPerPixel(format), &rowBytes)
+		&& !__builtin_mul_overflow(rowBytes, height, outCount) && *outCount != 0;
 }
 
 /*! Decomposes one pixel to canonical RGBA: Gray replicates, missing alpha is opaque. */
@@ -456,9 +466,8 @@ static NSData *FxGripLossyDecodedData(NSData *payload, NSUInteger width, NSUInte
 							   compression:(FxGripCompression)compression
 								   quality:(float)quality
 {
-	NSUInteger bytesPerPixel = FxGripPixelFormatBytesPerPixel(format);
-	if (bytesPerPixel == 0 || width == 0 || height == 0
-		|| pixels.length != width * height * bytesPerPixel) {
+	NSUInteger byteCount = 0;
+	if (!FxGripImageByteCount(width, height, format, &byteCount) || pixels.length != byteCount) {
 		NARC_RELEASE_RAW(self);
 		return nil;
 	}
@@ -496,12 +505,17 @@ static NSData *FxGripLossyDecodedData(NSData *payload, NSUInteger width, NSUInte
 						   compression:(FxGripCompression)compression
 							   quality:(float)quality
 {
-	NSUInteger tightRowBytes = width * FxGripPixelFormatBytesPerPixel(format);
-	if (pixels == NULL || tightRowBytes == 0 || rowBytes < tightRowBytes) {
+	NSUInteger byteCount = 0;
+	NSUInteger tightRowBytes = 0;
+	NSMutableData *tight = nil;
+	if (pixels != NULL && FxGripImageByteCount(width, height, format, &byteCount)) {
+		tightRowBytes = byteCount / height;
+		tight = rowBytes < tightRowBytes ? nil : [NSMutableData dataWithLength:byteCount];
+	}
+	if (tight == nil) {
 		NARC_RELEASE_RAW(self);
 		return nil;
 	}
-	NSMutableData *tight = [NSMutableData dataWithLength:tightRowBytes * height];
 	for (NSUInteger row = 0; row < height; row++) {
 		memcpy((uint8_t *)tight.mutableBytes + row * tightRowBytes,
 			   (const uint8_t *)pixels + row * rowBytes,
@@ -651,12 +665,14 @@ static MTLPixelFormat FxGripMTLPixelFormatForFormat(FxGripPixelFormat format)
 	}
 }
 
-/*! @abstract A new Metal texture holding the pixels; nil for a 3-channel format, a decode failure, or a nil device. */
+/*! @abstract A new Metal texture holding the pixels; nil for a 3-channel format, a side longer than a texture
+	can be, a decode failure, or a nil device. */
 - (nullable id<MTLTexture>)newTextureWithDevice:(nonnull id<MTLDevice>)device
 {
 	MTLPixelFormat metalFormat = FxGripMTLPixelFormatForFormat(_format);
 	NSData *pixels = self.pixelData;
-	if (metalFormat == MTLPixelFormatInvalid || pixels == nil || device == nil) {
+	if (metalFormat == MTLPixelFormatInvalid || pixels == nil || device == nil
+		|| _width > kFxGripMaxTextureSide || _height > kFxGripMaxTextureSide) {
 		return nil;
 	}
 	MTLTextureDescriptor *descriptor =
@@ -798,8 +814,8 @@ static MTLPixelFormat FxGripMTLPixelFormatForFormat(FxGripPixelFormat format)
 		_uncompressedLength = (NSUInteger)[coder decodeIntegerForKey:kFxGripImageBufferKey_Length];
 		_payload = NARC_RETAIN([coder decodeObjectOfClass:NSData.class forKey:kFxGripImageBufferKey_Payload]);
 
-		if (_payload == nil || FxGripPixelFormatBytesPerPixel(_format) == 0
-			|| _uncompressedLength != _width * _height * FxGripPixelFormatBytesPerPixel(_format)) {
+		NSUInteger byteCount = 0;
+		if (_payload == nil || !FxGripImageByteCount(_width, _height, _format, &byteCount) || _uncompressedLength != byteCount) {
 			NARC_RELEASE_RAW(self);
 			return nil;
 		}

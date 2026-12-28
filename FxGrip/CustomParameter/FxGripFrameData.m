@@ -25,6 +25,9 @@
 @implementation FxGripFrameData
 {
 	NSURL *_cacheURL;
+	// The spill files only this object refers to. An archive or a copy of the store refers to them too, so
+	// either one empties the set, and a file outside the set is never deleted.
+	NSMutableSet<NSString *> *_ownedSpillNames;
 }
 
 /*!
@@ -49,6 +52,7 @@
 - (void)dealloc
 {
 	NARC_RELEASE(_cacheURL);
+	NARC_RELEASE(_ownedSpillNames);
 	SUPER_DEALLOC();
 }
 
@@ -101,6 +105,7 @@
 - (void)encodeWithCoder:(NSCoder *)aCoder
 {
 	@synchronized (self) {
+		[_ownedSpillNames removeAllObjects];
 		[super encodeWithCoder:aCoder];
 	}
 }
@@ -108,6 +113,7 @@
 - (instancetype)copyWithZone:(NSZone *)zone
 {
 	@synchronized (self) {
+		[_ownedSpillNames removeAllObjects];
 		return [super copyWithZone:zone];
 	}
 }
@@ -162,12 +168,26 @@
 	[self setObject:@(spillThreshold) forKey:kFxGripFrameDataKey_SpillThreshold];
 }
 
-/*! @abstract The stable identity naming the cache subfolder, created and persisted on first use. */
+/*! YES for 1 to 64 ASCII letters, digits, hyphens, and underscores. A project states the folder and file
+	names, so a name with any other character is refused rather than resolved as a path. */
+static BOOL FxGripFrameDataIsPlainName(NSString *name)
+{
+	static NSCharacterSet *refused = nil;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		refused = NARC_RETAIN([NSCharacterSet characterSetWithCharactersInString:
+			@"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"].invertedSet);
+	});
+	return name.length > 0 && name.length <= 64 && [name rangeOfCharacterFromSet:refused].location == NSNotFound;
+}
+
+/*! @abstract The stable identity naming the cache subfolder, created and persisted on first use. A stored
+	identity that is not a plain name is replaced. */
 - (nonnull NSString *)instanceUUID
 {
 	@synchronized (self) {
 		id uuid = [self objectForKey:kFxGripFrameDataKey_InstanceUUID];
-		if ([uuid isKindOfClass:NSString.class]) {
+		if ([uuid isKindOfClass:NSString.class] && FxGripFrameDataIsPlainName(uuid)) {
 			return uuid;
 		}
 		NSString *created = NSUUID.UUID.UUIDString;
@@ -186,10 +206,12 @@
 	return [cacheURL URLByAppendingPathComponent:self.instanceUUID isDirectory:YES];
 }
 
-/*! @abstract The cache file URL for a spill file name, or nil when the name is not a single path component. */
+/*! @abstract The cache file URL for a spill file name, or nil when the name is not one a store writes. */
 - (nullable NSURL *)spillFileURLForName:(NSString *)name
 {
-	if (![name isKindOfClass:NSString.class] || name.pathComponents.count != 1) {
+	if (![name isKindOfClass:NSString.class]
+		|| ![name.pathExtension isEqualToString:kFxGripFrameDataFileExtension]
+		|| !FxGripFrameDataIsPlainName(name.stringByDeletingPathExtension)) {
 		return nil;
 	}
 	return [[self spillFolderURL] URLByAppendingPathComponent:name isDirectory:NO];
@@ -197,6 +219,37 @@
 
 
 #pragma mark Records
+
+/*! Replaces the value at a frame index, nil to remove it, and deletes the replaced record's file when
+	only this store refers to it. */
+- (void)replaceValueAtIndex:(NSInteger)index withValue:(nullable id)value ownedSpillName:(nullable NSString *)spillName
+{
+	NSURL *orphanURL = nil;
+	@synchronized (self) {
+		id previous = [self objectForKey:@(index)];
+		if ([self isSpillMarker:previous]) {
+			NSString *previousName = ((NSDictionary *)previous)[kFxGripFrameDataKey_SpillFile];
+			if ([_ownedSpillNames containsObject:previousName]) {
+				orphanURL = [self spillFileURLForName:previousName];
+				[_ownedSpillNames removeObject:previousName];
+			}
+		}
+		if (value != nil) {
+			[self setObject:value forKey:@(index)];
+		} else {
+			[self removeObjectForKey:@(index)];
+		}
+		if (spillName != nil) {
+			if (_ownedSpillNames == nil) {
+				_ownedSpillNames = [NSMutableSet new];
+			}
+			[_ownedSpillNames addObject:spillName];
+		}
+	}
+	if (orphanURL != nil) {
+		[NSFileManager.defaultManager removeItemAtURL:orphanURL error:NULL];
+	}
+}
 
 /*! @abstract YES when a stored value is the marker dictionary that stands in for a spilled record. */
 - (BOOL)isSpillMarker:(id)value
@@ -229,8 +282,9 @@
 /*!
 	@method		setRecord:atIndex:
 	@abstract	Stores a record at a frame index, spilling it to the cache folder when it exceeds the threshold.
-	@discussion	Introduced in FxGrip 0.1.0. A spill failure logs and stores the record inline. Overwriting a
-				previously spilled record removes its orphaned cache file.
+	@discussion	Introduced in FxGrip 0.1.0. A spill failure logs and stores the record inline. Each spill
+				writes a new file, because a duplicate of the effect may refer to the replaced record's
+				file. The replaced file is deleted when only this store refers to it.
 	@result		YES when the record is stored; NO when record is nil.
 */
 - (BOOL)setRecord:(nonnull NSObject<NSSecureCoding, NSCopying> *)record atIndex:(NSInteger)index
@@ -246,45 +300,31 @@
 												 requiringSecureCoding:YES
 																 error:NULL];
 		if ((NSInteger)archived.length > threshold) {
-			NSString *name = [NSString stringWithFormat:@"%ld.%@", (long)index, kFxGripFrameDataFileExtension];
+			NSString *name = [NSString stringWithFormat:@"%ld-%@.%@", (long)index, NSUUID.UUID.UUIDString, kFxGripFrameDataFileExtension];
 			NSURL *fileURL = [folderURL URLByAppendingPathComponent:name isDirectory:NO];
 			[NSFileManager.defaultManager createDirectoryAtURL:folderURL
 								   withIntermediateDirectories:YES
 													attributes:nil
 														 error:NULL];
 			if ([archived writeToURL:fileURL atomically:YES]) {
-				[self setObject:@{kFxGripFrameDataKey_SpillFile: name,
-								  kFxGripFrameDataKey_SpillLength: @(archived.length)}
-						 forKey:@(index)];
+				[self replaceValueAtIndex:index
+								withValue:@{kFxGripFrameDataKey_SpillFile: name,
+											kFxGripFrameDataKey_SpillLength: @(archived.length)}
+						   ownedSpillName:name];
 				return YES;
 			}
 			NSLog(@"%s Error: could not spill frame %ld to %@; storing inline.", __func__, (long)index, fileURL.path);
 		}
 	}
 
-	// An inline overwrite of a previously spilled record must not orphan its cache file.
-	id previous = [self objectForKey:@(index)];
-	if ([self isSpillMarker:previous]) {
-		NSURL *previousURL = [self spillFileURLForName:((NSDictionary*)previous)[kFxGripFrameDataKey_SpillFile]];
-		if (previousURL != nil) {
-			[NSFileManager.defaultManager removeItemAtURL:previousURL error:NULL];
-		}
-	}
-	[self setObject:record forKey:@(index)];
+	[self replaceValueAtIndex:index withValue:record ownedSpillName:nil];
 	return YES;
 }
 
-/*! @abstract Removes the record at a frame index and its cache file when spilled. */
+/*! @abstract Removes the record at a frame index, and its cache file when only this store refers to it. */
 - (void)removeRecordAtIndex:(NSInteger)index
 {
-	id stored = [self objectForKey:@(index)];
-	if ([self isSpillMarker:stored]) {
-		NSURL *fileURL = [self spillFileURLForName:((NSDictionary*)stored)[kFxGripFrameDataKey_SpillFile]];
-		if (fileURL != nil) {
-			[NSFileManager.defaultManager removeItemAtURL:fileURL error:NULL];
-		}
-	}
-	[self removeObjectForKey:@(index)];
+	[self replaceValueAtIndex:index withValue:nil ownedSpillName:nil];
 }
 
 /*! @abstract The stored frame indexes in ascending order. */

@@ -206,7 +206,8 @@ kernel's primaries and convert the kernel's output back into the destination.
   ``kFxGripError_KernelLayoutMalformed``.
 - The reflection JSON breaks the contract: no entry point or two, a stage other than compute,
   a bound entry-point parameter, a constant buffer that is not a struct, two uniforms buffers, a
-  `GripTile` of another size, a texture that is not 2D, a texture access other than read and
+  `GripTile` of another size, a uniforms member that ends past its buffer, a number that is not
+  whole or is above 4,294,967,295, a texture that is not 2D, a texture access other than read and
   readWrite, no read-write texture or two, a non-scalar specialization constant, or a binding
   kind outside the contract → ``kFxGripError_KernelLayoutInvalid``.
 - The Metal source or the reflection JSON is missing, malformed, or invalid →

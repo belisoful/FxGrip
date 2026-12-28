@@ -61,7 +61,7 @@ The tags API also resolves a tag to a preset definition and applies it. `presetD
 
 ``FxGripMeta`` owns the manager. The extension registers the hidden `InstanceMeta` parameter, loads the manager from the document when the effect is added, seeds a record for each parameter as it is created, applies target presets on parameter changes, and persists the manager on flush.
 
-Configuration transfer is additive. A value already present in a record, including a customization restored from the document, is kept, and the configuration supplies a default for an absent entry only. Target-preset definitions therefore live in the instance storage and are customizable per instance.
+Configuration transfer is additive. A value already present in a record, including a customization restored from the document, is kept, and the configuration supplies a default for an absent entry only. Each configured tag and meta key is added to a record once: the record lists it under `kFxMetaProperty_SeededTags` or `kFxMetaProperty_SeededMeta`, so one that is removed later stays removed when the document reopens. Target-preset definitions therefore live in the instance storage and are customizable per instance.
 
 Activation follows the plist `manageMeta` boolean, which defaults to YES, through the standard extension loading path. A plug-in opts out with `manageMeta` set to NO. The effect reads the loaded manager through `meta` and its presence through `hasMeta`. The <doc:Meta> extension page covers activation in the extension system.
 

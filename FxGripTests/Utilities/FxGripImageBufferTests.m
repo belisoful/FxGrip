@@ -1502,4 +1502,46 @@ static const NSUInteger kImageBufferTestGrayAlphaFormatCount = 5;
 	[self assertOpaqueAlphaSurvivesCompression:FxGripCompressionHEIC quality:0.95f];
 }
 
+/*! @abstract A buffer longer than a Metal texture can be keeps its pixels and makes no texture. */
+- (void)testABufferLongerThanATextureMakesNoTexture
+{
+	id<MTLDevice> device = [self metalDevice];
+	XCTSkipIf(device == nil, @"No Metal device.");
+	NSMutableData *pixels = [NSMutableData dataWithLength:16385];
+	FxGripImageBuffer *wide = [FxGripImageBuffer.alloc initWithBytes:pixels.bytes rowBytes:16385 width:16385 height:1
+															 format:FxGripPixelFormatGray8U compression:FxGripCompressionNone];
+	FxGripImageBuffer *longest = [FxGripImageBuffer.alloc initWithBytes:pixels.bytes rowBytes:16384 width:16384 height:1
+																format:FxGripPixelFormatGray8U compression:FxGripCompressionNone];
+
+	XCTAssertNotNil(wide);
+	XCTAssertNil([wide newTextureWithDevice:device]);
+	XCTAssertEqual([longest newTextureWithDevice:device].width, 16384u);
+}
+
+/*! @abstract An archive whose sides multiply past the integer range to its stated length is refused. */
+- (void)testAnArchiveWhoseSizeOverflowsIsRefused
+{
+	NSData *pixels = [NSMutableData dataWithLength:64];
+	for (NSArray<NSNumber *> *sides in @[@[@(1LL << 32), @(1LL << 32), @0], @[@((1LL << 62) + 4), @4, @64], @[@0, @4, @0]]) {
+		NSData *archive = [self archiveWithIntegerFields:@{kImageBufferCoderKey_Version: @1,
+														   kImageBufferCoderKey_Width: sides[0],
+														   kImageBufferCoderKey_Height: sides[1],
+														   kImageBufferCoderKey_Format: @(FxGripPixelFormatRGBA8U),
+														   kImageBufferCoderKey_Compression: @(FxGripCompressionNone),
+														   kImageBufferCoderKey_Length: sides[2]}
+												 payload:pixels];
+
+		XCTAssertNil([self unarchivedBufferFromData:archive], @"%@", sides);
+	}
+}
+
+/*! @abstract Pixels whose stated sides overflow are refused before a byte is read. */
+- (void)testPixelsWhoseSizeOverflowsAreRefused
+{
+	uint8_t pixels[64] = { 0 };
+
+	XCTAssertNil([FxGripImageBuffer.alloc initWithBytes:pixels rowBytes:16 width:((NSUInteger)1 << 62) + 4 height:1
+												 format:FxGripPixelFormatRGBA8U compression:FxGripCompressionNone]);
+}
+
 @end

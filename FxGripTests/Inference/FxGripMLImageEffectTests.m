@@ -778,6 +778,32 @@ static CMTime FxGripMLCacheFrame(int64_t value)
 	XCTAssertTrue([signature containsString:@"strength"]);
 }
 
+/*! @abstract Values that differ in content or type have different signatures, and equal ones have the same. */
+- (void)testTheSignatureTellsParameterValuesApart
+{
+	NSMutableData *one = [NSMutableData dataWithLength:4096];
+	NSMutableData *other = [NSMutableData dataWithLength:4096];
+	((uint8_t *)other.mutableBytes)[2048] = 1;
+	NSArray *values = @[@1, @1.0, @YES, @"1", @0.1, @(nextafter(0.1, 1.0)), one, other, @[@"a", @"b"], @[@"a, b"], @[@[@"a"], @"b"],
+						@{@"a": @1}, @{@"a": @2}, [NSDate dateWithTimeIntervalSinceReferenceDate:0.0], [NSDate dateWithTimeIntervalSinceReferenceDate:0.25],
+						NSNull.null, [NSValue valueWithPoint:NSMakePoint(1, 2)], [NSValue valueWithPoint:NSMakePoint(1, 3)]];
+	NSMutableSet<NSString *> *signatures = [NSMutableSet set];
+	for (id value in values) {
+		self.effect.stagedParameters = @{ @"value": value };
+		NSString *signature = [self.effect cacheSignatureForParametersAtTime:FxGripMLTestTime()];
+		XCTAssertFalse([signatures containsObject:signature], @"%@", value);
+		[signatures addObject:signature];
+
+		self.effect.stagedParameters = @{ @"value": [value copy] };
+		XCTAssertEqualObjects([self.effect cacheSignatureForParametersAtTime:FxGripMLTestTime()], signature);
+	}
+
+	self.effect.stagedParameters = @{ @"a": @"1", @"b": @"2" };
+	NSString *two = [self.effect cacheSignatureForParametersAtTime:FxGripMLTestTime()];
+	self.effect.stagedParameters = @{ @"a": @"1;\n    b = 2" };
+	XCTAssertNotEqualObjects([self.effect cacheSignatureForParametersAtTime:FxGripMLTestTime()], two);
+}
+
 #pragma mark The image input seam
 
 /*! @abstract imageInputForSourceTile: reports a missing-input error without a tile. */

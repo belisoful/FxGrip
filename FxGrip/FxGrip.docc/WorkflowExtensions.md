@@ -17,7 +17,8 @@ distributed notification:
 - ``FxGripWorkflowMailbox`` is the shared folder: one ``FxGripWorkflowInstanceRecord`` per live
   plug-in instance, an inbox per plug-in for documents to apply, an outbox for documents a plug-in
   published, and the extension's presence record. A message is one property-list file written
-  atomically.
+  atomically. A record whose date lies further from now than the asked age, in the past or in the
+  future, is stale, and so is a record without a date.
 - ``FxGripWorkflowRelay`` is the plug-in-side extension. The loader installs it when the `workflow`
   plugin property (``kProPlugPlugInX_WorkflowProperty``) is `YES` or a settings dictionary.
 - `FxGripWorkflowClient` and `FxGripWorkflowViewController`, in the `FxGripWorkflow` companion

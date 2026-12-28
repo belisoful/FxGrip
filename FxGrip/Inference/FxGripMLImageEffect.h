@@ -146,7 +146,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSInteger)cacheFrameIndexForTime:(CMTime)time;
 
 /*! The cache-validity signature. Defaults to the backend identifier and the frame's parameters;
-	a change clears the cache. */
+	a change clears the cache. Every parameter value is written out exactly, and data and coded
+	objects as a digest of their content, so a parameter value must have a stable archive. */
 - (NSString *)cacheSignatureForParametersAtTime:(CMTime)time;
 
 /*!

@@ -43,6 +43,10 @@ static unsigned long FxGripCurvePreparePoints(const float (*points)[2], unsigned
 	if (fold) {
 		for (unsigned long i = 0; i < count; i++) {
 			pts[i].x -= floorf(pts[i].x);
+			// A negative x too small to change 1 folds to 1, which is the 0 of the next turn.
+			if (pts[i].x >= 1.0f) {
+				pts[i].x = 0.0f;
+			}
 		}
 	}
 	qsort(pts, count, sizeof(FxGripCurvePoint), FxGripCurveCompare);

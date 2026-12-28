@@ -339,4 +339,26 @@
 	[self invalidReadingBlurEditedBy:^(NSMutableDictionary *root) { [self globalNamed:@"TAPS" in:root][@"type"][@"scalarType"] = @"int64"; }];
 }
 
+/*! @abstract A uniforms member that ends past the buffer is invalid, whether its size or its type reaches out. */
+- (void)testAMemberOutsideTheUniformsIsInvalid
+{
+	for (NSDictionary *range in @[@{ @"offset": @48, @"size": @4 }, @{ @"offset": @0, @"size": @49 }, @{ @"offset": @46, @"size": @1 },
+								  @{ @"offset": @(1LL << 40), @"size": @4 }, @{ @"offset": @1e30, @"size": @4 }]) {
+		[self invalidReadingBlurEditedBy:^(NSMutableDictionary *root) {
+			NSMutableDictionary *radius = [self globalNamed:@"uniforms" in:root][@"type"][@"elementType"][@"fields"][0];
+			XCTAssertEqualObjects(radius[@"name"], @"radius");
+			radius[@"binding"][@"offset"] = range[@"offset"];
+			radius[@"binding"][@"size"] = range[@"size"];
+		}];
+	}
+}
+
+/*! @abstract A threadgroup whose thread count passes the integer range is invalid. */
+- (void)testAThreadgroupSizeThatOverflowsIsInvalid
+{
+	[self invalidReadingBlurEditedBy:^(NSMutableDictionary *root) {
+		root[@"entryPoints"][0][@"threadGroupSize"] = @[@(1LL << 31), @(1LL << 31), @4];
+	}];
+}
+
 @end

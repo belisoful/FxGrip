@@ -2685,4 +2685,47 @@ static NSData *FxGripEffectTestState(void)
 	XCTAssertEqualObjects([FxGripEffectTestEffect fxg_registrationForPluginUUID:@"DDDD0000-0000-0000-0000-000000000001"], @{});
 }
 
+- (void)askEffect:(FxGripEffectTestEffect *)effect forTheBoundsOfTile:(FxImageTile *)source
+{
+	FxRect rect = { 0, 0, 0, 0 };
+	[effect destinationImageRect:&rect
+					sourceImages:@[source]
+				destinationImage:[FxImageTile stubTileWithPixelBounds:(FxRect){ 0, 0, 16, 16 }]
+					 pluginState:FxGripEffectTestState()
+						  atTime:FxGripEffectTestTime(0, 1)
+						   error:NULL];
+}
+
+/*! @abstract The bounds request teaches the effect the full-resolution size and pixel aspect of its source. */
+- (void)testTheBoundsRequestStatesTheImageSize
+{
+	FxGripEffectTestEffect *effect = [self makeEffect];
+	XCTAssertTrue(CGSizeEqualToSize([[effect valueForKey:@"imageSize"] sizeValue], CGSizeZero));
+	XCTAssertEqual([[effect valueForKey:@"imagePixelAspect"] doubleValue], 1.0);
+
+	// Half resolution of a 1440 by 1080 image whose pixels are 4/3 as wide as they are high.
+	FxImageTile *source = [FxImageTile stubTileWithPixelBounds:(FxRect){ -360, -270, 360, 270 }];
+	source.pixelTransform = [FxMatrix44 stubMatrixWithScaleX:0.375 scaleY:0.5 translationX:0.0 translationY:0.0];
+	source.inversePixelTransform = [FxMatrix44 stubMatrixWithScaleX:1.0 / 0.375 scaleY:2.0 translationX:0.0 translationY:0.0];
+	[self askEffect:effect forTheBoundsOfTile:source];
+
+	NSSize size = [[effect valueForKey:@"imageSize"] sizeValue];
+	XCTAssertEqualWithAccuracy(size.width, 1920.0, 1e-6);
+	XCTAssertEqualWithAccuracy(size.height, 1080.0, 1e-6);
+	XCTAssertEqualWithAccuracy([[effect valueForKey:@"imagePixelAspect"] doubleValue], 4.0 / 3.0, 1e-9);
+}
+
+/*! @abstract An image the host turns or places in perspective states no size. */
+- (void)testATurnedImageStatesNoSize
+{
+	FxGripEffectTestEffect *effect = [self makeEffect];
+	FxImageTile *source = [FxImageTile stubTileWithPixelBounds:(FxRect){ -100, -100, 100, 100 }];
+	Matrix44Data turned = { { 0.8, -0.6, 0, 0 }, { 0.6, 0.8, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, 0, 1 } };
+	source.pixelTransform = [[FxMatrix44 alloc] initWithMatrix44Data:turned];
+	source.inversePixelTransform = [[FxMatrix44 alloc] initWithInverseOfFxMatrix:source.pixelTransform];
+	[self askEffect:effect forTheBoundsOfTile:source];
+
+	XCTAssertTrue(CGSizeEqualToSize([[effect valueForKey:@"imageSize"] sizeValue], CGSizeZero));
+}
+
 @end

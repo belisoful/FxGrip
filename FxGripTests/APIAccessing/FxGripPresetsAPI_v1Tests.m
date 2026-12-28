@@ -238,6 +238,8 @@ static BOOL FxGripPresetsTestTimesEqual(CMTime lhs, CMTime rhs)
 @property (nonatomic, strong) NSMutableDictionary<NSNumber *, id> *parameters;
 @property (nonatomic, assign) BOOL hasMeta;
 @property (nonatomic, strong) FxGripMetaManager *meta;
+@property (nonatomic, assign) CGSize imageSize;
+@property (nonatomic, assign) double imagePixelAspect;
 @end
 
 @implementation FxGripPresetsTestStubEffect
@@ -498,6 +500,72 @@ static BOOL FxGripPresetsTestTimesEqual(CMTime lhs, CMTime rhs)
 	XCTAssertEqual(self.tagsAPI.appliedSource, FxGripPresetSourceFile);
 	XCTAssertEqualObjects(self.tagsAPI.appliedTag, @"look");
 	XCTAssertEqual(self.tagsAPI.appliedFlags, (FxGripParameterPresetFlags)kFxParameterPreset_Default);
+}
+
+/*! The values the tags core receives for an angle, a point, and a number from a framework's file. */
+- (NSDictionary *)appliedValuesFromFramework:(NSString *)framework error:(NSError **)error
+{
+	self.dynamicAPI.typesByParameter[@10] = @(FxParameterType_Angle);
+	self.dynamicAPI.typesByParameter[@11] = @(FxParameterType_Point);
+	FxGripPreset *preset = [self compatiblePreset];
+	preset.framework = framework;
+	preset.parameterValues = @{@"10": @180.0, @"11": @{@"x": @720.0, @"y": @270.0}, @"12": @90.0};
+	*error = [self.api setPreset:preset options:kFxParameterPreset_Default atTime:FxGripPresetsTestTime()];
+	XCTAssertEqualObjects(preset.parameterValues[@"10"], @180.0, @"the preset keeps the values of its file");
+	return self.tagsAPI.appliedPreset[kFxParameterProperty_TargetPresetValues];
+}
+
+/*! @abstract AEGrip angles in degrees and points in layer pixels reach the host as radians and fractions. */
+- (void)testAnAEGripPresetIsConvertedToTheHostsUnits
+{
+	self.effect.imageSize = CGSizeMake(1920.0, 1080.0);
+	self.effect.imagePixelAspect = 4.0 / 3.0;	// a 1440 by 1080 layer
+	NSError *error = nil;
+	NSDictionary *values = [self appliedValuesFromFramework:@"AEGrip" error:&error];
+
+	XCTAssertNil(error);
+	XCTAssertEqualWithAccuracy([values[@"10"] doubleValue], M_PI, 1e-12);
+	XCTAssertEqualWithAccuracy([values[@"11"][@"x"] doubleValue], 0.5, 1e-12);
+	XCTAssertEqualWithAccuracy([values[@"11"][@"y"] doubleValue], 0.25, 1e-12);
+	XCTAssertEqualObjects(values[@"12"], @90.0, @"a plain number has no unit");
+}
+
+/*! @abstract OfxGrip points count square pixels. */
+- (void)testAnOfxGripPresetIsConvertedToTheHostsUnits
+{
+	self.effect.imageSize = CGSizeMake(1920.0, 1080.0);
+	self.effect.imagePixelAspect = 4.0 / 3.0;
+	NSError *error = nil;
+	NSDictionary *values = [self appliedValuesFromFramework:@"OfxGrip" error:&error];
+
+	XCTAssertNil(error);
+	XCTAssertEqualWithAccuracy([values[@"10"] doubleValue], M_PI, 1e-12);
+	XCTAssertEqualWithAccuracy([values[@"11"][@"x"] doubleValue], 0.375, 1e-12);
+	XCTAssertEqualWithAccuracy([values[@"11"][@"y"] doubleValue], 0.25, 1e-12);
+}
+
+/*! @abstract Before the image size is known, pixel points are left out and reported, and the rest applies. */
+- (void)testPixelPointsAreLeftOutWithoutAnImageSize
+{
+	NSError *error = nil;
+	NSDictionary *values = [self appliedValuesFromFramework:@"AEGrip" error:&error];
+
+	XCTAssertEqual(error.code, kFxGripError_Preset);
+	XCTAssertEqual(self.tagsAPI.applyCount, 1u);
+	XCTAssertNil(values[@"11"]);
+	XCTAssertEqualWithAccuracy([values[@"10"] doubleValue], M_PI, 1e-12);
+}
+
+/*! @abstract FxGrip, FxFactory, and unnamed files hold the host's units already. */
+- (void)testAPresetInTheHostsUnitsIsAppliedAsItIs
+{
+	for (NSString *framework in @[@"FxGrip", @"FxFactory", @""]) {
+		NSError *error = nil;
+		NSDictionary *values = [self appliedValuesFromFramework:framework.length ? framework : nil error:&error];
+
+		XCTAssertNil(error);
+		XCTAssertEqualObjects(values, (@{@"10": @180.0, @"11": @{@"x": @720.0, @"y": @270.0}, @"12": @90.0}));
+	}
 }
 
 /*! @abstract setPreset:options:atTime: requests the values, tags, and meta sections by default. */

@@ -74,8 +74,8 @@ id<MTLTexture> texture = [FxGripTextImage textureForAttributedString:string
                                                               device:device];
 ```
 
-The method returns nil when the text is empty, the device is nil, or texture allocation
-fails. `textureForAttributedString:padding:options:device:` adds two options:
+The method returns nil when the text is empty, the device is nil, a side with its padding is
+longer than `kFxGripMaxTextureSide` (16,384 pixels), or texture allocation fails. `textureForAttributedString:padding:options:device:` adds two options:
 
 - `FxGripTextImageTopFirst` → row 0 is the top of the text.
 - `FxGripTextImageLinear` → an RGBA16Float texture with linear values, for a shader that renders

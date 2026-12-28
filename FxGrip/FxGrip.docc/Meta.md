@@ -26,7 +26,10 @@ The extension owns the manager's lifecycle across the effect lifecycle:
 As each parameter registers, the extension transfers the configuration's tags, meta entries,
 reset value, and target-preset definitions into the manager's per-instance record. The
 transfer is additive: entries already present, including customizations restored from the
-document, are kept, and the configuration fills only absent entries. Target-preset
+document, are kept, and the configuration fills only absent entries. Each configured tag and
+meta key is added once, and the record lists what it received. A tag removed at run time
+therefore stays removed when the document reopens, while a tag that a newer plug-in version
+declares still arrives. A document from before the list receives its configured tags once more. Target-preset
 definitions therefore live in the instance storage and are customizable per instance.
 
 When the effect is added to the document, the extension reads the stored manager. When the

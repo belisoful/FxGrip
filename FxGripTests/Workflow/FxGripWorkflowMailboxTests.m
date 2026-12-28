@@ -210,4 +210,63 @@ static NSString *const kMailboxTestPlugin = @"aaaaaaaa-1111-2222-3333-4444444444
 	XCTAssertEqualObjects(FxGripWorkflowMailboxDidChangeNotification, @"com.belisoful.FxGrip.workflow.changed");
 }
 
+/*! Writes a record's file by hand, under a name and with fields of the test's choice. */
+- (NSURL *)writeRecordNamed:(NSString *)name fields:(NSDictionary *)fields
+{
+	FxGripWorkflowInstanceRecord *record = [[FxGripWorkflowInstanceRecord alloc] initWithPluginUUID:kMailboxTestPlugin sessionID:1];
+	XCTAssertTrue([self.mailbox writeInstanceRecord:record error:NULL]);
+	NSURL *folder = nil;
+	for (NSURL *url in [NSFileManager.defaultManager enumeratorAtURL:self.rootURL includingPropertiesForKeys:nil options:0 errorHandler:nil]) {
+		if ([url.lastPathComponent isEqualToString:record.recordName]) {
+			folder = url.URLByDeletingLastPathComponent;
+		}
+	}
+	XCTAssertTrue([self.mailbox removeInstanceRecord:record error:NULL]);
+	NSMutableDictionary *dictionary = [record.dictionaryRepresentation mutableCopy];
+	[dictionary addEntriesFromDictionary:fields];
+	NSURL *file = [folder URLByAppendingPathComponent:name isDirectory:NO];
+	XCTAssertTrue([dictionary writeToURL:file error:NULL]);
+	return file;
+}
+
+/*! @abstract The stale file itself is removed, not the live record its contents name. */
+- (void)testRemovingAStaleFileLeavesTheRecordItNames
+{
+	NSURL *stale = [self writeRecordNamed:@"copied.plist" fields:@{ @"lastSeen": [NSDate dateWithTimeIntervalSinceNow:-100] }];
+	FxGripWorkflowInstanceRecord *live = [[FxGripWorkflowInstanceRecord alloc] initWithPluginUUID:kMailboxTestPlugin sessionID:1];
+	XCTAssertTrue([self.mailbox writeInstanceRecord:live error:NULL]);
+
+	XCTAssertEqual([self.mailbox removeInstanceRecordsStaleAfter:50], (NSUInteger)1);
+
+	XCTAssertFalse([NSFileManager.defaultManager fileExistsAtPath:stale.path]);
+	XCTAssertEqualObjects(self.mailbox.instanceRecords, @[live]);
+}
+
+/*! @abstract A date in the future or no date at all is stale. */
+- (void)testADateInTheFutureIsStale
+{
+	FxGripWorkflowInstanceRecord *record = [[FxGripWorkflowInstanceRecord alloc] initWithPluginUUID:kMailboxTestPlugin sessionID:1];
+	record.lastSeen = [NSDate dateWithTimeIntervalSinceNow:3600];
+	XCTAssertTrue([record isStaleAfter:60]);
+	record.lastSeen = [NSDate dateWithTimeIntervalSinceNow:5];
+	XCTAssertFalse([record isStaleAfter:60], @"two clocks may differ a little");
+
+	[self writeRecordNamed:@"undated.plist" fields:@{ @"lastSeen": @"yesterday" }];
+	XCTAssertEqual([self.mailbox removeInstanceRecordsStaleAfter:60], (NSUInteger)1);
+}
+
+/*! @abstract Identifiers of another class than a number read as 0. */
+- (void)testIdentifiersThatAreNotNumbersReadAsZero
+{
+	NSDictionary *fields = @{ @"sessionID": @[], @"documentID": @{}, @"processIdentifier": NSDate.date };
+	[self writeRecordNamed:@"odd.plist" fields:fields];
+
+	FxGripWorkflowInstanceRecord *record = self.mailbox.instanceRecords.firstObject;
+
+	XCTAssertNotNil(record);
+	XCTAssertEqual(record.sessionID, (UInt64)0);
+	XCTAssertEqual(record.documentID, (NSUInteger)0);
+	XCTAssertEqual(record.processIdentifier, 0);
+}
+
 @end

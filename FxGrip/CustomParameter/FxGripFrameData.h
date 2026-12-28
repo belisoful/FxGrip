@@ -44,14 +44,21 @@ static const NSInteger kFxGripFrameDataNeverSpill = -1;
 				persist with the store.
 
 	Storage is size-gated. A record whose secure-coded archive exceeds
-	`spillThreshold` is written to
-	`<cacheURL>/<instanceUUID>/<index>.fxframe` and a small marker takes its
-	place in the parameter, so the host document carries only the manifest;
+	`spillThreshold` is written to a new file,
+	`<cacheURL>/<instanceUUID>/<index>-<UUID>.fxframe`, and a small marker takes
+	its place in the parameter, so the host document carries only the manifest;
 	smaller records stay inline. `cacheURL` is machine-local state the
 	owner configures after decode and is never encoded; without it nothing
 	spills and everything stays inline. A document opened where the cache
 	files are absent returns nil for spilled records, and the caller
 	re-simulates.
+
+	A duplicate of an effect, a saved project, and an undo state refer to the
+	same files as the store they came from. A spill file is therefore never
+	rewritten, and a store deletes a file only while no archive or copy of the
+	store has been made since it wrote the file. Files left behind go with the
+	media folder. A stored folder or file name that is not a plain name is
+	refused, so a project cannot name a file outside the folder.
 
 	The spill home is the PROJECT MEDIA FOLDER
 	(attachProjectMediaCacheForEffect:), which the host deletes with its
@@ -92,7 +99,8 @@ static const NSInteger kFxGripFrameDataNeverSpill = -1;
 @property (assign, nonatomic) NSInteger spillThreshold;
 
 /*! A stable identity naming this store's cache subfolder; created on first use and
-	persisted with the store. */
+	persisted with the store. 1 to 64 ASCII letters, digits, hyphens, and underscores;
+	a stored identity of any other form is replaced. */
 @property (readonly, nonnull, nonatomic) NSString *instanceUUID;
 
 /*! The record at a frame index, loading a spilled record from the cache folder.
@@ -103,7 +111,7 @@ static const NSInteger kFxGripFrameDataNeverSpill = -1;
 	threshold and a cache URL is set. */
 - (BOOL)setRecord:(nonnull NSObject<NSSecureCoding, NSCopying> *)record atIndex:(NSInteger)index;
 
-/*! Removes the record and its cache file. */
+/*! Removes the record, and its cache file when no archive or copy refers to it. */
 - (void)removeRecordAtIndex:(NSInteger)index;
 
 /*! The stored frame indexes, ascending. */

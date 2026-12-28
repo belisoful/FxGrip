@@ -119,8 +119,11 @@ its button, and a button press runs its action through the provider.
 FxFactory provider casts. ``FxGripLicenseStatusIsLicensed`` names the three that unlock the
 plugin: Licensed, Trial, and OfflineGrace.
 
-The extension caches the status. The render path reads the cache and never waits on a store, so
-Compressor, render farms, and offline machines behave the same. The cache updates when the
+The extension caches the status. The render path never waits on a store, so
+Compressor, render farms, and offline machines behave the same. A trial, an offline grace period,
+and a license whose entitlement has an `expiresAt` can end without a report. For these the
+extension asks the provider's cache again at the end date and once a minute, and applies a changed
+status on the main thread. Any other status stands until the provider reports. The cache also updates when the
 provider reports a change through its observation or a completion, on whatever thread that
 happens: the extension writes the toggle out of band, applies the button flags, calls the
 effect's `licensingStatusDidChange:` hook (which calls `setLicenseState:`), and posts

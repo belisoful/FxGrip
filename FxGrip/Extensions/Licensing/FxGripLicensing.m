@@ -54,6 +54,14 @@ NSString *const FxGripLicensingSubjectKey		= @"FxGripLicensingValue::Subject";
 NSString *const FxGripLicensingMessageKey		= @"FxGripLicensingValue::Message";
 NSString *const FxGripLicensingErrorKey			= @"FxGripLicensingValue::Error";
 
+/*! The seconds a status that can end by itself is kept before the provider is asked again. */
+static const NSTimeInterval kFxGripLicensingTimedStatusInterval = 60.0;
+
+@interface FxGripLicensing ()
+/*! The seconds a trial, an offline grace period, or a license with an end date is kept. */
+@property (nonatomic) NSTimeInterval timedStatusInterval;
+@end
+
 /*! Parses "major.minor.patch"; missing components read as zero. */
 static NSOperatingSystemVersion FxGripLicensingVersionFromString(NSString *string)
 {
@@ -144,6 +152,8 @@ static NSMutableDictionary<NSString *, Class> *FxGripLicensingProviderRegistry(v
 	BOOL _addedDeactivateButton;
 
 	NSNumber *_cachedStatus;
+	NSTimeInterval _statusDueAt;	// uptime at which a timed status is asked for again; 0 for never
+	NSDate *_statusEndsAt;
 	NSString *_observedProductID;
 }
 
@@ -216,6 +226,7 @@ static NSMutableDictionary<NSString *, Class> *FxGripLicensingProviderRegistry(v
 	self = [super init];
 	if (self) {
 		_provider = provider;
+		_timedStatusInterval = kFxGripLicensingTimedStatusInterval;
 	}
 	return self;
 }
@@ -289,8 +300,13 @@ static NSMutableDictionary<NSString *, Class> *FxGripLicensingProviderRegistry(v
 - (void)providerDidReportStatus:(FxGripLicenseStatus)status
 {
 	status = [self statusCoveringReleaseDate:status];
-	[self setCachedStatus:@(status)];
+	[self cacheProviderStatus:status];
+	[self applyStatus:status];
+}
 
+/*! Writes a status into the toggle and the buttons, and tells the effect and the observers. */
+- (void)applyStatus:(FxGripLicenseStatus)status
+{
 	FxGripOOBParameterAccess *__attribute__((unused)) accessor = [FxGripOOBParameterAccess access:self.effect];
 
 	[self setBoolValue:FxGripLicenseStatusIsLicensed(status)];
@@ -327,10 +343,13 @@ static NSMutableDictionary<NSString *, Class> *FxGripLicensingProviderRegistry(v
 
 - (FxGripLicenseStatus)licenseStatus
 {
+	BOOL changed = NO;
+	FxGripLicenseStatus current = FxGripLicenseStatusUnknown;
 	// The provider reports from its own thread; guard the lazy read-modify-write against it.
-	// All writes go through setCachedStatus:.
+	// All writes go through setCachedStatus: and cacheProviderStatus:.
 	@synchronized (self) {
-		if (_cachedStatus == nil) {
+		NSNumber *previous = _cachedStatus;
+		if (previous == nil || self.cachedStatusIsDue) {
 			if (_provider == nil) {
 				return FxGripLicenseStatusUnknown;
 			}
@@ -340,16 +359,56 @@ static NSMutableDictionary<NSString *, Class> *FxGripLicensingProviderRegistry(v
 			} else {
 				status = [_provider licenseStatusForProduct:self.productID];
 			}
-			_cachedStatus = @([self statusCoveringReleaseDate:status]);
+			[self cacheProviderStatus:[self statusCoveringReleaseDate:status]];
+			changed = previous != nil && ![previous isEqualToNumber:_cachedStatus];
 		}
-		return _cachedStatus.integerValue;
+		current = _cachedStatus.integerValue;
 	}
+	if (changed) {
+		// A render may be asking, and the toggle and buttons are host calls, so they wait for the main thread.
+		__weak typeof(self) weakSelf = self;
+		dispatch_async(dispatch_get_main_queue(), ^{
+			__strong typeof(self) strongSelf = weakSelf;
+			if (strongSelf != nil) {
+				[strongSelf applyStatus:strongSelf.licenseStatus];
+			}
+		});
+	}
+	return current;
 }
 
+/*! Caches a status that stands until it is replaced; nil clears the cache. */
 - (void)setCachedStatus:(NSNumber *)status
 {
 	@synchronized (self) {
 		_cachedStatus = status;
+		_statusDueAt = 0;
+		_statusEndsAt = nil;
+	}
+}
+
+/*! Caches a status from the provider. A status that ends by itself is due to be asked for again. */
+- (void)cacheProviderStatus:(FxGripLicenseStatus)status
+{
+	NSDate *endsAt = FxGripLicenseStatusIsLicensed(status) ? self.entitlement.expiresAt : nil;
+	BOOL timed = status == FxGripLicenseStatusTrial || status == FxGripLicenseStatusOfflineGrace || endsAt != nil;
+	@synchronized (self) {
+		_cachedStatus = @(status);
+		_statusDueAt = timed ? NSProcessInfo.processInfo.systemUptime + self.timedStatusInterval : 0;
+		// An end the provider has let pass is its decision, so only an end still to come counts.
+		_statusEndsAt = endsAt.timeIntervalSinceNow > 0 ? endsAt : nil;
+	}
+}
+
+/*! YES when the cached status may have ended since the provider gave it. */
+- (BOOL)cachedStatusIsDue
+{
+	@synchronized (self) {
+		if (_statusDueAt == 0) {
+			return NO;
+		}
+		return NSProcessInfo.processInfo.systemUptime >= _statusDueAt
+			|| (_statusEndsAt != nil && _statusEndsAt.timeIntervalSinceNow <= 0);
 	}
 }
 

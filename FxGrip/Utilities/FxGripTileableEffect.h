@@ -213,6 +213,13 @@
 /*! The effect's out point on the timeline. */
 @property (readonly) CMTime effectOutPointOfTimeLine;
 
+/*! The full-resolution size of the image the effect was last asked about, in square pixels: the first source
+	image, or the output of a generator. CGSizeZero until the host first asks for the output bounds, and for an
+	image the host places in 3D. */
+@property (readonly) CGSize imageSize;
+/*! The width of a pixel of that image divided by its height. 1 until the size is known. */
+@property (readonly) double imagePixelAspect;
+
 /*! The numerator of the timeline frame rate. */
 @property (readonly) NSUInteger timelineFpsNumerator;
 /*! The denominator of the timeline frame rate. */

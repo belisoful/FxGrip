@@ -56,17 +56,18 @@ static NSRegularExpression *FxGripShaderIdentifierPattern(void)
 	return identifier;
 }
 
-static NSUInteger FxGripShaderLineAtLocation(NSString *source, NSUInteger location)
+/*! The number of line breaks from one location to a later one. */
+static NSUInteger FxGripShaderLineBreaks(NSString *source, NSUInteger from, NSUInteger to)
 {
-	NSUInteger line = 1;
-	NSRange search = NSMakeRange(0, location);
+	NSUInteger count = 0;
+	NSRange search = NSMakeRange(from, to - from);
 	NSRange found = [source rangeOfString:@"\n" options:NSLiteralSearch range:search];
 	while (found.location != NSNotFound) {
-		line += 1;
-		search = NSMakeRange(NSMaxRange(found), location - NSMaxRange(found));
+		count += 1;
+		search = NSMakeRange(NSMaxRange(found), to - NSMaxRange(found));
 		found = [source rangeOfString:@"\n" options:NSLiteralSearch range:search];
 	}
-	return line;
+	return count;
 }
 
 static BOOL FxGripShaderIsBoolean(id value)
@@ -737,13 +738,16 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 	NSError *failure = nil;
 
 	NSUInteger searchStart = 0;
+	NSUInteger line = 1;
+	NSUInteger lineLocation = 0;
 	while (failure == nil && searchStart < source.length) {
 		NSTextCheckingResult *opener = [FxGripShaderBlockOpener() firstMatchInString:source options:0
 																			 range:NSMakeRange(searchStart, source.length - searchStart)];
 		if (opener == nil) {
 			break;
 		}
-		NSUInteger line = FxGripShaderLineAtLocation(source, opener.range.location);
+		line += FxGripShaderLineBreaks(source, lineLocation, opener.range.location);
+		lineLocation = opener.range.location;
 		NSUInteger bodyStart = NSMaxRange(opener.range);
 		NSRange close = [source rangeOfString:@"*/" options:NSLiteralSearch range:NSMakeRange(bodyStart, source.length - bodyStart)];
 		if (close.location == NSNotFound) {

@@ -678,4 +678,22 @@ static NSString *FxGripShaderParameterBlock(NSString *parameter)
 	XCTAssertEqualObjects(error.domain, NSCocoaErrorDomain);
 }
 
+/*! @abstract The scan reads each part of the source once, and a late block still reports its own line. */
+- (void)testManyBlocksScanInLinearTimeAndReportTheirLines
+{
+	const NSUInteger count = 6000;
+	NSMutableString *source = [NSMutableString string];
+	for (NSUInteger index = 0; index < count; index++) {
+		[source appendString:@"float a;\nfloat b;\n"];
+		[source appendString:FxGripShaderBlock(@"{ }")];
+	}
+	NSDate *start = NSDate.date;
+	XCTAssertEqual([self scan:source].blockCount, count);
+	XCTAssertLessThan(-start.timeIntervalSinceNow, 15.0, @"counting lines from the start each time takes about a minute");
+
+	[source appendString:FxGripShaderBlock(@"{ broken")];
+	NSError *error = [self failureScanning:source code:kFxGripError_ShaderMetadataMalformed];
+	XCTAssertEqualObjects(error.userInfo[FxGripShaderMetadataErrorLineKey], @(count * 5 + 1));
+}
+
 @end

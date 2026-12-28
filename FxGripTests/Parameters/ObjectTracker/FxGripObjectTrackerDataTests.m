@@ -185,6 +185,22 @@ typedef struct {
 	XCTAssertEqualWithAccuracy(t.location.x, 0.30, 1e-9);
 }
 
+/*! @abstract A window of any stated length averages the samples there are, without counting through it. */
+- (void)testAHugeSmoothingWindowAveragesEverySample
+{
+	FxGripObjectTrackerData *data = [[FxGripObjectTrackerData alloc] init];
+	[data setSample:[self sampleAtX:0.0 width:0.2] atFrame:-5];
+	[data setSample:[self sampleAtX:0.2 width:0.2] atFrame:10];
+	[data setSample:[self sampleAtX:0.4 width:0.2] atFrame:5000];
+	for (NSNumber *smoothing in @[@NSIntegerMax, @(NSIntegerMax - 10), @5000]) {
+		data.smoothing = smoothing.integerValue;
+
+		FxGripObjectTrackerTransform t = {0};
+		XCTAssertTrue([data transform:&t atFrame:10]);
+		XCTAssertEqualWithAccuracy(t.location.x, 0.30, 1e-9);
+	}
+}
+
 - (FxGripObjectTrackerSample *)sampleWithCenterX:(CGFloat)cx centerY:(CGFloat)cy width:(CGFloat)w height:(CGFloat)h
 {
 	return [[FxGripObjectTrackerSample alloc] initWithBoundingBox:CGRectMake(cx - w / 2, cy - h / 2, w, h)

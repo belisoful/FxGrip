@@ -231,7 +231,9 @@ extern NSString *const _Nonnull FxGripLicensingErrorKey;
 				`upgradeAvailable` is YES. A release inside the window, an entitlement without a
 				window, or a provider without entitlements leaves the provider's status alone. */
 @property (readonly, nonatomic, nullable) NSDate *releaseDate;
-/*! The cached license status. Unknown without a provider. */
+/*! The cached license status. Unknown without a provider. A trial, an offline grace period, and a license whose
+	entitlement has an `expiresAt` end without a report, so the provider is asked again at that date and once a
+	minute. Any other status stands until the provider reports a change. */
 @property (readonly) FxGripLicenseStatus licenseStatus;
 /*! The status for a version, from the provider; Unknown when the provider cannot gate by version. */
 - (FxGripLicenseStatus)licenseStatusForVersion:(NSOperatingSystemVersion)version;
