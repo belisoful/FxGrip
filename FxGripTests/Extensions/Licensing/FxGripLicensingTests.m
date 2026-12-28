@@ -991,6 +991,38 @@
 	XCTAssertEqual(self.licensing.renderCount, (NSUInteger)1);
 }
 
+/*! @abstract The licensing watermark covers the same part of the picture when the host renders at half resolution. */
+- (void)testTheLicensingWatermarkCoversTheSamePartOfThePictureAtHalfResolution
+{
+	id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+	XCTSkipIf(device == nil, @"No Metal device.");
+	FxGripLicensing *licensing = [FxGripLicensing.alloc initWithProvider:self.provider];
+	for (FxGripWatermarkConfiguration *base in @[ licensing.unlicensedWatermarkConfiguration, licensing.trialWatermarkConfiguration ]) {
+		FxGripWatermarkConfiguration *configuration = [base copy];
+		configuration.text = @"Fx";
+		double covered[2] = { 0.0, 0.0 };
+		for (NSUInteger index = 0; index < 2; index++) {
+			const double scale = index == 0 ? 1.0 : 0.5;
+			FxImageTile *tile = [FxImageTile stubTileWithPixelBounds:(FxRect){ 0, 0, (SInt32)(480 * scale), (SInt32)(270 * scale) }
+														 pixelFormat:kCVPixelFormatType_128RGBAFloat device:device];
+			tile.pixelTransform = [FxMatrix44 stubMatrixWithScale:scale];
+			id<MTLTexture> texture = [tile metalTextureForDevice:device];
+			NSMutableData *pixels = [NSMutableData dataWithLength:texture.width * texture.height * sizeof(simd_float4)];
+			const MTLRegion region = MTLRegionMake2D(0, 0, texture.width, texture.height);
+			[texture replaceRegion:region mipmapLevel:0 withBytes:pixels.bytes bytesPerRow:texture.width * sizeof(simd_float4)];
+			NSError *error = nil;
+			XCTAssertTrue([licensing renderWatermark:configuration ontoImage:tile error:&error], @"%@", error);
+			[texture getBytes:pixels.mutableBytes bytesPerRow:texture.width * sizeof(simd_float4) fromRegion:region mipmapLevel:0];
+			const simd_float4 *pixel = pixels.bytes;
+			for (NSUInteger position = 0; position < texture.width * texture.height; position++) {
+				covered[index] += pixel[position].w / (double)(texture.width * texture.height);
+			}
+		}
+		XCTAssertGreaterThan(covered[0], 0.001, @"the watermark draws");
+		XCTAssertEqualWithAccuracy(covered[1] / covered[0], 1.0, 0.05);
+	}
+}
+
 /*! @abstract A settings-object watermark opt-out registers as present and is honored. */
 - (void)testASettingsObjectWatermarkOptOutIsHonored
 {

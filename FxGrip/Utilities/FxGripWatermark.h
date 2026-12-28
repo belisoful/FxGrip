@@ -56,6 +56,10 @@ typedef NS_ENUM(NSInteger, FxGripWatermarkCorner) {
 	@discussion Introduced in FxGrip 0.1.0. Carries the text, typography, and layout that
 				`FxGripWatermark` renders. A default instance draws a diagonally tiled,
 				semi-transparent watermark.
+
+				`fontSize`, `blur`, `tileSpacing`, and `inset` are lengths in image-space units. One unit
+				is one pixel when the host renders at full resolution, and half a pixel at half
+				resolution, so the watermark covers the same part of the picture at both.
 */
 @interface FxGripWatermarkConfiguration : NSObject <NSCopying>
 
@@ -65,7 +69,7 @@ typedef NS_ENUM(NSInteger, FxGripWatermarkCorner) {
 /*! The font name. Defaults to Helvetica. An unrecognized name falls back to the system font. */
 @property (copy, nonatomic) NSString *fontName;
 
-/*! The font point size. Defaults to 48. */
+/*! The font size, with one point as one image-space unit. Defaults to 48. */
 @property (nonatomic) CGFloat fontSize;
 
 /*! The text color. Defaults to white. */
@@ -78,7 +82,7 @@ typedef NS_ENUM(NSInteger, FxGripWatermarkCorner) {
 /*! The composite opacity, from 0.0 to 1.0. Defaults to 0.5. */
 @property (nonatomic) CGFloat opacity;
 
-/*! The shadow blur radius in pixels. Applies only when shadowColor is set. */
+/*! The shadow blur radius in image-space units. Applies only when shadowColor is set. */
 @property (nonatomic) CGFloat blur;
 
 /*! The drop-shadow color drawn under the text. nil draws no shadow. */
@@ -87,13 +91,13 @@ typedef NS_ENUM(NSInteger, FxGripWatermarkCorner) {
 /*! The layout style. Defaults to DiagonalTiled. */
 @property (nonatomic) FxGripWatermarkStyle style;
 
-/*! The gap in pixels between repeats for DiagonalTiled. Defaults to 80 by 80. */
+/*! The gap in image-space units between repeats for DiagonalTiled. Defaults to 80 by 80. */
 @property (nonatomic) CGSize tileSpacing;
 
 /*! The anchor corner for the Corner style. Defaults to BottomRight. */
 @property (nonatomic) FxGripWatermarkCorner corner;
 
-/*! The edge inset in pixels for the Corner style. Defaults to 24. */
+/*! The edge inset in image-space units for the Corner style. Defaults to 24. */
 @property (nonatomic) CGFloat inset;
 
 /*! A configuration with the given text and every other field at its default. */
@@ -146,20 +150,34 @@ typedef NS_ENUM(NSInteger, FxGripWatermarkCorner) {
 
 /*!
 	@method     watermarkImageForSize:device:
-	@abstract   Builds the watermark as a Core Image positioned in a frame of the given size.
+	@abstract   Builds the watermark for a full-resolution frame of the given size.
 	@param      pixelSize The frame size in pixels. The result is cropped to this rectangle.
 	@param      device The Metal device that backs text rasterization.
-	@discussion The image is opaque; the configuration's opacity is applied when the image is
+	@discussion Equal to `watermarkImageForSize:scale:device:` with a scale of 1.
+*/
+- (nullable CIImage *)watermarkImageForSize:(CGSize)pixelSize device:(id<MTLDevice>)device;
+
+/*!
+	@method     watermarkImageForSize:scale:device:
+	@abstract   Builds the watermark as a Core Image positioned in a frame of the given size and scale.
+	@param      pixelSize The frame size in pixels. The result is cropped to this rectangle.
+	@param      scale The frame's pixels per image-space unit: 1 at full resolution, 0.5 at half. A value
+					that is not positive and finite counts as 1.
+	@param      device The Metal device that backs text rasterization.
+	@discussion Introduced in FxGrip 0.1.0. Every length in the configuration is multiplied by the scale.
+				The image is opaque; the configuration's opacity is applied when the image is
 				composited. Returns nil when the text is empty or text generation fails.
 				Exposed so the generated image can be inspected without a render tile.
 */
-- (nullable CIImage *)watermarkImageForSize:(CGSize)pixelSize device:(id<MTLDevice>)device;
+- (nullable CIImage *)watermarkImageForSize:(CGSize)pixelSize scale:(CGFloat)scale device:(id<MTLDevice>)device;
 
 /*!
 	@method     renderOntoImageTile:error:
 	@abstract   Composites the configured watermark onto the destination tile.
 	@discussion The GPU blends the watermark over the tile's picture, in the tile's colorSpace. The
-				picture beside the watermark keeps its exact values. Returns NO and sets outError when
+				picture beside the watermark keeps its exact values. The configuration's lengths are
+				multiplied by the larger axis of the tile's `pixelScale`, so the watermark covers the same
+				part of the picture at each render resolution. Returns NO and sets outError when
 				the tile has no backing device or the Metal work fails. Returns YES with no change when
 				the text is empty. An effect that renders in linear light calls the colorInfo form.
 */

@@ -768,6 +768,170 @@
 	[self assertTile:tile column:80 row:45 isColor:(simd_float4){ 2.0f, 0.7506f, 0.5f, 1.0f } accuracy:0.02f];
 }
 
+/*! Where a watermark's ink lies on a 480 by 272 picture, in units of the picture. */
+typedef struct {
+	double area;	/*!< The summed alpha. */
+	double x, y;	/*!< The center of the ink. */
+	double spreadX, spreadY;	/*!< The standard deviation of the ink around its center. */
+	double left, bottom;	/*!< The first column and row with ink. */
+} FxGripInkMeasure;
+
+/*! The ink of a watermark drawn on a clear 480 by 272 picture that the host renders at a scale. */
+- (FxGripInkMeasure)inkOfWatermark:(FxGripWatermarkConfiguration *)configuration scaleX:(double)scaleX scaleY:(double)scaleY
+{
+	const FxRect bounds = { 0, 0, (SInt32)lround(480.0 * scaleX), (SInt32)lround(272.0 * scaleY) };
+	FxImageTile *tile = [self floatTileWithBounds:bounds imageBounds:bounds color:(simd_float4){ 0.0f, 0.0f, 0.0f, 0.0f }];
+	tile.pixelTransform = [FxMatrix44 stubMatrixWithScaleX:scaleX scaleY:scaleY translationX:0.0 translationY:0.0];
+	NSError *error = nil;
+	XCTAssertTrue([[FxGripWatermark watermarkWithConfiguration:configuration] renderOntoImageTile:tile error:&error], @"%@", error);
+
+	const NSUInteger width = tile.metalTexture.width, height = tile.metalTexture.height;
+	NSMutableData *pixels = [NSMutableData dataWithLength:width * height * sizeof(simd_float4)];
+	[tile.metalTexture getBytes:pixels.mutableBytes bytesPerRow:width * sizeof(simd_float4) fromRegion:MTLRegionMake2D(0, 0, width, height) mipmapLevel:0];
+	const simd_float4 *pixel = pixels.bytes;
+	double sum = 0.0, sumX = 0.0, sumY = 0.0, sumXX = 0.0, sumYY = 0.0;
+	double left = 480.0, bottom = 272.0;
+	for (NSUInteger row = 0; row < height; row++) {
+		for (NSUInteger column = 0; column < width; column++) {
+			const double ink = pixel[row * width + column].w;
+			const double x = (column + 0.5) / scaleX, y = (row + 0.5) / scaleY;
+			sum += ink;
+			sumX += ink * x;
+			sumY += ink * y;
+			sumXX += ink * x * x;
+			sumYY += ink * y * y;
+			if (ink > 0.5) {
+				left = MIN(left, column / scaleX);
+				bottom = MIN(bottom, row / scaleY);
+			}
+		}
+	}
+	XCTAssertGreaterThan(sum, 1.0, @"the watermark draws");
+	const double x = sumX / sum, y = sumY / sum;
+	return (FxGripInkMeasure){
+		.area = sum / (scaleX * scaleY), .x = x, .y = y,
+		.spreadX = sqrt(sumXX / sum - x * x), .spreadY = sqrt(sumYY / sum - y * y),
+		.left = left, .bottom = bottom,
+	};
+}
+
+/*! Two renders agree when the ink has the same area, spread, and place. Core Image moves an overlay with a fractional
+	edge to a whole pixel, so each render may be off by one of its own pixels. Half a unit allows for the edges of the letters. */
+- (void)assertInk:(FxGripInkMeasure)ink matches:(FxGripInkMeasure)full atScale:(double)scale message:(NSString *)message
+{
+	const double offset = 1.5 + 1.0 / scale;
+	XCTAssertEqualWithAccuracy(ink.area / full.area, 1.0, 0.03, @"area, %@", message);
+	XCTAssertEqualWithAccuracy(ink.spreadX / full.spreadX, 1.0, 0.03, @"width, %@", message);
+	XCTAssertEqualWithAccuracy(ink.spreadY / full.spreadY, 1.0, 0.03, @"height, %@", message);
+	XCTAssertEqualWithAccuracy(ink.x, full.x, offset, @"x, %@", message);
+	XCTAssertEqualWithAccuracy(ink.y, full.y, offset, @"y, %@", message);
+	XCTAssertEqualWithAccuracy(ink.left, full.left, offset + 1.0, @"left edge, %@", message);
+	XCTAssertEqualWithAccuracy(ink.bottom, full.bottom, offset + 1.0, @"bottom edge, %@", message);
+}
+
+/*! A watermark in one style, with a blurred shadow. */
+- (FxGripWatermarkConfiguration *)watermarkInStyle:(FxGripWatermarkStyle)style
+{
+	FxGripWatermarkConfiguration *configuration = [FxGripWatermarkConfiguration configurationWithText:@"TRIAL"];
+	configuration.style = style;
+	configuration.opacity = 1.0;
+	configuration.angleDegrees = 10.0;
+	configuration.fontSize = 60.0;
+	configuration.tileSpacing = CGSizeMake(40.0, 24.0);
+	configuration.inset = 36.0;
+	configuration.shadowColor = NSColor.blueColor;
+	configuration.blur = 8.0;
+	return configuration;
+}
+
+/*! @abstract One placement of the text covers the same part of the picture at reduced and enlarged render resolutions. */
+- (void)testAWatermarkCoversTheSamePartOfThePictureAtEachResolution
+{
+	XCTSkipIf(self.device == nil, @"No Metal device.");
+	for (NSNumber *style in @[ @(FxGripWatermarkStyleSingle), @(FxGripWatermarkStyleBanner), @(FxGripWatermarkStyleCorner) ]) {
+		FxGripWatermarkConfiguration *configuration = [self watermarkInStyle:style.integerValue];
+		FxGripInkMeasure full = [self inkOfWatermark:configuration scaleX:1.0 scaleY:1.0];
+		for (NSNumber *scale in @[ @0.25, @0.5, @0.75, @3.0 ]) {
+			FxGripInkMeasure ink = [self inkOfWatermark:configuration scaleX:scale.doubleValue scaleY:scale.doubleValue];
+			[self assertInk:ink matches:full atScale:scale.doubleValue message:[NSString stringWithFormat:@"style %@ at scale %@", style, scale]];
+		}
+	}
+}
+
+/*! The watermark's alpha on the picture at a scale, averaged to a 60 by 34 grid. */
+- (NSArray<NSNumber *> *)gridOfWatermark:(FxGripWatermarkConfiguration *)configuration scale:(double)scale
+{
+	const FxRect bounds = { 0, 0, (SInt32)lround(480.0 * scale), (SInt32)lround(272.0 * scale) };
+	FxImageTile *tile = [self floatTileWithBounds:bounds imageBounds:bounds color:(simd_float4){ 0.0f, 0.0f, 0.0f, 0.0f }];
+	tile.pixelTransform = [FxMatrix44 stubMatrixWithScale:scale];
+	XCTAssertTrue([[FxGripWatermark watermarkWithConfiguration:configuration] renderOntoImageTile:tile error:NULL]);
+	const NSUInteger width = tile.metalTexture.width, height = tile.metalTexture.height;
+	NSMutableData *pixels = [NSMutableData dataWithLength:width * height * sizeof(simd_float4)];
+	[tile.metalTexture getBytes:pixels.mutableBytes bytesPerRow:width * sizeof(simd_float4) fromRegion:MTLRegionMake2D(0, 0, width, height) mipmapLevel:0];
+	const simd_float4 *pixel = pixels.bytes;
+	const NSUInteger side = width / 60;
+	NSMutableArray<NSNumber *> *grid = [NSMutableArray array];
+	for (NSUInteger cell = 0; cell < 60 * 34; cell++) {
+		double sum = 0.0;
+		for (NSUInteger index = 0; index < side * side; index++) {
+			sum += pixel[(cell / 60 * side + index / side) * width + cell % 60 * side + index % side].w;
+		}
+		[grid addObject:@(sum / (side * side))];
+	}
+	return grid;
+}
+
+/*! @abstract The repeats of a tiled watermark stay in place at each render resolution, with no drift toward the edges. */
+- (void)testTheRepeatsOfATiledWatermarkStayInPlaceAtEachResolution
+{
+	XCTSkipIf(self.device == nil, @"No Metal device.");
+	FxGripWatermarkConfiguration *configuration = [self watermarkInStyle:FxGripWatermarkStyleDiagonalTiled];
+	NSArray<NSNumber *> *full = [self gridOfWatermark:configuration scale:1.0];
+	const double sum = [[full valueForKeyPath:@"@sum.self"] doubleValue];
+	XCTAssertGreaterThan(sum, 1.0);
+	for (NSNumber *scale in @[ @0.25, @0.5, @0.75, @3.0 ]) {
+		NSArray<NSNumber *> *grid = [self gridOfWatermark:configuration scale:scale.doubleValue];
+		double difference = 0.0;
+		for (NSUInteger index = 0; index < full.count; index++) {
+			difference += fabs(grid[index].doubleValue - full[index].doubleValue);
+		}
+		XCTAssertLessThan(difference / sum, 0.06, @"scale %@", scale);
+	}
+}
+
+/*! @abstract The inset keeps a corner watermark the same distance from the picture's edges at half resolution. */
+- (void)testTheInsetOfACornerWatermarkFollowsTheResolution
+{
+	XCTSkipIf(self.device == nil, @"No Metal device.");
+	FxGripWatermarkConfiguration *configuration = [self watermarkInStyle:FxGripWatermarkStyleCorner];
+	configuration.text = @"\u2588";
+	configuration.fontName = @"Menlo";
+	configuration.shadowColor = nil;
+	configuration.corner = FxGripWatermarkCornerBottomLeft;
+	FxGripInkMeasure full = [self inkOfWatermark:configuration scaleX:1.0 scaleY:1.0];
+	FxGripInkMeasure half = [self inkOfWatermark:configuration scaleX:0.5 scaleY:0.5];
+	XCTAssertEqualWithAccuracy(full.left, 36.0, 1.0);
+	XCTAssertEqualWithAccuracy(half.left, full.left, 2.0);
+	XCTAssertEqualWithAccuracy(half.bottom, full.bottom, 2.0);
+}
+
+/*! @abstract The larger scale of the two axes sets the size, so non-square pixels leave the letters' proportions in pixels. */
+- (void)testAWatermarkTakesTheLargerScaleOfTheTwoAxes
+{
+	XCTSkipIf(self.device == nil, @"No Metal device.");
+	FxGripWatermarkConfiguration *configuration = [self watermarkInStyle:FxGripWatermarkStyleCorner];
+	FxGripInkMeasure full = [self inkOfWatermark:configuration scaleX:1.0 scaleY:1.0];
+	const simd_double2 scales[2] = { { 0.75, 1.0 }, { 1.0, 0.75 } };
+	for (NSUInteger index = 0; index < 2; index++) {
+		const simd_double2 scale = scales[index];
+		FxGripInkMeasure ink = [self inkOfWatermark:configuration scaleX:scale.x scaleY:scale.y];
+		XCTAssertEqualWithAccuracy(ink.spreadX * scale.x, full.spreadX, 1.0);
+		XCTAssertEqualWithAccuracy(ink.spreadY * scale.y, full.spreadY, 1.0);
+		FxGripInkMeasure half = [self inkOfWatermark:configuration scaleX:scale.x / 2.0 scaleY:scale.y / 2.0];
+		[self assertInk:half matches:ink atScale:MIN(scale.x, scale.y) / 2.0 message:@"half of a non-square picture"];
+	}
+}
+
 /*! @abstract A linear tile whose color space carries a transfer curve, as a host reports it, takes linear values. */
 - (void)testDrawingOnALinearTileIgnoresTheTransferCurveOfItsColorSpace
 {

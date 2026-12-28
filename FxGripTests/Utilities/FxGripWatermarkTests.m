@@ -5,7 +5,7 @@
 	@date       2026-09-06
 	@header     FxGripWatermarkTests
 	@abstract   Unit tests for the FxGripWatermark configuration, presets, copy semantics, and generated image geometry.
-	@discussion Introduced in FxGrip 0.1.0. The tests cover the configuration defaults and presets, the value-copy semantics of the configuration and the watermark, and the extent of the Core Image each layout style generates. The GPU composite onto a render tile is verified in a host.
+	@discussion Introduced in FxGrip 0.1.0. The tests cover the configuration defaults and presets, the value-copy semantics of the configuration and the watermark, and the extent of the Core Image each layout style generates. The GPU composite onto a render tile is covered by FxTileImageFxGripTests.
 */
 
 #import <XCTest/XCTest.h>
@@ -150,6 +150,39 @@
 	XCTAssertNotNil(image);
 	// A corner badge occupies a fraction of the frame, not the whole width.
 	XCTAssertLessThan(image.extent.size.width, size.width);
+}
+
+/*! @abstract A frame at half scale carries the corner watermark at half its size and inset. */
+- (void)testTheScaleAppliesToTheTextAndTheInset
+{
+	FxGripWatermarkConfiguration *configuration = [FxGripWatermarkConfiguration configurationWithText:@"WATERMARK"];
+	configuration.style = FxGripWatermarkStyleCorner;
+	configuration.corner = FxGripWatermarkCornerBottomLeft;
+	FxGripWatermark *watermark = [FxGripWatermark watermarkWithConfiguration:configuration];
+	id<MTLDevice> noDevice = nil;
+	CGRect full = [watermark watermarkImageForSize:CGSizeMake(640, 480) scale:1.0 device:noDevice].extent;
+	CGRect half = [watermark watermarkImageForSize:CGSizeMake(320, 240) scale:0.5 device:noDevice].extent;
+	XCTAssertEqualWithAccuracy(full.origin.x, 24.0, 1.0);
+	XCTAssertEqualWithAccuracy(half.origin.x, 12.0, 1.0);
+	XCTAssertEqualWithAccuracy(half.origin.y, 12.0, 1.0);
+	XCTAssertEqualWithAccuracy(half.size.width, full.size.width / 2.0, 3.0);
+	XCTAssertEqualWithAccuracy(half.size.height, full.size.height / 2.0, 3.0);
+	XCTAssertEqual(watermark.configuration.fontSize, 48.0, @"the configuration keeps its own lengths");
+}
+
+/*! @abstract A scale of 1, the form without a scale, and an unusable scale make the same image. */
+- (void)testAnUnusableScaleCountsAsFullResolution
+{
+	FxGripWatermarkConfiguration *configuration = [FxGripWatermarkConfiguration configurationWithText:@"WATERMARK"];
+	configuration.style = FxGripWatermarkStyleCorner;
+	FxGripWatermark *watermark = [FxGripWatermark watermarkWithConfiguration:configuration];
+	id<MTLDevice> noDevice = nil;
+	const CGSize size = CGSizeMake(640, 480);
+	CGRect expected = [watermark watermarkImageForSize:size device:noDevice].extent;
+	for (NSNumber *scale in @[ @1.0, @0.0, @(-1.0), @(NAN), @(INFINITY) ]) {
+		CGRect extent = [watermark watermarkImageForSize:size scale:scale.doubleValue device:noDevice].extent;
+		XCTAssertTrue(CGRectEqualToRect(extent, expected), @"scale %@", scale);
+	}
 }
 
 #pragma mark Dictionary form

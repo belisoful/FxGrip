@@ -185,6 +185,17 @@ static NSColor *FxGripWatermarkColor(NSDictionary *dictionary, NSString *key)
 	return copy;
 }
 
+/*! @abstract A copy with every length multiplied by the scale. */
+- (FxGripWatermarkConfiguration *)configurationScaledBy:(CGFloat)scale
+{
+	FxGripWatermarkConfiguration *scaled = [self copy];
+	scaled.fontSize = self.fontSize * scale;
+	scaled.blur = self.blur * scale;
+	scaled.tileSpacing = CGSizeMake(self.tileSpacing.width * scale, self.tileSpacing.height * scale);
+	scaled.inset = self.inset * scale;
+	return scaled;
+}
+
 @end
 
 
@@ -210,10 +221,9 @@ static NSColor *FxGripWatermarkColor(NSDictionary *dictionary, NSString *key)
 	return self;
 }
 
-/*! @abstract The rasterized text image, with the shadow color composited under it when set. */
-- (nullable CIImage *)textLayer
+/*! @abstract The configuration's text rasterized, with the shadow color composited under it when set. */
+- (nullable CIImage *)textLayerForConfiguration:(FxGripWatermarkConfiguration *)configuration
 {
-	FxGripWatermarkConfiguration *configuration = self.configuration;
 	CIImage *textImage = [CIImage createImageText:configuration.text
 										 fontName:configuration.fontName
 										 fontSize:configuration.fontSize
@@ -297,19 +307,18 @@ static NSColor *FxGripWatermarkColor(NSDictionary *dictionary, NSString *key)
 }
 
 /*!
-	@method		diagonalTiledImageFromText:frame:
+	@method		diagonalTiledImageFromText:frame:spacing:
 	@abstract	The text tiled across the frame on a grid and rotated 45 degrees.
 	@discussion	Introduced in FxGrip 0.1.0. The text seats inside a transparent cell that carries
-				the configured spacing as its own margin, so CIAffineTile repeats it evenly. */
-- (nullable CIImage *)diagonalTiledImageFromText:(CIImage *)text frame:(CGRect)frame
+				the spacing as its own margin, so CIAffineTile repeats it evenly. */
+- (nullable CIImage *)diagonalTiledImageFromText:(CIImage *)text frame:(CGRect)frame spacing:(CGSize)spacing
 {
-	FxGripWatermarkConfiguration *configuration = self.configuration;
 	CGRect extent = text.extent;
 	if (CGRectIsEmpty(extent) || CGRectIsInfinite(extent)) {
 		return nil;
 	}
-	CGFloat spacingX = MAX(configuration.tileSpacing.width, 0.0);
-	CGFloat spacingY = MAX(configuration.tileSpacing.height, 0.0);
+	CGFloat spacingX = MAX(spacing.width, 0.0);
+	CGFloat spacingY = MAX(spacing.height, 0.0);
 	CGFloat cellWidth = extent.size.width + spacingX;
 	CGFloat cellHeight = extent.size.height + spacingY;
 
@@ -332,28 +341,64 @@ static NSColor *FxGripWatermarkColor(NSDictionary *dictionary, NSString *key)
 	return [tiled imageByApplyingTransform:rotation];
 }
 
-/*!
-	@method		watermarkImageForSize:device:
-	@abstract	Builds the watermark image placed in a frame of the given pixel size.
-	@discussion	Introduced in FxGrip 0.1.0. The result is cropped to the frame and is opaque; the
-				opacity applies at composite time. Returns nil when the text is empty, the size is
-				not positive, or text generation fails. */
+/*! @abstract The watermark image placed in a full-resolution frame of the given pixel size. */
 - (nullable CIImage *)watermarkImageForSize:(CGSize)pixelSize device:(id<MTLDevice>)device
 {
-	FxGripWatermarkConfiguration *configuration = self.configuration;
+	return [self watermarkImageForSize:pixelSize scale:1.0 device:device];
+}
+
+/*!
+	@method		textLayerWithDensity:
+	@abstract	The text rasterized at a whole number of samples per image-space unit.
+	@discussion	Introduced in FxGrip 0.1.0. Core Image rounds the extent of a text image up to whole
+				samples. The extent here is the one at a density of 1 multiplied by the density, so the
+				layout around the text is the same at each density. */
+- (nullable CIImage *)textLayerWithDensity:(CGFloat)density
+{
+	CIImage *text = [self textLayerForConfiguration:self.configuration];
+	if (text == nil || density == 1.0) {
+		return text;
+	}
+	CGRect extent = CGRectApplyAffineTransform(text.extent, CGAffineTransformMakeScale(density, density));
+	CIImage *clear = [[CIImage imageWithColor:CIColor.clearColor] imageByCroppingToRect:extent];
+	CIImage *dense = [self textLayerForConfiguration:[self.configuration configurationScaledBy:density]];
+	return [[dense imageByCompositingOverImage:clear] imageByCroppingToRect:extent];
+}
+
+/*! The most samples per image-space unit the text is rasterized at. */
+static const CGFloat FxGripWatermarkMaximumDensity = 8.0;
+
+/*!
+	@method		watermarkImageForSize:scale:device:
+	@abstract	Builds the watermark image placed in a frame of the given pixel size and scale.
+	@discussion	Introduced in FxGrip 0.1.0. The watermark is laid out at full resolution, or at the next
+				whole multiple of it for an enlarged frame, and the finished layout is scaled to the frame.
+				Text laid out at the frame's own resolution would drift, because each repeat of the text
+				rounds to whole pixels. The result is cropped to the frame and is opaque; the
+				opacity applies at composite time. Returns nil when the text is empty, the size is
+				not positive, or text generation fails. */
+- (nullable CIImage *)watermarkImageForSize:(CGSize)pixelSize scale:(CGFloat)scale device:(id<MTLDevice>)device
+{
+	if (!isfinite(scale) || scale <= 0.0) {
+		scale = 1.0;
+	}
+	// The tolerance keeps a host's rounding error in a scale of 1 from doubling the density.
+	const CGFloat density = MIN(MAX(ceil(scale - 0.001), 1.0), FxGripWatermarkMaximumDensity);
+	const CGFloat pixelsPerSample = scale / density;
+	FxGripWatermarkConfiguration *configuration = [self.configuration configurationScaledBy:density];
 	if (configuration.text.length == 0 || pixelSize.width <= 0.0 || pixelSize.height <= 0.0) {
 		return nil;
 	}
-	CIImage *text = [self textLayer];
+	CIImage *text = [self textLayerWithDensity:density];
 	if (text == nil) {
 		return nil;
 	}
 
-	CGRect frame = CGRectMake(0.0, 0.0, pixelSize.width, pixelSize.height);
+	CGRect frame = CGRectMake(0.0, 0.0, pixelSize.width / pixelsPerSample, pixelSize.height / pixelsPerSample);
 	CIImage *placed = nil;
 	switch (configuration.style) {
 		case FxGripWatermarkStyleDiagonalTiled:
-			placed = [self diagonalTiledImageFromText:text frame:frame];
+			placed = [self diagonalTiledImageFromText:text frame:frame spacing:configuration.tileSpacing];
 			break;
 		case FxGripWatermarkStyleBanner:
 			placed = [self bannerImageFromText:text frame:frame angle:configuration.angleDegrees];
@@ -369,7 +414,10 @@ static NSColor *FxGripWatermarkColor(NSDictionary *dictionary, NSString *key)
 	if (placed == nil) {
 		return nil;
 	}
-	return [placed imageByCroppingToRect:frame];
+	if (pixelsPerSample != 1.0) {
+		placed = [placed imageByApplyingTransform:CGAffineTransformMakeScale(pixelsPerSample, pixelsPerSample)];
+	}
+	return [placed imageByCroppingToRect:CGRectMake(0.0, 0.0, pixelSize.width, pixelSize.height)];
 }
 
 /*! @abstract Composites the watermark onto a tile whose values are encoded as its color space says. */
@@ -405,7 +453,10 @@ static NSColor *FxGripWatermarkColor(NSDictionary *dictionary, NSString *key)
 	}
 
 	CGSize pixelSize = CGSizeMake(outputTexture.width, outputTexture.height);
-	CIImage *watermark = [self watermarkImageForSize:pixelSize device:device];
+	// One factor for both axes keeps the letters' proportions. The larger axis is the render scale when the
+	// image has pixels wider than high, or when a layer turned in 3D is foreshortened along one axis.
+	const simd_float2 pixelScale = destinationImage.pixelScale;
+	CIImage *watermark = [self watermarkImageForSize:pixelSize scale:MAX(pixelScale.x, pixelScale.y) device:device];
 	if (watermark == nil) {
 		return YES;
 	}

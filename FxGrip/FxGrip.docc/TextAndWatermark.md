@@ -94,16 +94,23 @@ own `textureForText:fontSize:color:device:`, which puts the top row first.
 | --- | --- | --- |
 | `text` | — | An empty string renders nothing. |
 | `fontName` | Helvetica | An unrecognized name falls back to the system font. |
-| `fontSize` | 48 | Point size. |
+| `fontSize` | 48 | Font size; one point is one image-space unit. |
 | `color` | white | Text color. |
 | `angleDegrees` | — | Rotation for the Single and Banner styles. |
 | `opacity` | 0.5 | Composite opacity, 0…1. |
-| `blur` | — | Shadow blur radius; applies only when `shadowColor` is set. |
+| `blur` | — | Shadow blur radius in image-space units; applies only when `shadowColor` is set. |
 | `shadowColor` | nil | nil draws no shadow. |
 | `style` | DiagonalTiled | The layout. |
-| `tileSpacing` | 80 × 80 | Gap between repeats for DiagonalTiled. |
+| `tileSpacing` | 80 × 80 | Gap between repeats for DiagonalTiled, in image-space units. |
 | `corner` | BottomRight | Anchor for the Corner style. |
-| `inset` | 24 | Edge inset for the Corner style. |
+| `inset` | 24 | Edge inset for the Corner style, in image-space units. |
+
+An image-space unit is one pixel when the host renders at full resolution and half a pixel at half
+resolution. The watermark multiplies `fontSize`, `blur`, `tileSpacing`, and `inset` by the larger
+axis of the tile's `pixelScale`, so it covers the same part of the picture while a host plays at
+reduced resolution, while it is paused, and in an export. In a Motion template that Final Cut Pro
+enlarges to a bigger project, the watermark is enlarged with the picture. One factor for both axes
+keeps the proportions of the letters.
 
 Three factory methods seed a configuration: `configurationWithText:` uses every default,
 `trialConfigurationWithText:` builds the diagonally tiled semi-transparent trial look, and
@@ -141,8 +148,9 @@ BOOL ok = [watermark renderOntoImageTile:destinationImage
                                    error:&error];
 ```
 
-`watermarkImageForSize:device:` builds the watermark as a Core Image cropped to a frame of
-the given pixel size, so the generated image is inspected without a render tile. The image
+`watermarkImageForSize:scale:device:` builds the watermark as a Core Image cropped to a frame of
+the given pixel size, so the generated image is inspected without a render tile. The scale is the
+frame's pixels per image-space unit. `watermarkImageForSize:device:` takes a scale of 1. The image
 is opaque; the configuration's opacity applies when the image is composited.
 
 ## Drawing onto a tile
