@@ -230,7 +230,7 @@ static NSString *FxGripShaderParameterBlock(NSString *parameter)
 /*! @abstract The ID must be an integer within the shader range. */
 - (void)testTheIDMustBeAnIntegerWithinTheShaderRange
 {
-	NSArray<NSString *> *badIDs = @[@"", @"\"id\": 0,", @"\"id\": 9980,", @"\"id\": 1.5,", @"\"id\": true,", @"\"id\": \"1\","];
+	NSArray<NSString *> *badIDs = @[@"", @"\"id\": 0,", @"\"id\": 9960,", @"\"id\": 1.5,", @"\"id\": true,", @"\"id\": \"1\","];
 	for (NSString *badID in badIDs) {
 		NSString *parameter = [NSString stringWithFormat:@"{ %@ \"type\": \"float\", \"name\": \"A\" }", badID];
 		[self invalidScanning:FxGripShaderParameterBlock(parameter)];
@@ -240,7 +240,7 @@ static NSString *FxGripShaderParameterBlock(NSString *parameter)
 /*! @abstract The highest shader ID is accepted. */
 - (void)testTheHighestShaderIDIsAccepted
 {
-	FxGripShaderMetadata *metadata = [self scan:FxGripShaderParameterBlock(@"{ \"id\": 9979, \"type\": \"float\", \"name\": \"A\" }")];
+	FxGripShaderMetadata *metadata = [self scan:FxGripShaderParameterBlock(@"{ \"id\": 9959, \"type\": \"float\", \"name\": \"A\" }")];
 
 	XCTAssertNotNil([metadata parameterWithID:kFxGripShaderParameterIdMaximum]);
 }

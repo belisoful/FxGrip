@@ -137,6 +137,9 @@ static const UInt32 kFxPlugGroupEndID = 9998;
 - (BOOL)add:(NSString *)kind name:(NSString *)name parameter:(UInt32)parameterID value:(id)value flags:(FxParameterFlags)flags
 {
 	XCTAssertNil(self.records[@(parameterID)], @"Parameter ID %u is used twice", parameterID);
+	if (self.records[@(parameterID)] != nil) {
+		return NO;
+	}
 	if (self.endedGroup && parameterID == kFxPlugGroupEndID) {
 		return NO;
 	}

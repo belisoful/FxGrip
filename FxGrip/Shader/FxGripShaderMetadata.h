@@ -28,7 +28,7 @@ NS_ASSUME_NONNULL_BEGIN
 #define kFxGripShaderMetadataVersion			(1)
 
 /*! The highest parameter ID a shader may declare. FxGrip and the host reserve the IDs above it. */
-#define kFxGripShaderParameterIdMaximum			(9979)
+#define kFxGripShaderParameterIdMaximum			(9959)
 
 /*! The top-level metadata key for the metadata version number. */
 #define kFxGripShaderProperty_Version			@"version"

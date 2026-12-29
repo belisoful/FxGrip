@@ -47,8 +47,9 @@ bool paramAnimates(const ParamDeclaration& declaration, const HostProfile&) noex
 namespace bridge {
 namespace {
 
-// FxPlug takes 1 to 9998 and FxGrip keeps 9980 and up. The names' range leaves the low IDs to effects
-// that declare theirs.
+// FxPlug takes 1 to 9998, and the framework's controls are above 9979. FxGrip's licensing numbers, 9960 to
+// 9972, are free here, since an OfxGrip effect has its own licensing. The names' range leaves the low IDs
+// to effects that declare theirs.
 constexpr std::uint32_t kLastFreeId = 9979;
 constexpr std::uint32_t kFirstNameId = 1000;
 constexpr std::uint32_t kNameIds = 8900;

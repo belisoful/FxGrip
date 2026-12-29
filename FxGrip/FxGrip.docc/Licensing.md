@@ -119,6 +119,10 @@ the same), or created at ``kFxParameterId_Licensing`` when the plugin declares n
 parameters follow it at fixed offsets, in the declared parameter's group. A parameter is added
 only when its setting is not hard-coded and the provider implements the capability behind it.
 
+The default numbers run from 9960 to 9972. Saved projects hold them, so an effect that declares its
+licensing parameter keeps the same `id` in every version. A declared `id` needs 13 free numbers from
+it on: from 9980, the last three are those of the saved ML clip, the About menu, and the physics bake.
+
 | Offset | Parameter | Added when |
 | --- | --- | --- |
 | 0 | Product Licensed (hidden toggle, the extension itself) | always |
