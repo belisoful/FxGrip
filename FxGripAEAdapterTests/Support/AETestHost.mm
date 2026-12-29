@@ -209,7 +209,8 @@ static void AETestStateRegistration(void)
 
 - (CMTime)timeOfFrame:(NSInteger)frame
 {
-	return CMTimeAdd(self.start, CMTimeMultiply(self.frameDuration, (int32_t)frame));
+	const CMTime time = CMTimeAdd(self.start, CMTimeMultiply(self.frameDuration, (int32_t)frame));
+	return self.timescale > 0 ? CMTimeConvertScale(time, self.timescale, kCMTimeRoundingMethod_Default) : time;
 }
 
 - (id)apiForProtocol:(Protocol *)protocol
@@ -1071,7 +1072,7 @@ static void AETestStateRegistration(void)
 {
 	const bool isWell = request.source == kFxImageTileRequestSourceParameter;
 	FxRect image = self.imageBounds;
-	const NSInteger asked = (NSInteger)std::floor(CMTimeGetSeconds(CMTimeSubtract(request.requestTime, self.start)) / CMTimeGetSeconds(self.frameDuration) + 1e-6);
+	const NSInteger asked = (NSInteger)std::floor(CMTimeGetSeconds(CMTimeSubtract(request.requestTime, self.start)) / CMTimeGetSeconds(self.frameDuration) + (self.timescale > 0 ? 0.05 : 1e-6));
 	AETestPainter paint = self.painter;
 	if (isWell) {
 		image = FxGripRectMake(0, 0, (int)std::ceil(self.wellSize.width * self.scale), (int)std::ceil(self.wellSize.height * self.scale));

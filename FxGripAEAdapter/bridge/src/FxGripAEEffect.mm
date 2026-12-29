@@ -696,7 +696,8 @@ bool isAskedByTheUser(Command command)
 	try {
 		const LayerTiming timing = LayerTiming::read(self.apiManager);
 		state.origin = timing.origin;
-		state.time = toHostTime(renderTime, timing.origin);
+		state.time = timing.toLayer(renderTime);
+		state.hostTime = renderTime;
 		state.frameRate = timing.frameRate;
 		state.duration = timing.duration;
 		state.draft = qualityLevel == kFxQuality_LOW;
@@ -738,7 +739,7 @@ bool isAskedByTheUser(Command command)
 	NSMutableArray<FxImageTileRequest *> *requests = [NSMutableArray array];
 	for (const FrameRequest &frame : state.value().frames) {
 		[requests addObject:[[FxImageTileRequest alloc] initWithSource:frame.layer == 0 ? kFxImageTileRequestSourceEffectClip : kFxImageTileRequestSourceParameter
-																  time:toCMTime(frame.time, state.value().origin)
+																  time:state.value().toHost(frame.time)
 														includeFilters:YES
 														   parameterID:frame.layer]];
 	}

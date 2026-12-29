@@ -43,6 +43,8 @@ struct RenderState {
 	using ByTime = std::map<std::pair<std::uint32_t, HostTime>, T>;
 
 	HostTime time;
+	/*! The time of the render as the host states it. */
+	CMTime hostTime{kCMTimeInvalid};
 	/*! The host's time at which the layer starts. */
 	CMTime origin{kCMTimeInvalid};
 	Rational frameRate{24, 1};
@@ -60,6 +62,9 @@ struct RenderState {
 	std::map<HostTime, std::vector<CompositionLight>> lights;
 	/*! The order of the source images. The first is always the layer at the time of the render. */
 	std::vector<FrameRequest> frames;
+
+	/*! The host's time for a time of the layer. */
+	CMTime toHost(HostTime layerTime) const noexcept;
 
 	Bytes encode() const;
 	static Result<RenderState> decode(NSData* _Nullable bytes);

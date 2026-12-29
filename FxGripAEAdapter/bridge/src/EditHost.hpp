@@ -47,6 +47,7 @@ struct LayerTiming {
 	Rational frameRate{24, 1};
 	HostTime duration;
 	static LayerTiming read(id<FxGripAPIAccessing> _Nonnull apis);
+	HostTime toLayer(CMTime time) const noexcept { return toHostTime(time, origin, frameRate); }
 };
 
 class EditHost final : public ParamHost {
@@ -81,7 +82,7 @@ public:
 	Error readAt(const ParamSpec& spec, int index, HostTime time, ParamValue& out) override;
 	Result<std::vector<HostTime>> keyTimes(const ParamSpec& spec, int index) override;
 	Error editKeys(const ParamSpec& spec, int index, const ParamKeyEdit& edit) override;
-	HostTime currentTime() const override { return toHostTime(context_.now, timing_.origin); }
+	HostTime currentTime() const override { return timing_.toLayer(context_.now); }
 	Rational frameRate() const override { return timing_.frameRate; }
 	HostTime duration() const override { return timing_.duration; }
 	double pixelAspect() const override { return context_.pixelAspect; }
@@ -95,6 +96,8 @@ public:
 private:
 	Error setFlag(const ParamSpec& spec, FxParameterFlags flag, bool on);
 	id<FxDynamicParameterAPI_v3> _Nullable dynamicParameters();
+	/*! The host's time for a time of the layer. The time of the edit is as the host states it. */
+	CMTime toHost(HostTime time) const;
 
 	Context context_;
 	LayerTiming timing_;

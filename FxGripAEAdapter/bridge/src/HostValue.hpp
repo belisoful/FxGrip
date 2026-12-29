@@ -66,8 +66,9 @@ PathData toLayerPath(const PathData& path, Point2D scale, double layerHeight);
 /*! Adds the parameters of an effect to the plug-in. */
 Error addParameters(id<FxGripAPIAccessing> _Nonnull apis, const ParamTable& params, const HostProfile& profile, const EffectDescriptor& effect);
 
-/*! AEGrip counts a time from the start of the layer, and FxPlug from an origin of the host's. */
-HostTime toHostTime(CMTime time, CMTime origin) noexcept;
+/*! AEGrip counts a time from the start of the layer, and FxPlug from an origin of the host's. A host can
+	round a frame's time to its timescale. Such a time becomes the exact start of the frame. */
+HostTime toHostTime(CMTime time, CMTime origin, Rational frameRate) noexcept;
 CMTime toCMTime(HostTime time, CMTime origin) noexcept;
 
 NSData* _Nonnull toNSData(const Bytes& bytes);

@@ -221,6 +221,59 @@ using fixtures::Kind;
 	XCTAssertEqualObjects(_host[Kind::Color].keys[[NSValue valueWithCMTime:[_host timeOfFrame:10]]], (@[ @1, @0.5, @0.25 ]));
 }
 
+/*! A host rounds the times of its frames to its timescale, so half of them are before their frame starts. */
+- (void)testARoundedTimeCountsAsItsFrame
+{
+	[self addEveryKind];
+	_host.frameDuration = CMTimeMake(1001, 30000);
+	_host.timescale = 600;
+	// A layer that starts at a whole second, and one whose start is a rounded frame time.
+	for (const CMTime start : {CMTimeMake(3600, 1), CMTimeMake(20, 600), CMTimeMake(60, 600)}) {
+		_host.start = start;
+		for (NSInteger frame = 0; frame < 60; ++frame) {
+			XCTAssertNotNil([_host renderEffect:_effect frame:frame]);
+			XCTAssertEqual(fixtures::seen().info.frame(), frame);
+			XCTAssertTrue(fixtures::seen().info.time == *HostTime::ofFrame(frame, {30000, 1001}));
+			// The host gets its own time back.
+			XCTAssertEqual(CMTimeCompare(_host.lastRequests.firstObject.requestTime, [_host timeOfFrame:frame]), 0);
+		}
+	}
+	// A time between two frames stays as it is.
+	_host.start = CMTimeMake(3600, 1);
+	_host.now = CMTimeMake(3600 * 600 + 10, 600);
+	HostTime between;
+	HostTime *time = &between;
+	fixtures::onClick = [time](ParamChange &change) {
+		*time = change.currentTime();
+		return Error::none();
+	};
+	AEClick(_host, Kind::Button);
+	XCTAssertTrue(between == HostTime(10, 600));
+}
+
+- (void)testAKeyframeAtARoundedTimeIsEditedInPlace
+{
+	[self addEveryKind];
+	(void)[self render];
+	_host.frameDuration = CMTimeMake(1001, 30000);
+	_host.timescale = 600;
+	NSValue *place = [NSValue valueWithCMTime:[_host timeOfFrame:9]];
+	NSValue *other = [NSValue valueWithCMTime:[_host timeOfFrame:12]];
+	_host[Kind::Number].keys[place] = @[ @9 ];
+	_host[Kind::Number].keys[other] = @[ @12 ];
+	const Rational rate{30000, 1001};
+	std::vector<HostTime> found;
+	std::vector<HostTime> *times = &found;
+	fixtures::onClick = [times, rate](ParamChange &change) {
+		*times = change.keyTimes(Kind::Number).value();
+		const Error failed = change.setKeys(FloatSliderParam{Kind::Number}, {{*HostTime::ofFrame(9, rate), 5.0}});
+		return failed ? failed : change.editKeys(Kind::Number, {false, {*HostTime::ofFrame(12, rate)}, {}});
+	};
+	AEClick(_host, Kind::Button);
+	XCTAssertTrue(found == (std::vector<HostTime>{*HostTime::ofFrame(9, rate), *HostTime::ofFrame(12, rate)}));
+	XCTAssertEqualObjects(_host[Kind::Number].keys, (@{ place : @[ @5 ] }));
+}
+
 - (void)testWhatTheHostCannotDoIsRefused
 {
 	[self addEveryKind];

@@ -116,10 +116,12 @@ double frameOfTime(CMTime time, CMTime frameDuration) noexcept
 		return 0.0;
 	}
 	const double exact = static_cast<double>(time.value) * frameDuration.timescale / (static_cast<double>(time.timescale) * static_cast<double>(frameDuration.value));
-	// A time is right to half a unit of its timescale.
+	// A time is right to half a unit of its timescale. One at a coarse timescale is exact, as FxGripTimecode counts it.
+	constexpr std::int32_t kSmallestRoundedTimescale = 600;
 	const double unit = static_cast<double>(frameDuration.timescale) / (static_cast<double>(time.timescale) * static_cast<double>(frameDuration.value));
+	const double rounding = time.timescale >= kSmallestRoundedTimescale ? unit * 0.5 : 0.0;
 	const double nearest = std::round(exact);
-	return std::abs(exact - nearest) <= std::clamp(unit * 0.5, 1e-3, 0.5) ? nearest : exact;
+	return std::abs(exact - nearest) <= std::clamp(rounding, 1e-3, 0.5) ? nearest : exact;
 }
 
 CallScope::CallScope() : previous_(t_scope)

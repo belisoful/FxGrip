@@ -326,6 +326,29 @@ float mean(const ImageView& view)
 	[self checkRules:host];
 }
 
+/*! A host rounds the times of its frames to its timescale. A coarse timescale is not a rounded one. */
+- (void)testARoundedTimeCountsAsItsFrame
+{
+	FxGripOfxTestHost *host = [self host:@"kinds"];
+	host.frameDuration = CMTimeMake(1001, 30000);
+	Time seen = -1;
+	hooks("kinds").render = [&](ImageEffect&, RenderFrame& frame) {
+		seen = frame.args.time;
+		fill(frame, simd_make_float4(0, 0, 0, 1));
+		return Error::none();
+	};
+	for (int32_t frame = 0; frame < 60; ++frame) {
+		const CMTime time = CMTimeConvertScale(CMTimeMultiply(host.frameDuration, frame), 600, kCMTimeRoundingMethod_Default);
+		XCTAssertNotNil([host renderTime:time error:NULL]);
+		XCTAssertEqual(seen, frame);
+	}
+	// As Final Cut Pro states the first two frames of a clip.
+	XCTAssertNotNil([host renderTime:CMTimeMake(24, 30) error:NULL]);
+	XCTAssertEqualWithAccuracy(seen, 23.976, 1e-3);
+	XCTAssertNotNil([host renderTime:CMTimeMake(2500, 3000) error:NULL]);
+	XCTAssertEqualWithAccuracy(seen, 24.975, 1e-3);
+}
+
 - (void)testAnEditWritesOutsideACallback
 {
 	FxGripOfxTestHost *host = [self host:@"kinds"];

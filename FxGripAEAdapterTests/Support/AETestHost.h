@@ -64,6 +64,8 @@ typedef void (^AETestPainter)(simd_float4 *pixel, NSInteger x, NSInteger y);
 @property CMTime duration;
 @property CMTime now;
 @property CMTime playhead;
+/*! The host rounds the time of a frame to this timescale. 0 at first, for exact times. */
+@property int32_t timescale;
 - (CMTime)timeOfFrame:(NSInteger)frame;
 
 /*! A path in pixels of the image, y up. */

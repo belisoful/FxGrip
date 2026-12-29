@@ -75,8 +75,8 @@ private:
 	CallScope* previous_;
 };
 
-/*! The frame a time stands for. A host can state a frame's time at a coarse timescale, and the frame is
-    then the nearest one. A time between frames keeps its fraction. */
+/*! The frame a time stands for. A host can round a frame's time to its timescale, and the time is then that
+    frame. A time between frames keeps its fraction, as does one at a timescale below 600, which is exact. */
 double frameOfTime(CMTime time, CMTime frameDuration) noexcept;
 
 class FxPlugParameter final : public Parameter {

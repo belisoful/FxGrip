@@ -280,6 +280,7 @@ template <typename State, typename Visit>
 void eachField(State& state, const Visit& visit)
 {
 	visit(state.time);
+	visit(state.hostTime);
 	visit(state.origin);
 	visit(state.frameRate.num);
 	visit(state.frameRate.den);
@@ -320,7 +321,7 @@ public:
 		auto found = state_.values.find(key);
 		if (found == state_.values.end()) {
 			HostValue value;
-			if (Error error = readHost(apis_.paramGetAPIv6, spec, toCMTime(time, state_.origin), value)) {
+			if (Error error = readHost(apis_.paramGetAPIv6, spec, state_.toHost(time), value)) {
 				return error;
 			}
 			found = state_.values.emplace(key, std::move(value)).first;
@@ -334,7 +335,7 @@ public:
 		auto found = state_.paths.find(key);
 		if (found == state_.paths.end()) {
 			PathData path;
-			if (Error error = readHostPath(apis_, spec, toCMTime(time, state_.origin), path)) {
+			if (Error error = readHostPath(apis_, spec, state_.toHost(time), path)) {
 				return error;
 			}
 			found = state_.paths.emplace(key, std::move(path)).first;
@@ -354,7 +355,7 @@ public:
 	{
 		const auto [place, isNew] = state_.cameras.try_emplace(time);
 		if (isNew) {
-			place->second = readCamera(apis_, toCMTime(time, state_.origin));
+			place->second = readCamera(apis_, state_.toHost(time));
 		}
 		return place->second ? std::optional(inImage(*place->second, fullSizeOf(info_))) : std::nullopt;
 	}
@@ -362,7 +363,7 @@ public:
 	{
 		const auto [place, isNew] = state_.lights.try_emplace(time);
 		if (isNew) {
-			place->second = readLights(apis_, toCMTime(time, state_.origin));
+			place->second = readLights(apis_, state_.toHost(time));
 		}
 		return inImage(place->second, fullSizeOf(info_));
 	}
@@ -464,6 +465,11 @@ Field fieldOf(FxField field) noexcept
 }
 
 }  // namespace
+
+CMTime RenderState::toHost(HostTime layerTime) const noexcept
+{
+	return CMTIME_IS_NUMERIC(hostTime) && layerTime == time ? hostTime : toCMTime(layerTime, origin);
+}
 
 Bytes RenderState::encode() const
 {

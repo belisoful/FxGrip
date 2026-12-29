@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <list>
+#include <map>
 #include <mutex>
 #include <set>
 
@@ -170,10 +171,10 @@ LayerTiming LayerTiming::read(id<FxGripAPIAccessing> apis)
 	[api startTimeOfInputToFilter:&timing.origin];
 	[api durationTimeOfInputToFilter:&duration];
 	[api frameDuration:&frame];
-	timing.duration = toHostTime(duration, kCMTimeInvalid);
 	if (CMTIME_IS_NUMERIC(frame) && frame.value > 0) {
 		timing.frameRate = {frame.timescale, frame.value};
 	}
+	timing.duration = toHostTime(duration, kCMTimeInvalid, timing.frameRate);
 	return timing;
 }
 
@@ -192,10 +193,15 @@ Error EditHost::readCurrent(const ParamSpec& spec, int, ParamValue& out)
 	return Error::none();
 }
 
+CMTime EditHost::toHost(HostTime time) const
+{
+	return CMTIME_IS_NUMERIC(context_.now) && time == currentTime() ? context_.now : toCMTime(time, timing_.origin);
+}
+
 Error EditHost::readAt(const ParamSpec& spec, int, HostTime time, ParamValue& out)
 {
 	HostValue value;
-	if (Error error = readHost(context_.apis.paramGetAPIv6, spec, toCMTime(time, timing_.origin), value)) {
+	if (Error error = readHost(context_.apis.paramGetAPIv6, spec, toHost(time), value)) {
 		return error;
 	}
 	out = toParamValue(spec, value, size_);
@@ -288,7 +294,7 @@ Result<std::vector<HostTime>> EditHost::keyTimes(const ParamSpec& spec, int)
 				FxInitKeyframe(key, kFxKeyframe_V3);
 				failed = [api keyframe:&key forParameter:id channel:channel andIndex:i];
 				if (failed == nil) {
-					found->insert(toHostTime(key.time, timing_.origin));
+					found->insert(timing_.toLayer(key.time));
 				}
 			}
 			return failed;
@@ -309,21 +315,27 @@ Error EditHost::editKeys(const ParamSpec& spec, int, const ParamKeyEdit& edit)
 	id<FxUndoAPI> undo = context_.apis.undoAPIv1;
 	const BOOL isGrouped = [undo startUndoGroup:toNSString(spec.name)];
 	const auto change = [&]() -> Error {
+		// The host's own times of the keyframes, which can be rounded.
+		std::map<HostTime, CMTime> places;
+		std::map<HostTime, CMTime>* found = &places;
 		for (const std::uint32_t id : hostIdsOf(spec)) {
 			NSError* reason = eachChannel(api, id, [&](NSUInteger channel) {
 				NSUInteger count = 0;
 				NSError* failed = [api keyframeCount:&count forParameter:id andChannel:channel];
-				if (failed == nil && edit.removesAll && count > 0) {
-					return [api removeAllKeyframesForParameter:id andChannel:channel];
-				}
-				for (NSUInteger i = count; failed == nil && !edit.removesAll && i > 0; --i) {
+				for (NSUInteger i = count; failed == nil && i > 0; --i) {
 					FxKeyframe key;
 					FxInitKeyframe(key, kFxKeyframe_V3);
 					failed = [api keyframe:&key forParameter:id channel:channel andIndex:i - 1];
-					const HostTime time = toHostTime(key.time, timing_.origin);
-					if (failed == nil && std::find(edit.removed.begin(), edit.removed.end(), time) != edit.removed.end()) {
+					const HostTime time = timing_.toLayer(key.time);
+					if (failed == nil) {
+						found->insert_or_assign(time, key.time);
+					}
+					if (failed == nil && !edit.removesAll && std::find(edit.removed.begin(), edit.removed.end(), time) != edit.removed.end()) {
 						failed = [api removeKeyframeAtIndex:i - 1 fromParameter:id andChannel:channel];
 					}
+				}
+				if (failed == nil && edit.removesAll && count > 0) {
+					failed = [api removeAllKeyframesForParameter:id andChannel:channel];
 				}
 				return failed;
 			});
@@ -332,7 +344,8 @@ Error EditHost::editKeys(const ParamSpec& spec, int, const ParamKeyEdit& edit)
 			}
 		}
 		for (const ParamKey& written : edit.written) {
-			const CMTime time = toCMTime(written.time, timing_.origin);
+			const auto place = places.find(written.time);
+			const CMTime time = place != places.end() ? place->second : toHost(written.time);
 			for (const std::uint32_t id : hostIdsOf(spec)) {
 				NSError* reason = eachChannel(api, id, [&](NSUInteger channel) {
 					BOOL exists = NO;
@@ -398,7 +411,7 @@ Error EditHost::movePlayhead(HostTime time)
 		return ParamHost::movePlayhead(time);
 	}
 	NSError* reason = nil;
-	if (![api movePlayheadToTime:toCMTime(time, timing_.origin) error:&reason]) {
+	if (![api movePlayheadToTime:toHost(time) error:&reason]) {
 		return Error::make(ErrorCode::HostCall, "The application did not move the playhead.", fromNSString(reason.localizedDescription));
 	}
 	return Error::none();

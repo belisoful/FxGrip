@@ -433,12 +433,32 @@ Error addParameters(id<FxGripAPIAccessing> apis, const ParamTable& params, const
 	return Error::none();
 }
 
-HostTime toHostTime(CMTime time, CMTime origin) noexcept
+/*! Half a tick in seconds for a time that can be rounded, and 0 for one at a coarse timescale, which is
+	exact. The limit is that of FxGripTimecode. */
+static double roundingOf(CMTime time) noexcept
 {
+	constexpr std::int32_t kSmallestRoundedTimescale = 600;
+	return CMTIME_IS_NUMERIC(time) && time.timescale >= kSmallestRoundedTimescale ? 0.5 / time.timescale : 0;
+}
+
+HostTime toHostTime(CMTime time, CMTime origin, Rational frameRate) noexcept
+{
+	const double rounding = roundingOf(time) + roundingOf(origin);
 	if (CMTIME_IS_NUMERIC(time) && CMTIME_IS_NUMERIC(origin)) {
 		time = CMTimeSubtract(time, origin);
 	}
-	return CMTIME_IS_NUMERIC(time) ? HostTime(time.value, time.timescale) : HostTime();
+	if (!CMTIME_IS_NUMERIC(time)) {
+		return HostTime();
+	}
+	const HostTime stated(time.value, time.timescale);
+	const std::optional<HostTime> frame = HostTime::ofFrame(std::llround(stated.frames(frameRate)), frameRate);
+	if (!frame) {
+		return stated;
+	}
+	// The products stay exact, since the seconds of a long timeline leave a double little room below a tick.
+	const __int128 distance = static_cast<__int128>(stated.value()) * frame->scale() - static_cast<__int128>(frame->value()) * stated.scale();
+	const double seconds = std::abs(static_cast<double>(distance)) / (static_cast<double>(stated.scale()) * static_cast<double>(frame->scale()));
+	return seconds <= rounding * (1 + 1e-9) ? *frame : stated;
 }
 
 CMTime toCMTime(HostTime time, CMTime origin) noexcept
