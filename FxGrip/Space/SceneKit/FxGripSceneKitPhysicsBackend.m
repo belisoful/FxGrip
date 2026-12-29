@@ -19,6 +19,12 @@
 
 static const CFTimeInterval FxGripDefaultPhysicsTimeStep = 1.0 / 60.0;
 
+/*! The baseline of a simulation that starts at zero. SceneKit takes an update at zero as no baseline. */
+static const CFTimeInterval FxGripPhysicsZeroBaseline = -1.0e-9;
+
+/*! The step of the baseline update. SceneKit takes one whole step in it, also in a world with a speed of zero. */
+static const CFTimeInterval FxGripPhysicsBaselineStep = 1.0e-9;
+
 @implementation SCNScene (FxGripSimulation)
 
 - (nullable NSNumber *)fxg_simulationStartTime
@@ -288,8 +294,6 @@ static const CFTimeInterval FxGripDefaultPhysicsTimeStep = 1.0 / 60.0;
 		}
 	}
 
-	scene.physicsWorld.timeStep = step;
-
 	// Reset particle systems so the catch-up re-emits from the start rather than continuing a
 	// previous render's state.
 	for (SCNNode *node in emitters) {
@@ -298,14 +302,25 @@ static const CFTimeInterval FxGripDefaultPhysicsTimeStep = 1.0 / 60.0;
 		}
 	}
 
-	// The first call establishes the baseline; each later call advances the world by one step.
+	// The first call establishes the baseline; each later call advances the world by one step. A pooled renderer
+	// remembers the time of its last scene. The world stands still for the baseline, or SceneKit would fill the
+	// time between the two with baseline steps.
+	const CGFloat speed = scene.physicsWorld.speed;
+	scene.physicsWorld.timeStep = FxGripPhysicsBaselineStep;
+	scene.physicsWorld.speed = 0.0;
+	[SCNTransaction flush];
 	CFTimeInterval time = start;
 	for (NSInteger k = 0; k <= stepIndex; k++) {
 		[self prepareEmitters:emitters forStep:step];
-		[renderer updateAtTime:time];
+		[renderer updateAtTime:k == 0 && start == 0.0 ? FxGripPhysicsZeroBaseline : time];
 		[self countOneStep];
 		if (caching) {
 			[self storeTransformsOfScene:scene forStep:k signature:signature];
+		}
+		if (k == 0) {
+			scene.physicsWorld.timeStep = step;
+			scene.physicsWorld.speed = speed;
+			[SCNTransaction flush];
 		}
 		time += step;
 	}

@@ -278,8 +278,7 @@
 	scene.fxg_simulationStartTime = @7200.0;
 	XCTAssertTrue([backend renderScene:scene pointOfView:pointOfView toTexture:[self tinyTarget] atTime:7200.5 error:NULL]);
 	XCTAssertEqual(backend.totalSimulationSteps, steps * 2);
-	// SceneKit takes the first update at time zero as no time at all, which is worth one step.
-	XCTAssertEqualWithAccuracy(ball.presentationNode.simdWorldPosition.y, fromZero, 0.09f);
+	XCTAssertEqualWithAccuracy(ball.presentationNode.simdWorldPosition.y, fromZero, 1e-3f);
 }
 
 /*! @abstract Frames with different signatures keep their own steps, and going back to the first simulates nothing. */
@@ -299,6 +298,44 @@
 	XCTAssertEqualObjects(render(3.0), weak);
 	XCTAssertEqualObjects(render(12.0), strong);
 	XCTAssertEqual(backend.totalSimulationSteps, steps);
+}
+
+/*! @abstract A simulation takes the same course from every start, and is at rest at the start itself. */
+- (void)testTheCourseDoesNotDependOnTheStartTime
+{
+	XCTSkipIf(self.device == nil, @"No Metal device available");
+	const CFTimeInterval step = 1.0 / 60.0;
+	for (NSNumber *count in @[ @0, @1, @2, @10 ]) {
+		NSMutableArray<NSNumber *> *heights = [NSMutableArray array];
+		for (NSNumber *start in @[ @0.0, @0.7, @-4.0, @1000.3, @36000.0 ]) {
+			FxGripSceneKitPhysicsBackend *backend = [[FxGripSceneKitPhysicsBackend alloc] init];
+			backend.timeStep = step;
+			backend.simulationStartTime = start.doubleValue;
+			const float height = [self ballHeightAfterSimulatingTo:start.doubleValue + count.doubleValue * step withBackend:backend];
+			[heights addObject:@(height)];
+		}
+		// Each step adds to the speed and then moves the ball by it, so a fall of n steps is a sum of n speeds.
+		const float expected = 10.0 - 9.8 * step * step * count.doubleValue * (count.doubleValue + 1.0) / 2.0;
+		for (NSNumber *height in heights) {
+			XCTAssertEqualWithAccuracy(height.floatValue, expected, 2e-3, @"after %@ steps", count);
+			XCTAssertEqualWithAccuracy(height.floatValue, heights[1].floatValue, 1e-4, @"after %@ steps", count);
+		}
+	}
+}
+
+/*! @abstract A renderer that drew another time before gives the same course. */
+- (void)testARendererThatDrewAnotherTimeStartsAnew
+{
+	XCTSkipIf(self.device == nil, @"No Metal device available");
+	const CFTimeInterval step = 1.0 / 60.0;
+	FxGripSceneKitPhysicsBackend *fresh = [[FxGripSceneKitPhysicsBackend alloc] init];
+	const float expected = [self ballHeightAfterSimulatingTo:20.0 * step withBackend:fresh];
+	FxGripSceneKitPhysicsBackend *backend = [[FxGripSceneKitPhysicsBackend alloc] init];
+	for (NSNumber *start in @[ @0.0, @36000.0, @0.7, @7200.0, @0.0, @-4.0, @90000.0 ]) {
+		backend.simulationStartTime = start.doubleValue;
+		const float height = [self ballHeightAfterSimulatingTo:start.doubleValue + 20.0 * step withBackend:backend];
+		XCTAssertEqualWithAccuracy(height, expected, 1e-4, @"from %@", start);
+	}
 }
 
 @end
