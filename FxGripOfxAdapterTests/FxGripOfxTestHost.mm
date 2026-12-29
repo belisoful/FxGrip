@@ -45,7 +45,17 @@
 		[self.effect pluginInstanceAddedToDocument];
 	}
 	_isAdding = NO;
-	while (CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0, true) == kCFRunLoopRunHandledSource) {
+	// A run loop that finds a due timer returns before it serves the main queue, so each pass waits for a block of its
+	// own. Later passes run what the blocks before them put on the queue.
+	const CFAbsoluteTime limit = CFAbsoluteTimeGetCurrent() + 5;
+	for (NSUInteger pass = 0; pass < 3; pass++) {
+		__block BOOL isReached = NO;
+		dispatch_async(dispatch_get_main_queue(), ^{
+			isReached = YES;
+		});
+		while (!isReached && CFAbsoluteTimeGetCurrent() < limit) {
+			CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, true);
+		}
 	}
 }
 
