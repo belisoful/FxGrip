@@ -13,6 +13,7 @@
 #import "FxGripTileableEffect.h"
 #import "NSDictionary+FxGripTileableEffect.h"
 #import "NSCoder+FxPlug.h"
+#import "FxGripPathData.h"
 
 /*!
 	@abstract	The parameter model for a host path picker.
@@ -63,9 +64,10 @@
 
 /*!
 	@method		encodeWithCoder:
-	@abstract	Encodes the path identifier at the coder's render time into the plugin-state coder.
+	@abstract	Encodes the path identifier and the path at the coder's render time into the plugin-state coder.
 	@param		coder	The coder that receives the identifier.
-	@discussion	Introduced in FxGrip 0.1.0. The identifier encodes only when the coder is an FxPlug plugin-state encoder. */
+	@discussion	Introduced in FxGrip 0.1.0. The values encode only when the coder is an FxPlug plugin-state encoder.
+				`decodePathAtIndex:` reads the path in the render. */
 - (void)encodeWithCoder:(NSCoder *_Nonnull)coder
 {
 	[super encodeWithCoder:coder];
@@ -73,6 +75,16 @@
 	if (coder.isFxPluginStateEncoder) {
 		FxPathID pathId = [self valueAtTime:coder.renderTime];
 		[coder encodeBytes:(void*)&pathId length:sizeof(pathId) atIndex:self.parameterID];
+
+		// A render has no path API, so the state carries the path itself too.
+		id<FxGripAPIAccessing> manager = self.effect.apiManager;
+		NSError *error = nil;
+		FxGripPathData *path = [manager respondsToSelector:@selector(pathAPIv3)]
+			? [FxGripPathData pathWithID:pathId api:manager.pathAPIv3 atTime:coder.renderTime error:&error] : nil;
+		if (error != nil) {
+			NSLog(@"%s Error: the path of parameter %u can't be read: %@", __func__, self.parameterID, error);
+		}
+		[coder encodePath:path atIndex:self.parameterID];
 	} else {
 		// encode meta
 	}

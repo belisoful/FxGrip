@@ -13,6 +13,7 @@
 */
 
 #import "FxGripMLVideoEffect.h"
+#import "FxGripMLImageEffectInternal.h"
 #import "FxGripMLVideoEffect+Clip.h"
 #import "FxGripMLClip.h"
 #import "FxGripInferenceRequest.h"
@@ -298,10 +299,18 @@
 	if (self.generationState == FxGripMLVideoStateReady && clipURL != nil) {
 		NSError *frameError = nil;
 		if ([self renderFrameFromGeneratedClip:clipURL
+									sourceTile:sourceTile
 							 toDestinationTile:destinationTile
+								   pluginCoder:self.fxg_renderContext.pluginCoder
 										atTime:time
 										 error:&frameError]) {
 			return YES;
+		}
+		if (frameError != nil) {
+			if (outError != NULL) {
+				*outError = frameError;
+			}
+			return NO;
 		}
 	}
 
@@ -319,6 +328,26 @@
 							   error:(NSError * _Nullable *)outError
 {
 	return NO;
+}
+
+- (BOOL)renderFrameFromGeneratedClip:(NSURL *)clipURL
+						  sourceTile:(nullable FxImageTile *)sourceTile
+				   toDestinationTile:(nullable FxImageTile *)destinationTile
+						 pluginCoder:(nullable NSCoder *)pluginCoder
+							  atTime:(CMTime)time
+							   error:(NSError * _Nullable *)outError
+{
+	NSError *discardedError = nil;
+	return [self renderFrameFromGeneratedClip:clipURL toDestinationTile:destinationTile atTime:time error:&discardedError];
+}
+
+/*! The parameters serve beginGenerationAtTime:, which reads them itself, so the plug-in state holds none. */
+- (BOOL)pluginCoder:(NSCoder * _Nonnull)coder
+			 atTime:(CMTime)renderTime
+			quality:(FxQuality)qualityLevel
+			  error:(NSError * _Nullable *)outError
+{
+	return YES;
 }
 
 @end

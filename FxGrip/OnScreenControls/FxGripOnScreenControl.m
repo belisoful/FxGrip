@@ -15,6 +15,7 @@
 
 #import "FxGripOnScreenControl.h"
 #import "FxGripOSCPart.h"
+#import "FxGripInterpolatingDictionary.h"
 #import "FxGripEventModifiers.h"
 #import "FxGripMTLDeviceCache.h"
 #import "FxTileImage+FxGrip.h"
@@ -30,6 +31,185 @@ CGPoint FxGripOSCMetalPointFromCanvasPoint(CGPoint canvasPoint, CGSize canvasSiz
 	// shader's half-viewport normalization.
 	return CGPointMake(canvasPoint.x - canvasSize.width / 2.0,
 					   (canvasSize.height - canvasPoint.y) - canvasSize.height / 2.0);
+}
+
+/*! The part of a segment inside a rectangle, as two fractions of its length. NO when none is. */
+static BOOL FxGripOSCClipSegment(CGPoint start, CGPoint end, CGRect rect, double *first, double *last)
+{
+	double low = 0.0, high = 1.0;
+	const double from[2] = { start.x, start.y };
+	const double delta[2] = { end.x - start.x, end.y - start.y };
+	const double least[2] = { CGRectGetMinX(rect), CGRectGetMinY(rect) };
+	const double most[2] = { CGRectGetMaxX(rect), CGRectGetMaxY(rect) };
+	for (NSUInteger axis = 0; axis < 2; axis++) {
+		if (delta[axis] == 0.0) {
+			if (from[axis] < least[axis] || from[axis] > most[axis]) {
+				return NO;
+			}
+			continue;
+		}
+		double one = (least[axis] - from[axis]) / delta[axis];
+		double two = (most[axis] - from[axis]) / delta[axis];
+		low = MAX(low, MIN(one, two));
+		high = MIN(high, MAX(one, two));
+	}
+	*first = low;
+	*last = high;
+	return low < high;
+}
+
+/*! The dash pattern in pixels with an even count, or nil for a solid stroke. */
+static NSArray<NSNumber *> *FxGripOSCPixelDash(NSArray<NSNumber *> *dash, double scale, double *total)
+{
+	NSMutableArray<NSNumber *> *lengths = [NSMutableArray arrayWithCapacity:dash.count * 2];
+	*total = 0.0;
+	for (NSUInteger index = 0; index < dash.count * (1 + dash.count % 2); index++) {
+		double length = dash[index % dash.count].doubleValue * scale;
+		if (!(length >= 0.0) || isinf(length)) {
+			return nil;
+		}
+		*total += length;
+		[lengths addObject:@(length)];
+	}
+	return *total > 0.0 ? lengths : nil;
+}
+
+/*! YES when a dash is painted at the end of a path of a length, so it runs on into the first one. */
+static BOOL FxGripOSCDashIsOpenAt(double pathLength, NSArray<NSNumber *> *lengths, double period)
+{
+	double rest = fmod(pathLength, period);
+	if (rest == 0.0) {
+		rest = period;
+	}
+	NSUInteger index = 0;
+	while (index + 1 < lengths.count && rest > lengths[index].doubleValue) {
+		rest -= lengths[index].doubleValue;
+		index++;
+	}
+	return index % 2 == 0;
+}
+
+/*! The points of a stroke that differ from the one before them, with the first one again at the end of a
+	closed path. The caller frees the result. */
+static CGPoint *FxGripOSCStrokePoints(const CGPoint *canvasPoints, NSUInteger count, BOOL closed, NSUInteger *pointCount)
+{
+	*pointCount = 0;
+	CGPoint *points = malloc((count + 1) * sizeof(CGPoint));
+	if (points == NULL) {
+		return NULL;
+	}
+	NSUInteger used = 0;
+	for (NSUInteger index = 0; index < count; index++) {
+		CGPoint point = canvasPoints[index];
+		if (isfinite(point.x) && isfinite(point.y) && (used == 0 || !CGPointEqualToPoint(point, points[used - 1]))) {
+			points[used++] = point;
+		}
+	}
+	if (closed && used > 1 && !CGPointEqualToPoint(points[0], points[used - 1])) {
+		points[used++] = points[0];
+	}
+	*pointCount = used;
+	return points;
+}
+
+/*! The pieces of a stroke that reach the canvas, one for each dash of each straight part of the path,
+	as FxGripOSCStrokeSegment values moved by offset. */
+static NSData *FxGripOSCStrokeSegments(const CGPoint *canvasPoints, NSUInteger count, BOOL closed, double pixelWidth,
+									   NSArray<NSNumber *> *dash, double scale, CGSize canvasSize, vector_float2 offset)
+{
+	NSMutableData *segments = [NSMutableData data];
+	NSUInteger pointCount = 0;
+	CGPoint *points = FxGripOSCStrokePoints(canvasPoints, count, closed, &pointCount);
+	NSUInteger partCount = pointCount > 1 ? pointCount - 1 : 0;
+	double pathLength = 0.0;
+	for (NSUInteger index = 0; index < partCount; index++) {
+		pathLength += hypot(points[index + 1].x - points[index].x, points[index + 1].y - points[index].y);
+	}
+
+	// A pattern finer than a pixel shows as a solid stroke, and a path beyond the precision of its length has no phase.
+	double period = 0.0;
+	NSArray<NSNumber *> *lengths = dash != nil ? FxGripOSCPixelDash(dash, scale, &period) : nil;
+	if (period < 1.0 || pathLength > 1e9) {
+		lengths = nil;
+	}
+	BOOL joinsAtClose = closed && (lengths == nil || FxGripOSCDashIsOpenAt(pathLength, lengths, period));
+
+	double reach = pixelWidth / 2.0 + 2.0 + MAX(fabs(offset.x), fabs(offset.y));
+	CGRect visible = CGRectInset(CGRectMake(0.0, 0.0, canvasSize.width, canvasSize.height), -reach, -reach);
+	// The piece that ends at the corner the next part starts from.
+	NSUInteger openPiece = NSNotFound;
+	BOOL firstPieceStartsPath = NO;
+	double pathPosition = 0.0;
+	for (NSUInteger index = 0; index < partCount; index++) {
+		CGPoint from = points[index], to = points[index + 1];
+		double partLength = hypot(to.x - from.x, to.y - from.y);
+		double partPosition = pathPosition;
+		pathPosition += partLength;
+		double low = 0.0, high = 1.0;
+		if (!FxGripOSCClipSegment(from, to, visible, &low, &high)) {
+			openPiece = NSNotFound;
+			continue;
+		}
+		BOOL joinsBefore = index > 0 || joinsAtClose, joinsAfter = index + 1 < partCount || joinsAtClose;
+		double position = low * partLength, stop = high * partLength;
+		NSUInteger dashIndex = 0;
+		double phase = lengths != nil ? fmod(partPosition + position, period) : 0.0;
+		while (dashIndex + 1 < lengths.count && phase >= lengths[dashIndex].doubleValue) {
+			phase -= lengths[dashIndex].doubleValue;
+			dashIndex++;
+		}
+		while (position < stop) {
+			double next = stop;
+			BOOL paints = YES, startsDash = NO, endsDash = NO;
+			if (lengths != nil) {
+				double rest = lengths[dashIndex].doubleValue - phase;
+				paints = dashIndex % 2 == 0;
+				startsDash = phase == 0.0 && partPosition + position > 0.0;
+				endsDash = rest <= stop - position;
+				next = endsDash ? position + rest : stop;
+				phase = endsDash ? 0.0 : phase + (stop - position);
+				dashIndex = endsDash ? (dashIndex + 1) % lengths.count : dashIndex;
+			}
+			BOOL cornerBefore = position == 0.0 && joinsBefore && !startsDash;
+			BOOL cornerAfter = next == partLength && joinsAfter && (!endsDash || index + 1 == partCount);
+			CGPoint first = CGPointMake(from.x + (to.x - from.x) * (position / partLength),
+										from.y + (to.y - from.y) * (position / partLength));
+			CGPoint last = CGPointMake(from.x + (to.x - from.x) * (next / partLength),
+									   from.y + (to.y - from.y) * (next / partLength));
+			first = FxGripOSCMetalPointFromCanvasPoint(position == 0.0 ? from : first, canvasSize);
+			last = FxGripOSCMetalPointFromCanvasPoint(next == partLength ? to : last, canvasSize);
+			FxGripOSCStrokeSegment piece = {
+				.start = (vector_float2){ (float)first.x, (float)first.y } + offset,
+				.end = (vector_float2){ (float)last.x, (float)last.y } + offset,
+				.startCut = cornerBefore ? 0.0f : 1.0f,
+				.endCut = cornerAfter ? 0.0f : 1.0f,
+				.previous = cornerBefore && openPiece != NSNotFound ? (unsigned int)openPiece : FxGripOSCStrokeNoSegment,
+				.next = FxGripOSCStrokeNoSegment,
+			};
+			if (paints && simd_distance(piece.start, piece.end) > 0.0f) {
+				NSUInteger pieceIndex = segments.length / sizeof(piece);
+				if (piece.previous != FxGripOSCStrokeNoSegment) {
+					((FxGripOSCStrokeSegment *)segments.mutableBytes)[piece.previous].next = (unsigned int)pieceIndex;
+				}
+				if (pieceIndex == 0) {
+					firstPieceStartsPath = index == 0 && position == 0.0;
+				}
+				[segments appendBytes:&piece length:sizeof(piece)];
+				openPiece = cornerAfter ? pieceIndex : NSNotFound;
+			} else {
+				openPiece = NSNotFound;
+			}
+			position = next;
+		}
+	}
+	// A closed path ends in a corner with its first piece.
+	if (joinsAtClose && firstPieceStartsPath && openPiece != NSNotFound && openPiece > 1) {
+		FxGripOSCStrokeSegment *pieces = segments.mutableBytes;
+		pieces[0].previous = (unsigned int)openPiece;
+		pieces[openPiece].next = 0;
+	}
+	free(points);
+	return segments;
 }
 
 const simd_float4 kFxGripOSCUnselectedFillColor	= { 0.25, 0.25, 0.25, 0.25 };
@@ -65,6 +245,7 @@ static const CGFloat kFxGripOSCDoubleClickSlop = 4.0;
 	FxGripMTLDeviceCacheItem *_activeDeviceCacheItem;
 	id<MTLLibrary> _activeLibrary;
 	id<MTLRenderPipelineState> _activeFlatPipelineState;
+	MTLViewport _activeViewport;
 
 	// Shadow-pass state, valid only within drawOSCWithWidth:. In the shadow pass the draw kit
 	// emits each part's geometry offset by _fxShadowOffset in _fxShadowColor instead of its crisp
@@ -213,6 +394,17 @@ static const CGFloat kFxGripOSCDoubleClickSlop = 4.0;
 		return NO;
 	}
 	return [paramAPI setFloatValue:value toParameter:parameterID atTime:time];
+}
+
+- (nonnull NSSet<Class> *)classesForCustomParameterID:(UInt32)parameterID
+{
+	for (FxGripOSCPart *part in self.parts) {
+		NSSet<Class> *classes = [part customValueClassesForParameter:parameterID];
+		if (classes != nil) {
+			return classes;
+		}
+	}
+	return [FxGripDictionary.classesForParameter.set setByAddingObjectsFromArray:@[ FxGripDictionary.class, FxGripInterpolatingDictionary.class ]];
 }
 
 - (nullable NSObject<NSSecureCoding, NSCopying> *)getCustomValueFromParameter:(FxParameterId)parameterID
@@ -404,6 +596,7 @@ static const CGFloat kFxGripOSCDoubleClickSlop = 4.0;
 	id<MTLRenderCommandEncoder> foregroundEncoder = [commandBuffer renderCommandEncoderWithDescriptor:foreground];
 	[foregroundEncoder setRenderPipelineState:flatPipeline];
 	[foregroundEncoder setViewport:destViewport];
+	_activeViewport = destViewport;
 	_fxShadowPass = NO;
 	[self drawOSC:destinationImage
 	commandEncoder:foregroundEncoder
@@ -450,6 +643,7 @@ static const CGFloat kFxGripOSCDoubleClickSlop = 4.0;
 	id<MTLRenderCommandEncoder> shadowEncoder = [commandBuffer renderCommandEncoderWithDescriptor:shadowPass];
 	[shadowEncoder setRenderPipelineState:_activeFlatPipelineState];
 	[shadowEncoder setViewport:offscreenViewport];
+	_activeViewport = offscreenViewport;
 	_fxShadowPass = YES;
 	for (FxGripOSCPart *part in _parts) {
 		if (!part.castsShadow || part.shadowBlur != blurRadius) {
@@ -502,6 +696,19 @@ static const CGFloat kFxGripOSCDoubleClickSlop = 4.0;
 	descriptor.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
 	descriptor.storageMode = MTLStorageModePrivate;
 	return [device newTextureWithDescriptor:descriptor];
+}
+
+/*! The stroke pipeline of the active render pass. A shadow silhouette keeps its color and collects the
+	greatest alpha; the control itself blends over what is below it. */
+- (nullable id<MTLRenderPipelineState>)fxStrokePipeline
+{
+	FxGripBlendMode blendMode = _fxShadowPass ? FxGripBlendModeMaximum : FxGripBlendModePremultipliedOver;
+	return [_activeDeviceCacheItem pipelineStateWithLibrary:_activeLibrary
+											   vertexShader:@"fxGripOSCStrokeVertexShader"
+											 fragmentShader:@"fxGripOSCStrokeFragmentShader"
+											 constantValues:nil
+										  specializedFormat:nil
+													options:[FxGripMTLPipelineOptions flatOptionsWithBlendMode:blendMode]];
 }
 
 /*! The textured pipeline of the active render pass with a blend mode. */
@@ -626,6 +833,75 @@ static const CGFloat kFxGripOSCDoubleClickSlop = 4.0;
 				canvasSize:canvasSize
 			commandEncoder:commandEncoder];
 	free(vertices);
+}
+
+- (void)strokeCanvasPoints:(nonnull const CGPoint *)canvasPoints
+					 count:(NSUInteger)count
+					closed:(BOOL)closed
+					 width:(double)width
+					  dash:(nullable NSArray<NSNumber *> *)dash
+					 color:(simd_float4)color
+				withShadow:(BOOL)withShadow
+				canvasSize:(CGSize)canvasSize
+			commandEncoder:(nonnull id<MTLRenderCommandEncoder>)commandEncoder
+{
+	if (!(width > 0.0) && dash == nil) {
+		[self strokeCanvasPoints:canvasPoints
+						   count:count
+						  closed:closed
+						   color:color
+					  withShadow:withShadow
+					  canvasSize:canvasSize
+				  commandEncoder:commandEncoder];
+		return;
+	}
+	if (count < 2 || (_fxShadowPass && !withShadow)) {
+		return;
+	}
+	id<MTLRenderPipelineState> pipeline = [self fxStrokePipeline];
+	if (pipeline == nil) {
+		return;
+	}
+	double scale = self.apiManager.onScreenControlAPIv4.backingScaleFactor;
+	if (!(scale > 0.0)) {
+		scale = 1.0;
+	}
+	double pixelWidth = width > 0.0 ? width * scale : 1.0;
+	NSData *segments = FxGripOSCStrokeSegments(canvasPoints, count, closed, pixelWidth, dash, scale, canvasSize,
+											   _fxShadowPass ? _fxShadowOffset : (vector_float2){ 0.0, 0.0 });
+	if (segments.length == 0) {
+		return;
+	}
+	// The values Metal copies into the command stream are limited to 4 KB.
+	id<MTLBuffer> buffer = [commandEncoder.device newBufferWithBytes:segments.bytes
+															  length:segments.length
+															 options:MTLResourceStorageModeShared];
+	if (buffer == nil) {
+		return;
+	}
+	simd_uint2 viewportSize = { (unsigned int)canvasSize.width, (unsigned int)canvasSize.height };
+	FxGripOSCStrokeUniforms uniforms = {
+		.viewportCenter = {
+			(float)(_activeViewport.originX + _activeViewport.width / 2.0),
+			(float)(_activeViewport.originY + _activeViewport.height / 2.0),
+		},
+		.halfWidth = (float)(pixelWidth / 2.0),
+		.premultiply = _fxShadowPass ? 0.0f : 1.0f,
+	};
+	simd_float4 strokeColor = _fxShadowPass ? _fxShadowColor : color;
+	[commandEncoder setRenderPipelineState:pipeline];
+	[commandEncoder setVertexBuffer:buffer offset:0 atIndex:FxGripOSCVertexInputIndexVertices];
+	[commandEncoder setVertexBytes:&viewportSize length:sizeof(viewportSize) atIndex:FxGripOSCVertexInputIndexViewportSize];
+	[commandEncoder setVertexBytes:&uniforms length:sizeof(uniforms) atIndex:FxGripOSCVertexInputIndexStroke];
+	[commandEncoder setFragmentBuffer:buffer offset:0 atIndex:FxGripOSCFragmentInputIndexSegments];
+	[commandEncoder setFragmentBytes:&strokeColor length:sizeof(strokeColor) atIndex:FxGripOSCFragmentInputIndexColor];
+	[commandEncoder setFragmentBytes:&uniforms length:sizeof(uniforms) atIndex:FxGripOSCFragmentInputIndexStroke];
+	[commandEncoder drawPrimitives:MTLPrimitiveTypeTriangleStrip
+					   vertexStart:0
+					   vertexCount:4
+					 instanceCount:segments.length / sizeof(FxGripOSCStrokeSegment)];
+	NARC_RELEASE(buffer);
+	[commandEncoder setRenderPipelineState:_activeFlatPipelineState];
 }
 
 - (void)fillCanvasQuadLL:(CGPoint)lowerLeft

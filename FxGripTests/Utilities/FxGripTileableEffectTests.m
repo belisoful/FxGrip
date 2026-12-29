@@ -297,7 +297,7 @@ static NSData *FxGripEffectTestState(void)
 {
 	self.scheduleCalled = YES;
 	if (self.stagedRequests != nil) {
-		*inputImageRequests = (NSArray<FxImageTileRequest *> *)self.stagedRequests.mutableCopy;
+		*inputImageRequests = (NSArray<FxImageTileRequest *> *)self.stagedRequests.copy;
 	}
 	return YES;
 }
@@ -1167,6 +1167,26 @@ static NSData *FxGripEffectTestState(void)
 	XCTAssertEqual(effect.parameters[@(kEffectTestChild)].parameterParentID, kEffectTestGroup);
 	XCTAssertEqual(joined, (NSUInteger)1, @"the extensions load their stored data once");
 	XCTAssertTrue(effect.addedToDocument);
+}
+
+/*! @abstract A group that nests its parameters creates them when no extension observes the parameter list. */
+- (void)testNestedGroupParametersAreCreatedWithoutAnExtension
+{
+	FxGripEffectTestEffect *effect = [self makeDuplicatedEffectOfClass:FxGripEffectTestEffect.class];
+	NSMutableDictionary *properties = [self pluginPropertiesDictionary];
+	properties[kProPlugPlugInX_ParametersProperty] = @[
+		@{ kFxParameterProperty_Id: @(kEffectTestGroup), kFxParameterProperty_Type: kFxParameterType_Group, kFxParameterProperty_Name: @"Group", kFxParameterProperty_GroupParameters: @[
+			@{ kFxParameterProperty_Id: @(kEffectTestChild), kFxParameterProperty_Type: kFxParameterType_Float, kFxParameterProperty_Name: @"Child" },
+		] },
+	];
+	effect.stubPluginProperties = properties;
+	NSData *state = nil;
+	NSError *error = nil;
+
+	XCTAssertTrue([effect pluginState:&state atTime:kCMTimeZero quality:kFxQuality_HIGH error:&error], @"%@", error);
+
+	XCTAssertNotNil(effect.parameters[@(kEffectTestChild)]);
+	XCTAssertEqual(effect.parameters[@(kEffectTestChild)].parameterParentID, kEffectTestGroup);
 }
 
 /*! @abstract Host threads that ask a duplicated instance for its first state together each get the complete state. */
@@ -2243,6 +2263,40 @@ static NSData *FxGripEffectTestState(void)
 	XCTAssertEqual(requests.count, (NSUInteger)2);
 	XCTAssertEqualObjects(requests[0], staged, @"the subclass's own request stays first");
 	XCTAssertEqual(requests[1].parameterID, (UInt32)kEffectTestFloat);
+}
+
+/*! @abstract An effect that turns the appended requests off keeps its own alone, or the host's default delivery. */
+- (void)testAnEffectCanLeaveItsImageReferencesOut
+{
+	FxImageTileRequest *staged = [FxImageTileRequest.alloc initWithSource:kFxImageTileRequestSourceParameter
+																	time:FxGripEffectTestTime(12, 24)
+														  includeFilters:NO
+															 parameterID:kEffectTestFloat];
+	for (NSNumber *schedules in @[ @YES, @NO ]) {
+		FxGripTileableEffect *effect = nil;
+		NSData *state = FxGripEffectTestState();
+		NSError *error = nil;
+		if (schedules.boolValue) {
+			FxGripEffectTestCoderEffect *coderEffect = (FxGripEffectTestCoderEffect *)[self makeEffectOfClass:FxGripEffectTestCoderEffect.class];
+			coderEffect.stagedRequests = @[ staged ];
+			effect = coderEffect;
+		} else {
+			effect = [self makeEffect];
+		}
+		XCTAssertTrue(effect.appendsImageParameterRequests);
+		effect.appendsImageParameterRequests = NO;
+		[effect.notifier postNotificationName:FxGripNotifyAPI_ParameterAddName
+									   object:effect
+									 userInfo:FxGripParamClassTestConfig(kEffectTestFloat, kFxParameterType_ImageRef, @"Layer", nil)];
+		if (schedules.boolValue) {
+			XCTAssertTrue([effect pluginState:&state atTime:FxGripEffectTestTime(0, 24) quality:kFxQuality_HIGH error:&error]);
+		}
+		NSArray<FxImageTileRequest *> *requests = nil;
+
+		XCTAssertTrue([effect scheduleInputs:&requests withPluginState:state atTime:FxGripEffectTestTime(24, 24) error:&error]);
+
+		XCTAssertEqualObjects(requests, schedules.boolValue ? @[ staged ] : nil);
+	}
 }
 
 /*! @abstract An effect with no image references and no scheduling of its own leaves the host's default delivery. */

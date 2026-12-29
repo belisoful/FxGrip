@@ -83,6 +83,23 @@ timecode at the timeline frame rate in the project's drop-frame mode, and return
 `--:--:--:--` when the host vends no timing API. `inputTimecodeStringForTime:` formats it
 against the input clip's frame duration and drop-frame mode.
 
+## The shutter of a motion blur
+
+``FxGripShutter`` holds how long a shutter is open, where the open time lies around the frame, and how many
+samples it takes. It makes the four parameters that set it and computes the samples, in frames from the render
+time. An effect that animates its own drawing reads its parameters at the time of each sample:
+
+```objc
+FxGripShutter *shutter = [FxGripShutter shutterOfEffect:self firstID:kMyShutterID atTime:renderTime];
+for (NSUInteger index = 0; index < shutter.sampleOffsets.count; index++) {
+    CMTime time = [shutter timeOfSampleAtIndex:index frameTime:renderTime frameDuration:self.frameDuration];
+    [angles addObject:@([(FxGripFloatParameter *)self[kMyAngleID] valueAtTime:time])];
+}
+```
+
+A shader that averages the frames of its source declares the shutter in its metadata; see
+<doc:Shaders#Frames-at-other-times>.
+
 ## Timecode formatting
 
 ``FxGripTimecode`` formats a `CMTime` as SMPTE timecode using exact integer arithmetic on
@@ -129,6 +146,11 @@ NSString *code = [FxGripTimecode stringForTime:time
 ### The effect category
 
 - ``FxGripTileableEffect-class``
+
+### Shutter
+
+- ``FxGripShutter``
+- ``FxGripShutterPhase``
 
 ### Timecode
 

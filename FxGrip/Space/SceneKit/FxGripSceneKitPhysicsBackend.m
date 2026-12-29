@@ -13,9 +13,35 @@
 */
 
 #import "FxGripSceneKitPhysicsBackend.h"
+#import "FxGripParticleEmitter.h"
 #import "FxGrip_ARC.h"
+#import <objc/runtime.h>
 
 static const CFTimeInterval FxGripDefaultPhysicsTimeStep = 1.0 / 60.0;
+
+@implementation SCNScene (FxGripSimulation)
+
+- (nullable NSNumber *)fxg_simulationStartTime
+{
+	return objc_getAssociatedObject(self, @selector(fxg_simulationStartTime));
+}
+
+- (void)setFxg_simulationStartTime:(nullable NSNumber *)startTime
+{
+	objc_setAssociatedObject(self, @selector(fxg_simulationStartTime), startTime, OBJC_ASSOCIATION_COPY_NONATOMIC);
+}
+
+- (nullable NSString *)fxg_simulationSignature
+{
+	return objc_getAssociatedObject(self, @selector(fxg_simulationSignature));
+}
+
+- (void)setFxg_simulationSignature:(nullable NSString *)signature
+{
+	objc_setAssociatedObject(self, @selector(fxg_simulationSignature), signature, OBJC_ASSOCIATION_COPY_NONATOMIC);
+}
+
+@end
 
 /*!
 	@abstract	An FxGripSceneKitMetalBackend that advances SceneKit physics deterministically.
@@ -134,7 +160,77 @@ static const CFTimeInterval FxGripDefaultPhysicsTimeStep = 1.0 / 60.0;
 	}];
 }
 
+/*! @abstract The dynamic bodies of a scene, each with its node's name, or nil when a name is missing or used twice. */
+- (nullable NSDictionary<NSString *, SCNPhysicsBody *> *)namedDynamicBodiesInScene:(SCNScene *)scene
+{
+	NSMutableDictionary<NSString *, SCNPhysicsBody *> *bodies = [NSMutableDictionary dictionary];
+	__block BOOL named = YES;
+	[scene.rootNode enumerateChildNodesUsingBlock:^(SCNNode *node, BOOL *stop) {
+		if (node.physicsBody.type != SCNPhysicsBodyTypeDynamic || node.physicsBody == nil) {
+			return;
+		}
+		if (node.name.length == 0 || bodies[node.name] != nil) {
+			named = NO;
+			*stop = YES;
+			return;
+		}
+		bodies[node.name] = node.physicsBody;
+	}];
+	return named ? bodies : nil;
+}
+
+#pragma mark The step store
+
+- (nullable NSDictionary<NSString *, NSData *> *)storedTransformsForStep:(NSInteger)stepIndex signature:(nullable NSString *)signature
+{
+	id<FxGripPhysicsSimulationStore> store = self.simulationStore;
+	if (signature != nil && [store respondsToSelector:@selector(transformsForStep:signature:)]) {
+		return [store transformsForStep:stepIndex signature:signature];
+	}
+	if (signature != nil) {
+		[store invalidateIfSignatureChanged:signature];
+	}
+	return [store transformsForStep:stepIndex];
+}
+
+- (void)storeTransformsOfScene:(SCNScene *)scene forStep:(NSInteger)stepIndex signature:(nullable NSString *)signature
+{
+	id<FxGripPhysicsSimulationStore> store = self.simulationStore;
+	NSDictionary<NSString *, NSData *> *transforms = [self captureTransformsFromScene:scene];
+	if (signature != nil && [store respondsToSelector:@selector(setTransforms:forStep:signature:)]) {
+		[store setTransforms:transforms forStep:stepIndex signature:signature];
+	} else {
+		[store setTransforms:transforms forStep:stepIndex];
+	}
+}
+
 #pragma mark Simulation
+
+/*!
+	@method		renderScene:pointOfView:toTexture:atTime:error:
+	@abstract	Draws the scene and gives its physics world back the speed and body types the draw changed.
+	@discussion	Introduced in FxGrip 0.1.0. A frame whose steps are stored is drawn with the world at rest,
+				see advanceSimulationForScene:renderer:toTime:. */
+- (BOOL)renderScene:(SCNScene *)scene
+		pointOfView:(nullable SCNNode *)pointOfView
+		  toTexture:(id<MTLTexture>)texture
+			 atTime:(CFTimeInterval)seconds
+			  error:(NSError * _Nullable *)outError
+{
+	if (scene == nil || self.simulationMode != FxGripPhysicsSimulationModeSessionCache) {
+		return [super renderScene:scene pointOfView:pointOfView toTexture:texture atTime:seconds error:outError];
+	}
+	const CGFloat speed = scene.physicsWorld.speed;
+	NSArray<SCNPhysicsBody *> *bodies = [self namedDynamicBodiesInScene:scene].allValues;
+	const BOOL rendered = [super renderScene:scene pointOfView:pointOfView toTexture:texture atTime:seconds error:outError];
+	scene.physicsWorld.speed = speed;
+	for (SCNPhysicsBody *body in bodies) {
+		if (body.type != SCNPhysicsBodyTypeDynamic) {
+			body.type = SCNPhysicsBodyTypeDynamic;
+		}
+	}
+	return rendered;
+}
 
 /*!
 	@method		advanceSimulationForScene:renderer:toTime:
@@ -142,29 +238,52 @@ static const CFTimeInterval FxGripDefaultPhysicsTimeStep = 1.0 / 60.0;
 	@discussion	Introduced in FxGrip 0.1.0. The target time grid-aligns to a step index. In session-cache
 				mode a cached step replays without simulating. Otherwise the world simulates from the
 				start, one updateAtTime: per step, particle systems reset first, and each step's
-				transforms are captured when caching. */
+				transforms are captured when caching.
+
+	The draw that follows would advance the world by the rest of the time to `seconds`. In
+	session-cache mode the world stands still for it, so a simulated frame and a replayed one
+	show the same step.
+
+	A scene with particle systems, or with a dynamic body whose name is missing or not its
+	own, simulates every time, because the store has no state for either. */
 - (void)advanceSimulationForScene:(SCNScene *)scene
 						renderer:(SCNRenderer *)renderer
 						  toTime:(CFTimeInterval)seconds
 {
-	CFTimeInterval step = self.timeStep > 0.0 ? self.timeStep : FxGripDefaultPhysicsTimeStep;
-	CFTimeInterval start = self.simulationStartTime;
-	if (seconds < start) {
-		seconds = start;
-	}
+	const CFTimeInterval step = self.timeStep > 0.0 ? self.timeStep : FxGripDefaultPhysicsTimeStep;
+	NSNumber *sceneStart = scene.fxg_simulationStartTime;
+	const CFTimeInterval start = sceneStart != nil ? sceneStart.doubleValue : self.simulationStartTime;
 
 	// Grid-align the target so a rendered pose matches its cached step exactly.
-	NSInteger stepIndex = (NSInteger)lround((seconds - start) / step);
-	if (stepIndex < 0) {
-		stepIndex = 0;
+	const NSInteger stepIndex = (NSInteger)lround(MAX(0.0, seconds - start) / step);
+
+	NSMutableArray<SCNNode *> *emitters = [NSMutableArray array];
+	[scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode *node, BOOL *stop) {
+		if (node.particleSystems.count > 0) {
+			[emitters addObject:node];
+		}
+	}];
+
+	NSDictionary<NSString *, SCNPhysicsBody *> *bodies = nil;
+	if (self.simulationMode == FxGripPhysicsSimulationModeSessionCache && emitters.count == 0) {
+		bodies = [self namedDynamicBodiesInScene:scene];
+	}
+	const BOOL caching = bodies != nil;
+	NSString *signature = scene.fxg_simulationSignature;
+	if (signature != nil) {
+		signature = [signature stringByAppendingFormat:@" %a", step];
 	}
 
-	BOOL caching = (self.simulationMode == FxGripPhysicsSimulationModeSessionCache);
-
 	if (caching) {
-		NSDictionary<NSString *, NSData *> *cached = [self.simulationStore transformsForStep:stepIndex];
-		if (cached != nil) {
+		NSDictionary<NSString *, NSData *> *cached = [self storedTransformsForStep:stepIndex signature:signature];
+		if (cached != nil && [[NSSet setWithArray:bodies.allKeys] isSubsetOfSet:[NSSet setWithArray:cached.allKeys]]) {
+			for (SCNPhysicsBody *body in bodies.allValues) {
+				body.type = SCNPhysicsBodyTypeKinematic;
+			}
 			[self applyTransforms:cached toScene:scene];
+			scene.physicsWorld.speed = 0.0;
+			// The draw reads the presentation tree, which has the poses once the transaction is through.
+			[SCNTransaction flush];
 			return;
 		}
 	}
@@ -173,26 +292,37 @@ static const CFTimeInterval FxGripDefaultPhysicsTimeStep = 1.0 / 60.0;
 
 	// Reset particle systems so the catch-up re-emits from the start rather than continuing a
 	// previous render's state.
-	[scene.rootNode enumerateChildNodesUsingBlock:^(SCNNode *node, BOOL *stop) {
+	for (SCNNode *node in emitters) {
 		for (SCNParticleSystem *system in node.particleSystems) {
 			[system reset];
 		}
-	}];
+	}
 
 	// The first call establishes the baseline; each later call advances the world by one step.
 	CFTimeInterval time = start;
-	[renderer updateAtTime:time];
-	[self countOneStep];
-	if (caching) {
-		[self.simulationStore setTransforms:[self captureTransformsFromScene:scene] forStep:0];
-	}
-
-	for (NSInteger k = 1; k <= stepIndex; k++) {
-		time += step;
+	for (NSInteger k = 0; k <= stepIndex; k++) {
+		[self prepareEmitters:emitters forStep:step];
 		[renderer updateAtTime:time];
 		[self countOneStep];
 		if (caching) {
-			[self.simulationStore setTransforms:[self captureTransformsFromScene:scene] forStep:k];
+			[self storeTransformsOfScene:scene forStep:k signature:signature];
+		}
+		time += step;
+	}
+
+	if (caching) {
+		scene.physicsWorld.speed = 0.0;
+	}
+}
+
+/*! @abstract Tells each deterministic particle system where its emitter is before a step. */
+- (void)prepareEmitters:(NSArray<SCNNode *> *)emitters forStep:(CFTimeInterval)step
+{
+	for (SCNNode *node in emitters) {
+		for (SCNParticleSystem *system in node.particleSystems) {
+			if ([system isKindOfClass:FxGripParticleSystem.class]) {
+				[(FxGripParticleSystem *)system prepareForStep:step emitterTransform:node.presentationNode.simdWorldTransform];
+			}
 		}
 	}
 }

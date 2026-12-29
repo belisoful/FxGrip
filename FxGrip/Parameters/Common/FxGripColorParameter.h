@@ -53,6 +53,15 @@
 	@param		time	The time to set the color at. */
 - (void)setValue:(FxGripColor*_Nullable)color atTime:(CMTime)time;
 /*!
+	@method		setValue:atTime:addingKey:
+	@abstract	Writes the color at a time, on a keyframe there.
+	@param		color	The color to set. A NULL value writes nothing and adds no keyframe.
+	@param		time	The time to set the color at.
+	@param		addingKey	YES adds a linear keyframe at the time where the parameter has none, so the value holds
+						there and the values at other times stay.
+	@discussion	Introduced in FxGrip 0.1.0. A host without a keyframe API takes the value alone. */
+- (void)setValue:(FxGripColor*_Nullable)color atTime:(CMTime)time addingKey:(BOOL)addingKey;
+/*!
 	@method		setRedValue:greenValue:blueValue:alphaValue:atTime:
 	@abstract	Writes the red, green, blue, and alpha components at a time. */
 - (void)setRedValue:(double)red greenValue:(double)green blueValue:(double)blue alphaValue:(double)alpha atTime:(CMTime)time;

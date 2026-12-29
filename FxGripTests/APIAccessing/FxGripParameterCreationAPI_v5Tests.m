@@ -658,6 +658,20 @@ static NSNotificationCenter *FxGripCreationTestMakePriorityCenter(void)
 	XCTAssertEqualObjects(parameter[kFxParameterProperty_Delta], @3);
 }
 
+/*! @abstract The host gets a slider that reaches the default, on either side. */
+- (void)testASliderIsWidenedToItsDefault
+{
+	[self.api addFloatSliderWithName:@"Shutter" parameterID:kCreationTestParameter defaultValue:4.0 parameterMin:0.0 parameterMax:100.0
+						   sliderMin:0.0 sliderMax:2.0 delta:0.01 parameterFlags:kFxParameterFlag_DEFAULT];
+	XCTAssertEqualObjects(self.hostCall[@"slidermin"], @0.0);
+	XCTAssertEqualObjects(self.hostCall[@"slidermax"], @4.0);
+
+	[self.api addIntSliderWithName:@"Count" parameterID:kCreationTestParameter defaultValue:1 parameterMin:0 parameterMax:100
+						 sliderMin:5 sliderMax:20 delta:1 parameterFlags:kFxParameterFlag_DEFAULT];
+	XCTAssertEqualObjects(self.hostAPI.calls.lastObject[@"slidermin"], @1);
+	XCTAssertEqualObjects(self.hostAPI.calls.lastObject[@"slidermax"], @20);
+}
+
 /*!
 	DEFECT: addIntSliderWithName: reads parameterDefaultValue for the minimum, maximum,
 	slider minimum, slider maximum, and delta it forwards, so every bound of an integer

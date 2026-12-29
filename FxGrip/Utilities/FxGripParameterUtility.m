@@ -13,10 +13,24 @@
 
 #import "FxGripParameterUtility.h"
 #import "FxGripPluginInfo.h"
+#import "FxGripShaderMetadata.h"
 #import "NSDictionary+FxGripTileableEffect.h"
 #import <BEFoundation/NSArray+BExtension.h>
 #import <BEFoundation/NSDictionary+BExtension.h>
 #import <BEFoundation/BEMutable.h>
+
+// Configurations carry the type as a name or a number.
+static FxParameterType FxGripConfigParameterType(NSDictionary *config)
+{
+	id value = config[kFxParameterProperty_Type];
+	if ([value isKindOfClass:NSNumber.class]) {
+		return ((NSNumber*)value).intValue;
+	}
+	if ([value isKindOfClass:NSString.class]) {
+		return [FxGripParameterUtility parameterTypeFromString:value];
+	}
+	return FxParameterType_None;
+}
 
 /*!
 	@abstract	Converts FxPlug parameter types and flags and preprocesses configurations.
@@ -64,6 +78,8 @@
 		kFxParameterType_TrackingOpacity: @(FxParameterType_TrackingOpacity),
 		kFxParameterType_Analyzer: @(FxParameterType_Analyzer),
 		kFxParameterType_ObjectTracker: @(FxParameterType_ObjectTracker),
+		kFxParameterType_PathData: @(FxParameterType_PathData),
+		kFxParameterType_Curves: @(FxParameterType_Curves),
 
 	};
 	return typeMap;
@@ -257,11 +273,6 @@
 	if (unknown.count == 0) {
 		return 0;
 	}
-	static NSMutableSet<NSString*> *logged = nil;
-	static dispatch_once_t once;
-	dispatch_once(&once, ^{
-		logged = [NSMutableSet.alloc init];
-	});
 	NSUInteger warnings = 0;
 	for (NSString *name in unknown) {
 		NSString *warning = [NSString stringWithFormat:@"parameter %@ \"%@\" has the unknown flag \"%@\", which sets nothing.",
@@ -269,16 +280,166 @@
 		if (self.flagValues[name.lowercaseString] != nil) {
 			warning = [warning stringByAppendingFormat:@" The flag is \"%@\".", name.lowercaseString];
 		}
-		@synchronized (logged) {
-			if ([logged containsObject:warning]) {
-				continue;
-			}
-			[logged addObject:warning];
-		}
-		NSLog(@"FxGrip Warning: %@", warning);
-		warnings += 1;
+		warnings += [self logOnce:warning] ? 1 : 0;
 	}
 	return warnings;
+}
+
++ (BOOL)logOnce:(nonnull NSString *)warning
+{
+	static NSMutableSet<NSString*> *logged = nil;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		logged = [NSMutableSet.alloc init];
+	});
+	@synchronized (logged) {
+		if ([logged containsObject:warning]) {
+			return NO;
+		}
+		[logged addObject:warning];
+	}
+	NSLog(@"FxGrip Warning: %@", warning);
+	return YES;
+}
+
+
+#pragma mark Record Checks
+
+/*! The keys FxGrip reads from a parameter's record, whatever the type. */
++ (nonnull NSSet<NSString*> *)commonRecordKeys
+{
+	static NSSet<NSString*> *keys = nil;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		keys = [NSSet.alloc initWithObjects:
+				kFxParameterProperty_Id, kFxParameterProperty_Type, kFxParameterProperty_Name,
+				kFxParameterProperty_Description, kFxParameterProperty_Flags, kFxParameterProperty_Tags,
+				kFxParameterProperty_Meta, kFxParameterProperty_Default, kFxParameterProperty_ResetValue,
+				kFxParameterProperty_ParentId, kFxParameterProperty_TargetPreset, kFxParameterProperty_ClassName,
+				kFxParameterProperty_Factory, kFxParameterProperty_ExtensionKey, kFxParameterProperty_DeclaredType,
+				kFxParameterProperty_CustomClass, kFxParameterProperty_CustomClasses, kFxParameterProperty_CustomHelp,
+				kFxParameterProperty_Selector, kFxParameterProperty_SelectorObject, kFxParameterProperty_Index,
+				kFxParameterProperty_Time, kFxGripShaderProperty_Key, kFxParameterProperty_ColorSpace, nil];
+	});
+	return keys;
+}
+
+/*! The keys that belong to some types only, with those types. */
++ (nonnull NSDictionary<NSString*, NSSet<NSNumber*>*> *)typedRecordKeys
+{
+	static NSDictionary<NSString*, NSSet<NSNumber*>*> *keys = nil;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		NSSet *numbers = [NSSet setWithObjects:@(FxParameterType_Float), @(FxParameterType_Int), @(FxParameterType_Percent), @(FxParameterType_Angle), nil];
+		NSSet *colors = [NSSet setWithObjects:@(FxParameterType_RGB), @(FxParameterType_RGBA), nil];
+		NSSet *points = [NSSet setWithObject:@(FxParameterType_Point)];
+		NSSet *gradients = [NSSet setWithObject:@(FxParameterType_Gradient)];
+		NSSet *menus = [NSSet setWithObject:@(FxParameterType_Menu)];
+		keys = [NSDictionary.alloc initWithObjectsAndKeys:
+				numbers, kFxParameterProperty_Minimum, numbers, kFxParameterProperty_Maximum,
+				numbers, kFxParameterProperty_SliderMinimum, numbers, kFxParameterProperty_SliderMaximum,
+				numbers, kFxParameterProperty_Delta,
+				colors, kFxParameterProperty_Red, colors, kFxParameterProperty_Green, colors, kFxParameterProperty_Blue,
+				[NSSet setWithObject:@(FxParameterType_RGBA)], kFxParameterProperty_Alpha,
+				points, kFxParameterProperty_X, points, kFxParameterProperty_Y,
+				menus, kFxParameterProperty_MenuItems,
+				gradients, kFxParameterProperty_GradientSamples, gradients, kFxParameterProperty_GradientDepth,
+				gradients, kFxParameterProperty_GradientDepthType,
+				[NSSet setWithObject:@(FxParameterType_Group)], kFxParameterProperty_GroupParameters, nil];
+	});
+	return keys;
+}
+
++ (nonnull NSArray<NSString*> *)problemsOfParameter:(nonnull NSDictionary *)parameter
+{
+	FxParameterType type = FxGripConfigParameterType(parameter);
+	NSMutableArray<NSString*> *problems = [NSMutableArray array];
+	NSString *name = [NSString stringWithFormat:@"parameter %@ \"%@\"", parameter[kFxParameterProperty_Id], parameter[kFxParameterProperty_Name]];
+
+	if ((type == FxParameterType_RGB || type == FxParameterType_RGBA)
+		&& parameter[kFxParameterProperty_Default] != nil && [self colorDefaultOfParameter:parameter] == nil) {
+		[problems addObject:[name stringByAppendingString:@" has a default that is no color, so it starts black. A color is a dictionary with \"red\", \"green\" and \"blue\", an array, or a string of numbers."]];
+	}
+
+	// An FxGrip control or a class of the plug-in's own reads keys that only it knows.
+	if (type <= FxParameterType_None || type > FxParameterType_Group || type == FxParameterType_Custom || type == FxParameterType_Point) {
+		return problems;
+	}
+	if (parameter[kFxParameterProperty_ClassName] != nil || parameter[kFxParameterProperty_CustomClass] != nil) {
+		return problems;
+	}
+	NSSet<NSString*> *common = self.commonRecordKeys;
+	NSDictionary<NSString*, NSSet<NSNumber*>*> *typed = self.typedRecordKeys;
+	NSArray *keys = [parameter.allKeys filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"SELF isKindOfClass: %@", NSString.class]];
+	for (NSString *key in [keys sortedArrayUsingSelector:@selector(compare:)]) {
+		if ([common containsObject:key] || [typed[key] containsObject:@(type)] || [key hasPrefix:@"_"]) {
+			continue;
+		}
+		if (typed[key] != nil) {
+			[problems addObject:[name stringByAppendingFormat:@" has the key \"%@\", which its type \"%@\" does not read.", key, [self parameterTypeString:type]]];
+			continue;
+		}
+		// A key FxGrip has no name for can be the plug-in's own. One that differs in case alone is a mistake.
+		NSString *known = nil;
+		for (NSString *candidate in [common setByAddingObjectsFromArray:typed.allKeys]) {
+			if ([candidate caseInsensitiveCompare:key] == NSOrderedSame) {
+				known = candidate;
+			}
+		}
+		if (known != nil) {
+			[problems addObject:[name stringByAppendingFormat:@" has the unknown key \"%@\". The key is \"%@\".", key, known]];
+		} else {
+			[problems addObject:[name stringByAppendingFormat:@" has the unknown key \"%@\", which FxGrip does not read.", key]];
+		}
+	}
+	return problems;
+}
+
++ (void)logProblemsOfParameter:(nonnull NSDictionary *)parameter
+{
+	for (NSString *problem in [self problemsOfParameter:parameter]) {
+		[self logOnce:problem];
+	}
+}
+
++ (nullable NSMutableDictionary *)colorDefaultOfParameter:(nonnull NSDictionary *)parameter
+{
+	NSArray<NSString*> *channels = @[kFxParameterProperty_Red, kFxParameterProperty_Green, kFxParameterProperty_Blue, kFxParameterProperty_Alpha];
+	id declared = parameter[kFxParameterProperty_Default];
+	if ([declared isKindOfClass:NSDictionary.class]) {
+		return [NSMutableDictionary dictionaryWithDictionary:declared];
+	}
+	NSArray *components = nil;
+	if ([declared isKindOfClass:NSArray.class]) {
+		components = declared;
+	} else if ([declared isKindOfClass:NSString.class]) {
+		NSCharacterSet *dividers = [NSCharacterSet characterSetWithCharactersInString:@" ,\t\n"];
+		components = [[(NSString *)declared componentsSeparatedByCharactersInSet:dividers]
+					  filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"length > 0"]];
+	}
+	NSMutableDictionary *color = [NSMutableDictionary dictionaryWithCapacity:channels.count];
+	if (components != nil) {
+		if (components.count < 3) {
+			return nil;
+		}
+		for (NSUInteger i = 0; i < MIN(components.count, channels.count); i++) {
+			if (![components[i] respondsToSelector:@selector(doubleValue)]) {
+				return nil;
+			}
+			color[channels[i]] = @([components[i] doubleValue]);
+		}
+	} else if (declared == nil) {
+		for (NSString *channel in channels) {
+			if ([parameter[channel] respondsToSelector:@selector(doubleValue)]) {
+				color[channel] = @([parameter[channel] doubleValue]);
+			}
+		}
+	}
+	if (color.count == 0) {
+		return nil;
+	}
+	color[kFxParameterProperty_ColorSpace] = parameter[kFxParameterProperty_ColorSpace];
+	return color;
 }
 
 
@@ -327,19 +488,6 @@
 
 
 #pragma mark Target Preset Defaults
-
-// Configurations carry the type as a name or a number.
-static FxParameterType FxGripConfigParameterType(NSDictionary *config)
-{
-	id value = config[kFxParameterProperty_Type];
-	if ([value isKindOfClass:NSNumber.class]) {
-		return ((NSNumber*)value).intValue;
-	}
-	if ([value isKindOfClass:NSString.class]) {
-		return [FxGripParameterUtility parameterTypeFromString:value];
-	}
-	return FxParameterType_None;
-}
 
 // Section dictionaries key by parameter ID as either a string or a number.
 static id FxGripPresetSectionEntry(NSDictionary *section, NSNumber *pid)
@@ -408,9 +556,9 @@ static void FxGripApplyStringSpec(NSMutableDictionary *config, NSString *key, id
 
 /*!
 	Writes one preset value into a target configuration's default, dispatching on the
-	target's own type.
+	target's own type. `replacing` puts a custom dictionary in place of the declared one.
 */
-static void FxGripApplyDefaultValue(NSMutableDictionary *target, id value)
+static void FxGripApplyDefaultValue(NSMutableDictionary *target, id value, BOOL replacing)
 {
 	NSDictionary *components = [value isKindOfClass:NSDictionary.class] ? value : nil;
 
@@ -429,6 +577,16 @@ static void FxGripApplyDefaultValue(NSMutableDictionary *target, id value)
 					target[channel] = components[channel];
 				}
 			}
+			if (target[kFxParameterProperty_Default] != nil) {
+				// A declared default comes before the record's own channels, so the preset goes over it.
+				NSMutableDictionary *color = [FxGripParameterUtility colorDefaultOfParameter:target] ?: [NSMutableDictionary dictionary];
+				if (components[kFxParameterProperty_Red] && components[kFxParameterProperty_Green] && components[kFxParameterProperty_Blue]) {
+					// The preset's color is in the parameter's own space, as at runtime.
+					[color removeObjectForKey:kFxParameterProperty_ColorSpace];
+				}
+				[color addEntriesFromDictionary:components];
+				target[kFxParameterProperty_Default] = color;
+			}
 			return;
 		case FxParameterType_Point:
 			if (!components) {
@@ -442,7 +600,7 @@ static void FxGripApplyDefaultValue(NSMutableDictionary *target, id value)
 			return;
 		case FxParameterType_Custom: {
 			id existing = target[kFxParameterProperty_Default];
-			if (components && [existing isKindOfClass:NSDictionary.class]) {
+			if (!replacing && components && [existing isKindOfClass:NSDictionary.class]) {
 				NSMutableDictionary *merged = [(NSDictionary*)existing mutableCopyRecursive];
 				// The preset wins over the declared default, as at runtime.
 				[merged addEntriesFromDictionaryRecursive:components];
@@ -562,13 +720,15 @@ static void FxGripApplyDefaultValue(NSMutableDictionary *target, id value)
 
 	NSDictionary *values = preset[kFxParameterProperty_TargetPresetValues];
 	if ([values isKindOfClass:NSDictionary.class]) {
+		NSNumber *replaces = preset[kFxParameterProperty_TargetPresetReplaces];
+		BOOL replacing = [replaces respondsToSelector:@selector(boolValue)] && replaces.boolValue;
 		for (NSNumber *pid in FxGripPresetSectionIDs(values)) {
 			NSMutableDictionary *target = dispatch[pid];
 			if (!target) {
 				NSLog(@"%s Error: target preset names parameter %@, which does not exist.", __func__, pid);
 				continue;
 			}
-			FxGripApplyDefaultValue(target, FxGripPresetSectionEntry(values, pid));
+			FxGripApplyDefaultValue(target, FxGripPresetSectionEntry(values, pid), replacing);
 		}
 	}
 }

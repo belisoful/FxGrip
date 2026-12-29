@@ -20,10 +20,24 @@
 
 - (nullable NSError *)shaderConfigurationError
 {
-	if (self.shaderMetadata.frames.count > 0) {
-		return [self shaderInvalidError:@"The shader declares frames, and a generator has no source clip to take them from."];
+	for (NSDictionary *frame in self.shaderMetadata.frames) {
+		if (frame[kFxGripShaderProperty_Image] == nil) {
+			return [self shaderInvalidError:@"The shader declares frames, and a generator has no source clip to take them from."];
+		}
 	}
 	return [super shaderConfigurationError];
+}
+
+/*! The requests of the image parameters alone, because a generator has no source clip. */
+- (NSArray<FxImageTileRequest *> *)shaderInputRequestsWithPluginCoder:(NSCoder *)pluginCoder atTime:(CMTime)renderTime
+{
+	NSMutableArray<FxImageTileRequest *> *requests = [NSMutableArray array];
+	for (FxImageTileRequest *request in [super shaderInputRequestsWithPluginCoder:pluginCoder atTime:renderTime]) {
+		if (request.parameterID != 0) {
+			[requests addObject:request];
+		}
+	}
+	return requests;
 }
 
 - (BOOL)destinationImageRect:(FxRect *)destinationImageRect

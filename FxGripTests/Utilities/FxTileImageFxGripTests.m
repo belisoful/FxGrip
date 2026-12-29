@@ -451,6 +451,64 @@
 	XCTAssertEqual(error.code, (NSInteger)kFxGripError_WatermarkRender);
 }
 
+#pragma mark The upright image
+
+/*! @abstract The Core Image form of a tile has the picture's bottom row at y = 0 for each row order. */
+- (void)testTheCoreImageFormIsUprightForEachImageOrigin
+{
+	XCTSkipIf(self.device == nil, @"No Metal device.");
+	CIContext *context = [CIContext contextWithOptions:@{ kCIContextWorkingColorSpace: NSNull.null }];
+	for (NSNumber *origin in @[ @(kFxImageOrigin_BOTTOM_LEFT), @(kFxImageOrigin_TOP_LEFT) ]) {
+		const FxRect bounds = { 0, 0, 16, 8 };
+		FxImageTile *tile = [self floatTileWithBounds:bounds imageBounds:bounds color:(simd_float4){ 0.0f, 0.0f, 0.0f, 1.0f }];
+		tile.imageOrigin = origin.unsignedIntegerValue;
+		// Red marks the picture's lowest row.
+		const NSUInteger row = tile.imageOrigin == kFxImageOrigin_TOP_LEFT ? 7 : 0;
+		simd_float4 red[16];
+		for (NSUInteger column = 0; column < 16; column++) {
+			red[column] = (simd_float4){ 1.0f, 0.0f, 0.0f, 1.0f };
+		}
+		[tile.metalTexture replaceRegion:MTLRegionMake2D(0, row, 16, 1) mipmapLevel:0 withBytes:red bytesPerRow:sizeof(red)];
+
+		CIImage *image = tile.fxg_CIImage;
+		XCTAssertTrue(CGRectEqualToRect(image.extent, CGRectMake(0, 0, 16, 8)));
+		simd_float4 lowest = { 0 }, highest = { 0 };
+		[context render:image toBitmap:&lowest rowBytes:sizeof(lowest) bounds:CGRectMake(3, 0, 1, 1) format:kCIFormatRGBAf colorSpace:nil];
+		[context render:image toBitmap:&highest rowBytes:sizeof(highest) bounds:CGRectMake(3, 7, 1, 1) format:kCIFormatRGBAf colorSpace:nil];
+		XCTAssertGreaterThan(lowest.x, 0.9f, @"origin %@", origin);
+		XCTAssertLessThan(highest.x, 0.1f, @"origin %@", origin);
+	}
+}
+
+/*! @abstract A frame of an analysis declares a bottom-left origin and counts its rows downward. */
+- (void)testTheCoreImageFormOfAnAnalysisFrameIsUpright
+{
+	XCTSkipIf(self.device == nil, @"No Metal device.");
+	const FxRect bounds = { 0, 0, 16, 8 };
+	FxImageTile *tile = [self floatTileWithBounds:bounds imageBounds:bounds color:(simd_float4){ 0.0f, 0.0f, 0.0f, 1.0f }];
+	tile.imageOrigin = kFxImageOrigin_BOTTOM_LEFT;
+	tile.pixelTransform = [FxMatrix44 stubMatrixWithScaleX:1.0 scaleY:-1.0 translationX:8.0 translationY:4.0];
+	XCTAssertTrue(tile.firstRowIsTop);
+	// Red marks the picture's lowest row, which the surface stores last.
+	simd_float4 red[16];
+	for (NSUInteger column = 0; column < 16; column++) {
+		red[column] = (simd_float4){ 1.0f, 0.0f, 0.0f, 1.0f };
+	}
+	[tile.metalTexture replaceRegion:MTLRegionMake2D(0, 7, 16, 1) mipmapLevel:0 withBytes:red bytesPerRow:sizeof(red)];
+
+	CIContext *context = [CIContext contextWithOptions:@{ kCIContextWorkingColorSpace: NSNull.null }];
+	simd_float4 lowest = { 0 };
+	[context render:tile.fxg_CIImage toBitmap:&lowest rowBytes:sizeof(lowest) bounds:CGRectMake(3, 0, 1, 1) format:kCIFormatRGBAf colorSpace:nil];
+	XCTAssertGreaterThan(lowest.x, 0.9f);
+}
+
+/*! @abstract A tile without a surface has no Core Image form. */
+- (void)testATileWithoutASurfaceHasNoCoreImageForm
+{
+	FxImageTile *tile = [FxImageTile stubTileWithPixelBounds:(FxRect){ 0, 0, 8, 8 }];
+	XCTAssertNil(tile.fxg_CIImage);
+}
+
 #pragma mark Placed text
 
 - (NSAttributedString *)styledText:(NSString *)text

@@ -40,6 +40,11 @@ typedef NS_ENUM(NSInteger, FxGripPhysicsSimulationMode) {
 	A signature captures the simulation's identity (bodies, gravity, time step, initial
 	conditions). `invalidateIfSignatureChanged:` clears the store when it differs, so a
 	changed scene never replays a stale pose.
+
+	A store that also implements the two optional methods holds several simulations at once,
+	each under its signature. The backend uses them for a frame that states a signature, so
+	two renders with different settings keep their steps. For a store without them, the
+	backend calls `invalidateIfSignatureChanged:`.
 */
 @protocol FxGripPhysicsSimulationStore <NSObject>
 
@@ -55,9 +60,20 @@ typedef NS_ENUM(NSInteger, FxGripPhysicsSimulationMode) {
 /*! Clears the store when `signature` differs from the stored one, then records `signature`. */
 - (void)invalidateIfSignatureChanged:(NSString *)signature;
 
+@optional
+
+/*! The body transforms at a step index of the simulation with a signature, or nil on a miss. */
+- (nullable NSDictionary<NSString *, NSData *> *)transformsForStep:(NSInteger)stepIndex signature:(NSString *)signature;
+
+/*! Stores the body transforms at a step index of the simulation with a signature. */
+- (void)setTransforms:(NSDictionary<NSString *, NSData *> *)transforms
+			  forStep:(NSInteger)stepIndex
+			signature:(NSString *)signature;
+
 @end
 
-/*! A thread-safe in-memory store: the session cache that does not persist. */
+/*! A thread-safe in-memory store: the session cache that does not persist. It keeps the four simulations
+	used last, besides the steps stored without a signature. */
 @interface FxGripPhysicsMemoryStore : NSObject <FxGripPhysicsSimulationStore>
 @end
 
@@ -67,6 +83,17 @@ typedef NS_ENUM(NSInteger, FxGripPhysicsSimulationMode) {
 - (instancetype)initWithFrameData:(FxGripFrameData *)frameData;
 /*! The backing frame data the store persists steps into. */
 @property (nonatomic, readonly, strong) FxGripFrameData *frameData;
+
+/*!
+	@method     keepLastSimulation
+	@abstract   Moves the simulation used last into the frame data, in place of the one there.
+	@discussion Introduced in FxGrip 0.1.0. The frame data holds one simulation. The steps of a frame that
+				states another signature stay in memory, so trying a setting does not change what the
+				project holds. `savePhysicsBake` on the effect calls this before it writes the
+				parameter. Steps stored without a signature are in the frame data already, and the call
+				leaves them there when no signature was used.
+*/
+- (void)keepLastSimulation;
 @end
 
 NS_ASSUME_NONNULL_END

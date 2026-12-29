@@ -14,6 +14,8 @@
 */
 
 #import "FxGripSpaceEffect.h"
+#import "FxGripPhysicsBake.h"
+#import "FxGripTileableEffect+Extensions.h"
 #import "NSCoder+FxPlug.h"
 #import "FxGripMTLDeviceCache.h"
 #import "FxTileImage+FxGrip.h"
@@ -29,6 +31,8 @@ static NSString * const FxGripSpaceCoderNextKey = @"_fxspace_next";
 
 static NSString * const FxGripSpaceCoderInteractionKey = @"_fxspace_interaction";
 static NSString * const FxGripSpaceCoderInteractionFieldsKey = @"_fxspace_interaction_fields";
+// The simulation's first time, in seconds, with the preroll taken off.
+static NSString * const FxGripSpaceCoderSimulationStartKey = @"_fxspace_simulation_start";
 
 /*! Converts a host double, row-major Matrix44Data into a simd column-vector matrix. The narrowing copy keeps the
 	element order, which leaves the host's rows in the simd columns, so the result is transposed. */
@@ -37,6 +41,20 @@ static simd_float4x4 FxGripMatrixFromCoderData(Matrix44Data *data)
 	matrix_float4x4 rows;
 	[NSCoder floatMatrix:&rows fromDoubleMatrix:data];
 	return simd_transpose(rows);
+}
+
+/*! The transform with a depth axis. The model matrix Motion gives a layer of a 2D group flattens the depth onto
+	the layer's plane. Content in front of the layer then has no depth, and physics cannot run. The axis
+	added here stands on the plane and has the plane's scale. Points of the plane keep their place. */
+static simd_float4x4 FxGripTransformWithDepth(simd_float4x4 transform)
+{
+	const simd_float3 normal = simd_cross(transform.columns[0].xyz, transform.columns[1].xyz);
+	const float area = simd_length(normal);
+	if (!(area > 0.0f) || simd_length(transform.columns[2].xyz) > 1.0e-6f * sqrtf(area)) {
+		return transform;
+	}
+	transform.columns[2] = simd_make_float4(normal / sqrtf(area), 0.0f);
+	return transform;
 }
 
 /*! The x, y and w rows of a host matrix, over the x, y and w columns: its action on the points of the plane z = 0. */
@@ -141,6 +159,16 @@ static NSInteger FxGripFirstRowOffset(FxRect area, FxRect frame, BOOL firstRowIs
 	NSDictionary<NSString *, FxGripParticleInteraction *> *interactionFields = self.particleInteractionFields;
 	if (interactionFields.count > 0) {
 		[coder encodeObject:interactionFields forKey:FxGripSpaceCoderInteractionFieldsKey];
+	}
+
+	if (self.simulationStartsAtInput) {
+		CMTime start = self.inputStartTime;
+		if (!CMTIME_IS_NUMERIC(start)) {
+			start = self.effectStartTime;
+		}
+		if (CMTIME_IS_NUMERIC(start)) {
+			[coder encodeDouble:CMTimeGetSeconds(start) - self.simulationPreroll forKey:FxGripSpaceCoderSimulationStartKey];
+		}
 	}
 
 	if (![self encodeEngineStateIntoCoder:coder atTime:renderTime error:outError]) {
@@ -259,6 +287,42 @@ static NSInteger FxGripFirstRowOffset(FxRect area, FxRect frame, BOOL firstRowIs
 		return [self flipTextureVertically:destinationTexture error:outError];
 	}
 	return YES;
+}
+
+#pragma mark Deterministic simulation
+
+/*! @abstract Turns the bake on or off, and loads its extension when the initializer has already loaded the others. */
+- (void)setPhysicsBakeEnabled:(BOOL)physicsBakeEnabled
+{
+	_physicsBakeEnabled = physicsBakeEnabled;
+	if (physicsBakeEnabled && !self.hasPhysicsBake) {
+		[self installExtension:(id<FxGripExtension>)[self newPhysicsBakeExtension]];
+	}
+}
+
+/*! @abstract Adds the physics-bake extension to the loaded set when physicsBakeEnabled. */
+- (NSMutableArray<id<FxGripExtension>> *)loadExtensions
+{
+	NSMutableArray<id<FxGripExtension>> *extensions = [super loadExtensions];
+	if (self.physicsBakeEnabled) {
+		[extensions addObject:(id<FxGripExtension>)[self newPhysicsBakeExtension]];
+	}
+	return extensions;
+}
+
+- (BOOL)decodeSimulationStartTime:(NSTimeInterval *)startTime fromCoder:(NSCoder *)coder
+{
+	if (![coder containsValueForKey:FxGripSpaceCoderSimulationStartKey]) {
+		return NO;
+	}
+	*startTime = [coder decodeDoubleForKey:FxGripSpaceCoderSimulationStartKey];
+	return YES;
+}
+
+/*! @abstract The default simulation hook, nil; a plugin names its simulation. */
+- (nullable NSString *)simulationSignatureFromCoder:(NSCoder *)coder layerSize:(CGSize)layerSize
+{
+	return nil;
 }
 
 /*! @abstract The base owns no render engine, so no store is installed. */
@@ -419,7 +483,7 @@ static NSInteger FxGripFirstRowOffset(FxRect area, FxRect frame, BOOL firstRowIs
 	if (modelData == NULL) {
 		return NO;
 	}
-	*transform = FxGripMatrixFromCoderData(modelData);
+	*transform = FxGripTransformWithDepth(FxGripMatrixFromCoderData(modelData));
 	return YES;
 }
 
@@ -726,6 +790,16 @@ static NSInteger FxGripFirstRowOffset(FxRect area, FxRect frame, BOOL firstRowIs
 	}
 	CGRect rect = [sourceTile imageRectForPixelBounds:sourceTile.tilePixelBounds];
 	return CGRectIsEmpty(rect) ? FxGripRectToCGRect(sourceTile.tilePixelBounds) : rect;
+}
+
+- (CGRect)pictureRectForSourceTile:(FxImageTile *)sourceTile fromCoder:(nullable NSCoder *)coder
+{
+	FxGripSpaceLayerMesh *mesh = [self layerMeshForSourceTile:sourceTile fromCoder:coder];
+	if (mesh != nil) {
+		return mesh.bounds;
+	}
+	const CGRect rect = [sourceTile imageRectForPixelBounds:sourceTile.imagePixelBounds];
+	return CGRectIsEmpty(rect) ? [self layerRectForSourceTile:sourceTile] : rect;
 }
 
 - (NSError *)spaceErrorWithReason:(NSString *)reason

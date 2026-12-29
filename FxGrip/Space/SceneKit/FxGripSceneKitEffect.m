@@ -95,10 +95,10 @@ static NSString * const FxGripSceneKitCoderTemplateKey = @"_fxspace_template";
 /*! @abstract Toggles the physics bake and refreshes the default backend, leaving a plugin-set backend in place. */
 - (void)setPhysicsBakeEnabled:(BOOL)physicsBakeEnabled
 {
-	if (_physicsBakeEnabled == physicsBakeEnabled) {
+	if (self.physicsBakeEnabled == physicsBakeEnabled) {
 		return;
 	}
-	_physicsBakeEnabled = physicsBakeEnabled;
+	[super setPhysicsBakeEnabled:physicsBakeEnabled];
 	// Refresh the default backend to match, but never replace one the plugin set itself.
 	if (!_userSetBackend) {
 		NARC_RELEASE(_spaceBackend);
@@ -120,16 +120,6 @@ static NSString * const FxGripSceneKitCoderTemplateKey = @"_fxspace_template";
 	backend.simulationStore = store;
 	backend.simulationMode = FxGripPhysicsSimulationModeSessionCache;
 	return YES;
-}
-
-/*! @abstract Adds the physics-bake extension to the loaded set when physicsBakeEnabled. */
-- (NSMutableArray<id<FxGripExtension>> *)loadExtensions
-{
-	NSMutableArray<id<FxGripExtension>> *extensions = [super loadExtensions];
-	if (self.physicsBakeEnabled) {
-		[extensions addObject:(id<FxGripExtension>)[self newPhysicsBakeExtension]];
-	}
-	return extensions;
 }
 
 #pragma mark Capture (state pass)
@@ -258,7 +248,17 @@ static NSString * const FxGripSceneKitCoderTemplateKey = @"_fxspace_template";
 
 	FxGripCameraMotion motion = [self cameraMotionFromCoder:coder];
 	[self updateSceneContents:scene cameraNode:cameraNode fromCoder:coder atTime:renderTime cameraMotion:motion];
+	const CGSize layerSize = [self addLayerContentsToScene:scene sourceTile:sourceTile fromCoder:coder atTime:renderTime];
 	[self applyParticleInteractionToScene:scene fromCoder:coder];
+
+	NSTimeInterval startTime = 0.0;
+	if ([self decodeSimulationStartTime:&startTime fromCoder:coder]) {
+		scene.fxg_simulationStartTime = @(startTime);
+	}
+	NSString *signature = [self simulationSignatureFromCoder:coder layerSize:layerSize];
+	if (signature != nil) {
+		scene.fxg_simulationSignature = signature;
+	}
 
 	if (outPointOfView != NULL) {
 		*outPointOfView = cameraNode;
@@ -273,6 +273,29 @@ static NSString * const FxGripSceneKitCoderTemplateKey = @"_fxspace_template";
 					 atTime:(CMTime)renderTime
 			   cameraMotion:(FxGripCameraMotion)cameraMotion
 {
+}
+
+/*! @abstract The default layer-content hook, a no-op; a subclass adds nodes placed by the picture. */
+- (void)updateLayerContents:(SCNNode *)layerNode inScene:(SCNScene *)scene size:(CGSize)size fromCoder:(NSCoder *)coder atTime:(CMTime)renderTime
+{
+}
+
+/*! @abstract Adds the node at the picture's center, hands it to the layer-content hook, and returns the picture's size, zero without a picture. */
+- (CGSize)addLayerContentsToScene:(SCNScene *)scene sourceTile:(nullable FxImageTile *)sourceTile fromCoder:(NSCoder *)coder atTime:(CMTime)renderTime
+{
+	simd_float4x4 transform;
+	if (sourceTile == nil || ![self decodeLayerTransform:&transform fromCoder:coder]) {
+		return CGSizeZero;
+	}
+	const CGRect picture = [self pictureRectForSourceTile:sourceTile fromCoder:coder];
+	const simd_float4 center = { (float)CGRectGetMidX(picture), (float)CGRectGetMidY(picture), 0.0f, 1.0f };
+	transform.columns[3] = simd_mul(transform, center);
+
+	SCNNode *layerNode = [SCNNode node];
+	layerNode.simdTransform = transform;
+	[scene.rootNode addChildNode:layerNode];
+	[self updateLayerContents:layerNode inScene:scene size:picture.size fromCoder:coder atTime:renderTime];
+	return picture.size;
 }
 
 /*! @abstract Configures the camera node from the decoded host focal length, frustum, and camera transform. */

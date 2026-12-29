@@ -24,7 +24,10 @@
 @interface FxGripParameterData ()
 {
 	BOOL _documentAdded;   // tracked from the AddedToDocument notification
+	BOOL _isChanged;       // dirty with more than the records of the add pass
+	BOOL _isRetrying;      // from the first refused write until one succeeds
 	id _resolveObserver;
+	NSPriorityNotificationCenter *_resolveNotifier;	// the effect is already nil in dealloc
 }
 @end
 
@@ -65,7 +68,8 @@
 	BOOL loaded = [super extLoadWithEffect:effect];
 	if (loaded && _resolveObserver == nil) {
 		__weak typeof(self) weakSelf = self;
-		_resolveObserver = NARC_RETAIN([self.effect.notifier
+		_resolveNotifier = NARC_RETAIN(self.effect.notifier);
+		_resolveObserver = NARC_RETAIN([_resolveNotifier
 			addObserverForName:FxGripTileableEffectResolveParameterDataName
 						object:effect
 						 queue:nil
@@ -79,8 +83,9 @@
 - (void)dealloc
 {
 	if (_resolveObserver != nil) {
-		[self.effect.notifier removeObserver:_resolveObserver];
+		[_resolveNotifier removeObserver:_resolveObserver];
 		NARC_RELEASE(_resolveObserver);
+		NARC_RELEASE(_resolveNotifier);
 	}
 	NARC_RELEASE(_pData);
 	
@@ -186,7 +191,7 @@ static void FxGripParameterDataMarkChanged(NSMutableDictionary<NSString*, id> *r
 		}
 		record[key] = object;
 		FxGripParameterDataMarkChanged(record, key);
-		_isCacheDirty = YES;
+		_isCacheDirty = _isChanged = YES;
 	}
 }
 
@@ -205,7 +210,7 @@ static void FxGripParameterDataMarkChanged(NSMutableDictionary<NSString*, id> *r
 			return;
 		}
 		record[kExtParameterData_ChangedKeys] = changed.count > 0 ? NARC_AUTORELEASE([changed copy]) : nil;
-		_isCacheDirty = YES;
+		_isCacheDirty = _isChanged = YES;
 	}
 }
 
@@ -396,6 +401,7 @@ static void FxGripParameterDataMarkChanged(NSMutableDictionary<NSString*, id> *r
 		NSMutableDictionary<NSString*, id> *record = NARC_AUTORELEASE([parameter mutableCopy]);
 		if (_documentAdded && !declared) {
 			record[kExtParameterData_AddedAtRuntime] = @YES;
+			_isChanged = YES;
 		}
 		_pData[pid] = record;
 
@@ -449,6 +455,7 @@ static void FxGripParameterDataMarkChanged(NSMutableDictionary<NSString*, id> *r
 		record[kFxParameterProperty_Flags] = @(notified);
 		if (notified != stored) {
 			FxGripParameterDataMarkChanged(record, kFxParameterProperty_Flags);
+			_isChanged = YES;
 		}
 		_isCacheDirty = YES;
 	}
@@ -471,6 +478,7 @@ static void FxGripParameterDataMarkChanged(NSMutableDictionary<NSString*, id> *r
 		if (![items isEqual:record[kFxParameterProperty_MenuItems]]) {
 			record[kFxParameterProperty_MenuItems] = items;
 			FxGripParameterDataMarkChanged(record, kFxParameterProperty_MenuItems);
+			_isChanged = YES;
 			if (parameter[kFxParameterProperty_Default] != nil) {
 				record[kFxParameterProperty_Default] = parameter[kFxParameterProperty_Default];
 				FxGripParameterDataMarkChanged(record, kFxParameterProperty_Default);
@@ -500,6 +508,7 @@ static void FxGripParameterDataMarkChanged(NSMutableDictionary<NSString*, id> *r
 		[_pData removeObjectForKey:pid];
 	
 		_isCacheDirty = YES;
+		_isChanged = _isChanged || _documentAdded;
 	}
 	if (!flagCache(_parameterFlags) && self.addedToEffect && _documentAdded) {
 		[self extFlush:notification];
@@ -523,15 +532,20 @@ static BOOL FxGripParameterDataIsStorable(id value, NSSet<Class> *classes)
 	@method		extFlush:
 	@abstract	Persists the store to the custom parameter when it has unsaved changes.
 	@discussion	Introduced in FxGrip 0.1.0. Returns when the store is clean or absent. An entry the
-				document cannot give back stays out of the written value and remains in the store. */
+				document cannot give back stays out of the written value and remains in the store. A
+				change the host refuses stays unsaved. Motion takes no value before
+				pluginInstanceAddedToDocument returns, so the first refused change of an instance in a
+				document is written again from the main queue. */
 - (void)extFlush:(nonnull NSNotification*)notification
 {
 	NSMutableDictionary<NSNumber*, NSMutableDictionary<NSString*, id>*> *snapshot = nil;
+	BOOL isChanged = NO;
 	@synchronized (self) {
 		if (!_isCacheDirty || !_pData) {
 			return;
 		}
-		_isCacheDirty = NO;
+		isChanged = _isChanged;
+		_isCacheDirty = _isChanged = NO;
 
 		snapshot = [NSMutableDictionary dictionaryWithCapacity:_pData.count];
 		for (NSNumber *pid in _pData) {
@@ -548,7 +562,28 @@ static BOOL FxGripParameterDataIsStorable(id value, NSSet<Class> *classes)
 	}
 	// The host may answer by asking for render state on another thread, which reads the records, so the
 	// write happens outside the lock.
-	[self.effect.apiManager.paramSetAPIv5 setCustomParameterValue:snapshot toParameter:self.parameterID atTime:kCMTimeZero];
+	BOOL written = [self.effect.apiManager.paramSetAPIv5 setCustomParameterValue:snapshot toParameter:self.parameterID atTime:kCMTimeZero];
+
+	BOOL retry = NO;
+	@synchronized (self) {
+		if (written) {
+			_isRetrying = NO;
+		} else if (isChanged) {
+			// The next add pass makes unchanged records again, so only a change is worth a write.
+			_isCacheDirty = _isChanged = YES;
+			retry = _documentAdded && !_isRetrying;
+			_isRetrying = _isRetrying || retry;
+		}
+	}
+	if (retry) {
+		__weak FxGripParameterData *weakSelf = self;
+		dispatch_async(dispatch_get_main_queue(), ^{
+			id<FxGripEffectHost> effect = weakSelf.effect;
+			if (effect != nil) {
+				[FxGripOOBParameterAccess access:effect flush:YES].active = NO;
+			}
+		});
+	}
 }
 
 @end

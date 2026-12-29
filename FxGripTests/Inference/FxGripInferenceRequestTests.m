@@ -89,4 +89,18 @@
 	XCTAssertNotEqualObjects(base, @"not a request");
 }
 
+/*! @abstract A request keeps the pixels for each image unit, 1 without a tile, and equality leaves them out. */
+- (void)testARequestStatesThePixelScale
+{
+	FxGripInferenceRequest *plain = [FxGripInferenceRequest requestWithInputs:@{ @"image": @"plate" }];
+	XCTAssertEqual(plain.pixelScale.x, 1.0f);
+	XCTAssertEqual(plain.pixelScale.y, 1.0f);
+
+	FxGripInferenceRequest *proxy = [FxGripInferenceRequest requestWithInputs:@{ @"image": @"plate" } parameters:nil device:nil
+																	pixelScale:simd_make_float2(0.5f, 0.25f)];
+	XCTAssertEqual(proxy.pixelScale.x, 0.5f);
+	XCTAssertEqual(proxy.pixelScale.y, 0.25f);
+	XCTAssertEqualObjects(proxy, plain);
+}
+
 @end

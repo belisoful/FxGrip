@@ -26,12 +26,6 @@
 }
 
 
-+ (nullable NSObject<NSSecureCoding, NSCopying> *)defaultCustomValueForParameter:(nonnull NSDictionary *)parameter
-{
-	return nil;
-}
-
-
 /*!
 	@method		addParameter:toEffect:
 	@abstract	Registers the custom parameter with the effect's host.
@@ -130,10 +124,11 @@
 	@discussion	Introduced in FxGrip 0.1.0. A setting failure sets the parameter's error. */
 - (void)setValue:(id<NSSecureCoding, NSCopying> _Nullable)value atTime:(CMTime)renderTime
 {
-	if(![self.effect.apiManager.paramSetAPIv6 setCustomParameterValue:(NSObject<NSSecureCoding, NSCopying>*)value toParameter:self.parameterID atTime:renderTime]) {
+	id<FxParameterSettingAPI_v5> setter = self.effect.apiManager.paramSetAPIv6 ?: self.effect.apiManager.paramSetAPIv5;
+	if(![setter setCustomParameterValue:(NSObject<NSSecureCoding, NSCopying>*)value toParameter:self.parameterID atTime:renderTime]) {
 		self.error = [NSError errorWithDomain:FxGripPlugErrorDomain
 									 code:kFxGripParameterErrorBool
-								 userInfo:@{ NSLocalizedFailureReasonErrorKey : @"Unable to obtain the FxParameterRetrievalAPI_v6" }];;
+								 userInfo:@{ NSLocalizedFailureReasonErrorKey : @"Unable to set the value through the FxParameterSettingAPI" }];
 	}
 }
 

@@ -373,6 +373,12 @@ static const CGFloat kFxGripBannerButtonSize = 18.0;
 									| kFxParameterFlag_NOSTATE];
 }
 
+/*! @abstract NO: the value is the control's configuration. */
++ (BOOL)viewShowsStoredValue
+{
+	return NO;
+}
+
 /*!
 	@method		newParameterView
 	@abstract	Creates the banner view and seeds it from the declared configuration.

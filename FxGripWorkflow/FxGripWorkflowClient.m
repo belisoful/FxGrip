@@ -149,6 +149,27 @@
 	return message;
 }
 
+- (FxGripWorkflowMessage *)sendPreset:(FxGripPreset *)preset toInstance:(FxGripWorkflowInstanceRecord *)instance error:(NSError **)error
+{
+	return [self sendPreset:preset toPluginUUID:instance.pluginUUID sessionID:instance.sessionID error:error];
+}
+
+- (FxGripWorkflowMessage *)sendPreset:(FxGripPreset *)preset toPluginUUID:(NSString *)pluginUUID error:(NSError **)error
+{
+	return [self sendPreset:preset toPluginUUID:pluginUUID sessionID:0 error:error];
+}
+
+- (FxGripWorkflowMessage *)sendPreset:(FxGripPreset *)preset toPluginUUID:(NSString *)pluginUUID sessionID:(UInt64)sessionID
+								error:(NSError **)error
+{
+	FxGripWorkflowMessage *message = [self.mailbox enqueuePreset:preset forPluginUUID:pluginUUID sessionID:sessionID
+														 sender:self.bundleIdentifier name:nil error:error];
+	if (message != nil) {
+		[self.mailbox postChangeNotification];
+	}
+	return message;
+}
+
 - (NSUInteger)removeBroadcastsOlderThan:(NSTimeInterval)age
 {
 	NSUInteger removed = 0;

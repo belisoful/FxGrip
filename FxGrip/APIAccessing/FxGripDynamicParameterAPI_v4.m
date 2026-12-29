@@ -323,6 +323,7 @@
 #pragma mark Meta API
 
 #define hasMeta(returnValue) { if (!self.hostHasMeta) return (returnValue); }
+#define keepsMeta(returnValue) { if (!self.hostKeepsMeta) return (returnValue); }
 #define noMetaError(parameterID) ([NSError errorWithDomain:FxGripPlugErrorDomain \
 	code:kFxError_ThirdPartyDeveloperStart + (parameterID) \
 	userInfo:@{ NSLocalizedDescriptionKey : [NSString stringWithFormat:@"No meta manager for parameter (%u).", (parameterID)] }])
@@ -341,7 +342,7 @@
 
 - (NSError *)setMeta:(NSDictionary *)meta toParameter:(FxParameterId)parameterID
 {
-	hasMeta(noMetaError(parameterID));
+	keepsMeta(noMetaError(parameterID));
 	return [self.hostMeta setMeta:meta toParameter:parameterID];
 }
 
@@ -377,7 +378,7 @@
 
 - (BOOL)setMeta:(id<NSSecureCoding,NSCopying>)value forKey:(NSString *)key toParameter:(FxParameterId)parameterID
 {
-	hasMeta(NO);
+	keepsMeta(NO);
 	return [self.hostMeta setMeta:(NSObject<NSSecureCoding,NSCopying>*)value
 													   forKey:key toParameter:parameterID];
 }

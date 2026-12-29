@@ -11,6 +11,7 @@
 #import <XCTest/XCTest.h>
 #import <CoreImage/CoreImage.h>
 #import <CoreGraphics/CoreGraphics.h>
+#import <FxPlug/FxPlugSDK.h>
 #import <FxGrip/FxGripTypes.h>
 #import "FxGripParameterClassTestSupport.h"
 
@@ -55,6 +56,63 @@ static const CGFloat kStartX = 60.0;
 static const CGFloat kStepX = 24.0;
 static const NSInteger kFrames = 9;
 static const FxParameterId kTrackerID = 51;
+
+/*! Records the keyframes added and the undo groups opened; a keyframe present before the pass is staged. */
+@interface FxGripObjectTrackerKeyframeHost : NSObject
+@property (nonatomic, strong) NSMutableArray<NSString *> *added;
+@property (nonatomic, strong) NSMutableArray<NSString *> *undo;
+@property (nonatomic, strong) NSMutableSet<NSString *> *present;
+@end
+
+@implementation FxGripObjectTrackerKeyframeHost
+
+- (instancetype)init
+{
+	self = [super init];
+	if (self) {
+		_added = NSMutableArray.new;
+		_undo = NSMutableArray.new;
+		_present = NSMutableSet.new;
+	}
+	return self;
+}
+
+- (NSString *)keyOfParameter:(NSUInteger)parameterID channel:(NSUInteger)channel time:(CMTime)time
+{
+	return [NSString stringWithFormat:@"%lu.%lu@%lld/%d", (unsigned long)parameterID, (unsigned long)channel, time.value, time.timescale];
+}
+
+- (NSError *)channelCount:(NSUInteger *)count forParameter:(NSUInteger)parameterID
+{
+	*count = 2;
+	return nil;
+}
+
+- (NSError *)parameter:(NSUInteger)parameterID channel:(NSUInteger)channel hasKeyframe:(BOOL *)hasKeyframe atTime:(CMTime)time
+{
+	*hasKeyframe = [self.present containsObject:[self keyOfParameter:parameterID channel:channel time:time]];
+	return nil;
+}
+
+- (NSError *)addKeyframe:(const FxKeyframe *)keyframe toParameter:(NSUInteger)parameterID andChannel:(NSUInteger)channel
+{
+	[self.added addObject:[self keyOfParameter:parameterID channel:channel time:keyframe->time]];
+	return nil;
+}
+
+- (BOOL)startUndoGroup:(NSString *)name
+{
+	[self.undo addObject:name];
+	return YES;
+}
+
+- (BOOL)endUndoGroup
+{
+	[self.undo addObject:@"end"];
+	return YES;
+}
+
+@end
 
 @interface FxGripObjectTrackerAnalysisTests : XCTestCase
 @property (nonatomic, strong) FxGripParamClassTestEffect *effect;
@@ -184,6 +242,31 @@ static const FxParameterId kTrackerID = 51;
 
 	NSArray<NSDictionary *> *anchors = [writes filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"%K == %@", @"id", @62]];
 	XCTAssertGreaterThan(anchors.count, (NSUInteger)0, @"the anchor point was driven too");
+}
+
+/*! @abstract Each tracked frame gets one keyframe per channel in one undo group, and a keyframe that is there is kept. */
+- (void)testLinkedPointsGetKeyframesInOneUndoGroup
+{
+	FxGripObjectTrackerKeyframeHost *host = [FxGripObjectTrackerKeyframeHost.alloc init];
+	[host.present addObject:@"61.0@3/30"];
+	self.effect.apiManager.keyframeAPIv3 = host;
+	self.effect.apiManager.undoAPIv1 = host;
+	[self stagedDataEnabled:YES].centerParameterID = 61;
+
+	FxGripObjectTrackerParameter *parameter = [self makeParameter];
+	CGFloat patchY = (kH - kPatch) / 2.0;
+	[parameter beginObjectTrackingAnalysisWithFrameDuration:CMTimeMake(1, 30)];
+	for (NSInteger frame = 0; frame < kFrames; frame++) {
+		[parameter analyzeObjectTrackingImage:[self frameWithPatchX:kStartX + frame * kStepX patchY:patchY] atFrame:frame];
+	}
+	[parameter endObjectTrackingAnalysis];
+
+	XCTAssertEqualObjects(host.undo, (@[@"Track Object", @"end"]));
+	XCTAssertTrue([host.added containsObject:@"61.0@0/30"]);
+	XCTAssertTrue([host.added containsObject:@"61.1@0/30"]);
+	XCTAssertFalse([host.added containsObject:@"61.0@3/30"]);
+	XCTAssertTrue([host.added containsObject:@"61.1@3/30"]);
+	XCTAssertEqual([NSSet setWithArray:host.added].count, host.added.count);
 }
 
 /*! @abstract The quadrilateral shape runs the rotation-capable tracker and drives the linked angle parameter with finite degree values. */

@@ -15,6 +15,7 @@
 #import <BEFoundation/NSPriorityNotificationCenter.h>
 #import "FxGripTileableEffect.h"
 #import "NSDictionary+FxGripTileableEffect.h"
+#import "FxGripParameterUtility.h"
 #import "NSCoder+FxPlug.h"
 
 /*! The declared configuration with a mutable default, run through the host's parameter-policy
@@ -23,9 +24,9 @@ static NSMutableDictionary *FxGripPolicyResolvedConfiguration(NSDictionary *para
 															  id<FxGripEffectHost> effect)
 {
 	NSMutableDictionary *config = parameter.mutableCopy;
-	NSDictionary *declared = [parameter valueForKey:kFxParameterProperty_Default];
-	if ([declared isKindOfClass:NSDictionary.class]) {
-		config[kFxParameterProperty_Default] = [declared mutableCopy];
+	NSMutableDictionary *declared = [FxGripParameterUtility colorDefaultOfParameter:parameter];
+	if (declared != nil) {
+		config[kFxParameterProperty_Default] = declared;
 	}
 	[effect.notifier postNotificationName:FxGripTileableEffectParameterPolicyName
 								   object:effect
@@ -128,6 +129,18 @@ static NSMutableDictionary *FxGripPolicyResolvedConfiguration(NSDictionary *para
 		return;
 	}
 	[self setRedValue:color->red greenValue:color->green blueValue:color->blue alphaValue:color->alpha atTime:time];
+}
+
+/*! @abstract Adds a keyframe at the time when asked to, and writes the color there. */
+- (void)setValue:(FxGripColor*_Nullable)color atTime:(CMTime)time addingKey:(BOOL)addingKey
+{
+	if (color == NULL) {
+		return;
+	}
+	if (addingKey) {
+		[self addKeyframeAtTime:time];
+	}
+	[self setValue:color atTime:time];
 }
 
 /*! @abstract Writes the red, green, blue, and alpha components at a time through FxParameterSettingAPI_v5. */

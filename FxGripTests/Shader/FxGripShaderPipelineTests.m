@@ -1568,4 +1568,160 @@ static NSString *FxGripShaderPipelineKeyedTextureSource(NSString *colorSpace, NS
 	XCTAssertFalse([states containsObject:NSNull.null]);
 }
 
+#pragma mark Arrays, textures, and buffers
+
+/*! A texture whose every texel is the color. */
+- (id<MTLTexture>)textureWithColor:(simd_float4)color
+{
+	MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA32Float width:1 height:1 mipmapped:NO];
+	id<MTLTexture> texture = [FxGripShaderTestDevice() newTextureWithDescriptor:descriptor];
+	[texture replaceRegion:MTLRegionMake2D(0, 0, 1, 1) mipmapLevel:0 withBytes:&color bytesPerRow:sizeof(color)];
+	return texture;
+}
+
+/*! @abstract Arrays and bytes survive the archive and a copy, a texture survives the copy, and old archives still decode. */
+- (void)testValuesKeepArraysTexturesAndBytes
+{
+	FxGripShaderValues *values = [self valuesWithComponents:@{ @"gain": @[ @2 ] }];
+	NSData *plain = [NSKeyedArchiver archivedDataWithRootObject:values requiringSecureCoding:YES error:NULL];
+	XCTAssertFalse([[[NSString alloc] initWithData:[NSPropertyListSerialization dataWithPropertyList:
+		[NSPropertyListSerialization propertyListWithData:plain options:0 format:NULL error:NULL] format:NSPropertyListXMLFormat_v1_0 options:0 error:NULL]
+		encoding:NSUTF8StringEncoding] containsString:@"arrays"]);
+	NSArray<NSNumber *> *cells = @[ @1, @2, @3, @4, @5, @6 ];
+	NSData *points = [@"points" dataUsingEncoding:NSUTF8StringEncoding];
+	[values setArrayComponents:cells forKey:@"cells"];
+	[values setData:points forKey:@"points"];
+
+	NSData *archive = [NSKeyedArchiver archivedDataWithRootObject:values requiringSecureCoding:YES error:NULL];
+	FxGripShaderValues *decoded = [NSKeyedUnarchiver unarchivedObjectOfClass:FxGripShaderValues.class fromData:archive error:NULL];
+	for (FxGripShaderValues *other in @[ decoded, [values copy] ]) {
+		XCTAssertEqualObjects([other arrayComponentsForKey:@"cells"], cells);
+		XCTAssertEqualObjects([other componentsForKey:@"gain"], @[ @2 ]);
+		XCTAssertEqualObjects([other dataForKey:@"points"], points);
+		XCTAssertEqualObjects(other.keys, (@[ @"cells", @"gain" ]));
+	}
+	[values setArrayComponents:@[] forKey:@"cells"];
+	XCTAssertNil([values arrayComponentsForKey:@"cells"]);
+
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	id<MTLTexture> texture = [self textureWithColor:simd_make_float4(1.0f, 1.0f, 1.0f, 1.0f)];
+	[values setTexture:texture forKey:@"curves"];
+	XCTAssertEqual([[values copy] textureForKey:@"curves"], texture);
+}
+
+/*! @abstract Array values reach the shader's array members, and elements with no number are zero. */
+- (void)testAnArrayValueFillsAnArrayMember
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	NSString *source = FxGripShaderTestSource(
+		@"{ values: [ { key: \"cells\", type: \"rgb\", count: 4 }, { key: \"weights\", type: \"float\", count: 4 } ] }",
+		@"struct Uniforms { float3 cells[4]; float weights[4]; };\n"
+		@"fragment float4 fxGripShaderFragment(FxGripShaderVertexOut in [[stage_in]], constant Uniforms &u [[buffer(0)]])\n"
+		@"{ uint i = uint(in.position.x); return float4(u.cells[i], u.weights[i]); }\n");
+	FxGripShaderValues *values = [FxGripShaderValues new];
+	[values setArrayComponents:@[ @1, @2, @3, @4, @5, @6, @7, @8, @9 ] forKey:@"cells"];
+	[values setArrayComponents:@[ @0.5, @0.25, @0.125, @2, @99 ] forKey:@"weights"];
+	FxImageTile *destination = FxGripShaderTestFloatTile((FxRect){ 0, 0, 4, 1 }, simd_make_float4(9.0f, 9.0f, 9.0f, 9.0f));
+
+	[self renderSource:source destination:destination sources:@[] values:values hostPrimaries:kFxColorPrimaries_Rec709 colorInfo:kFxImageColorInfo_RGB_LINEAR];
+
+	[self assertPixel:FxGripShaderTestPixel(destination, 0, 0) equals:simd_make_float4(1.0f, 2.0f, 3.0f, 0.5f) accuracy:0.0f];
+	[self assertPixel:FxGripShaderTestPixel(destination, 2, 0) equals:simd_make_float4(7.0f, 8.0f, 9.0f, 0.125f) accuracy:0.0f];
+	[self assertPixel:FxGripShaderTestPixel(destination, 3, 0) equals:simd_make_float4(0.0f, 0.0f, 0.0f, 2.0f) accuracy:0.0f];
+}
+
+/*! @abstract An array of another length, or one value for an array, refuses the state. */
+- (void)testAnArrayOfAnotherLengthRefusesTheState
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	for (NSString *member in @[ @"float a[3]", @"float a", @"float2 a[2]" ]) {
+		NSString *source = FxGripShaderTestSource(@"{ values: [ { key: \"a\", type: \"float\", count: 2 } ] }", [NSString stringWithFormat:
+			@"struct Uniforms { %@; float b; };\n"
+			@"fragment float4 fxGripShaderFragment(constant Uniforms &u [[buffer(0)]]) { return float4(u.b); }\n", member]);
+		[self stateFailureForSource:source values:[FxGripShaderValues new] code:kFxGripError_ShaderBindingInvalid];
+	}
+}
+
+/*! @abstract A texture and a buffer the effect makes bind by name, take no part in the conversion, and are zero without content. */
+- (void)testTexturesAndBuffersBindByName
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	NSString *source = FxGripShaderTestSource(
+		@"{ colorSpace: { transfer: \"linear\", primaries: \"rec2020\" }, textures: [ \"curves\" ], buffers: [ \"points\" ] }",
+		@"fragment float4 fxGripShaderFragment(texture2d<float> curves [[texture(3)]], constant float2 *points [[buffer(2)]])\n"
+		@"{ return float4(curves.read(uint2(0)).r, curves.read(uint2(0)).g, 0.0, 1.0) + float4(0.0, 0.0, points[1].x + points[1].y, 0.0); }\n");
+	// Equal primaries keep the output readable; a second render converts, and the texture still reads as it is.
+	FxImageTile *destination = FxGripShaderTestFloatTile((FxRect){ 0, 0, 1, 1 }, simd_make_float4(9.0f, 9.0f, 9.0f, 9.0f));
+	FxGripShaderValues *values = [FxGripShaderValues new];
+	[self renderSource:source destination:destination sources:@[] values:values hostPrimaries:kFxColorPrimaries_Rec2020 colorInfo:kFxImageColorInfo_RGB_LINEAR];
+	[self assertPixel:FxGripShaderTestPixel(destination, 0, 0) equals:simd_make_float4(0.0f, 0.0f, 0.0f, 1.0f) accuracy:0.0f];
+
+	const float points[4] = { 1.0f, 2.0f, 0.25f, 0.25f };
+	[values setData:[NSData dataWithBytes:points length:sizeof(points)] forKey:@"points"];
+	[values setTexture:[self textureWithColor:simd_make_float4(0.5f, 0.5f, 7.0f, 1.0f)] forKey:@"curves"];
+	for (NSNumber *primaries in @[ @(kFxColorPrimaries_Rec2020), @(kFxColorPrimaries_Rec709) ]) {
+		[self renderSource:source destination:destination sources:@[] values:values hostPrimaries:primaries.integerValue colorInfo:kFxImageColorInfo_RGB_LINEAR];
+		// Gray is the same in both primaries; a converted texture would mix its blue of 7 in.
+		[self assertPixel:FxGripShaderTestPixel(destination, 0, 0) equals:simd_make_float4(0.5f, 0.5f, 0.5f, 1.0f) accuracy:1e-4f];
+	}
+}
+
+#pragma mark Prelude
+
+/*! @abstract A shader that uses no prelude function compiles with no warning, which the error of the compiler would carry. */
+- (void)testThePreludeCausesNoWarnings
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	NSString *source = [FxGripShaderPipeline.preludeSource stringByAppendingString:@"fragment float4 fxGripShaderFragment() { return 0.0; }\n"];
+	NSError *error = nil;
+	XCTAssertNotNil([FxGripShaderTestDevice() newLibraryWithSource:source options:nil error:&error]);
+	XCTAssertNil(error);
+}
+
+/*! @abstract Straight and premultiplied colors convert both ways, and a color with no alpha is 0. */
+- (void)testStraightAndPremultipliedColors
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	NSString *(^returning)(NSString *) = ^(NSString *expression) {
+		return FxGripShaderTestSource(@"{}", [NSString stringWithFormat:@"fragment float4 fxGripShaderFragment() { return %@; }\n", expression]);
+	};
+	NSDictionary<NSString *, NSArray<NSNumber *> *> *expected = @{
+		@"fxGripShaderStraight(float4(0.25, 0.5, 0.0, 0.5))": @[ @0.5, @1, @0, @0.5 ],
+		@"fxGripShaderStraight(float4(0.25, 0.5, 0.0, 0.0))": @[ @0, @0, @0, @0 ],
+		@"fxGripShaderPremultiplied(float4(0.5, 1.0, 0.0, 0.5))": @[ @0.25, @0.5, @0, @0.5 ],
+	};
+	for (NSString *expression in expected) {
+		NSArray<NSNumber *> *parts = expected[expression];
+		simd_float4 color = simd_make_float4(parts[0].floatValue, parts[1].floatValue, parts[2].floatValue, parts[3].floatValue);
+		FxImageTile *destination = FxGripShaderTestFloatTile((FxRect){ 0, 0, 1, 1 }, simd_make_float4(9.0f, 9.0f, 9.0f, 9.0f));
+		[self renderSource:returning(expression) destination:destination sources:@[] values:[FxGripShaderValues new]
+			 hostPrimaries:kFxColorPrimaries_Rec709 colorInfo:kFxImageColorInfo_RGB_LINEAR];
+		[self assertPixel:FxGripShaderTestPixel(destination, 0, 0) equals:color accuracy:1e-6f];
+	}
+}
+
+/*! @abstract The cubic read gives each texel at its center, a straight ramp between texels, and nothing outside. */
+- (void)testTheCubicReadKeepsTexelsAndRamps
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	FxImageTile *ramp = FxGripShaderTestFloatTile((FxRect){ 0, 0, 8, 8 }, simd_make_float4(0.0f, 0.0f, 0.0f, 1.0f));
+	FxGripShaderTestFillTile(ramp, ^simd_float4(NSUInteger column, NSUInteger row) {
+		return simd_make_float4((float)column, (float)(row * row), 0.0f, 1.0f);
+	});
+	NSString *(^reading)(NSString *) = ^(NSString *texel) {
+		return FxGripShaderTestSource(@"{}", [NSString stringWithFormat:
+			@"fragment float4 fxGripShaderFragment(texture2d<float> source [[texture(0)]]) { return fxGripShaderSampleCubic(source, %@ / 8.0); }\n", texel]);
+	};
+	FxImageTile *destination = FxGripShaderTestFloatTile((FxRect){ 0, 0, 1, 1 }, simd_make_float4(9.0f, 9.0f, 9.0f, 9.0f));
+	[self renderSource:reading(@"float2(3.5, 2.5)") destination:destination sources:@[ ramp ] values:[FxGripShaderValues new]
+		 hostPrimaries:kFxColorPrimaries_Rec709 colorInfo:kFxImageColorInfo_RGB_LINEAR];
+	[self assertPixel:FxGripShaderTestPixel(destination, 0, 0) equals:simd_make_float4(3.0f, 4.0f, 0.0f, 1.0f) accuracy:1e-5f];
+	[self renderSource:reading(@"float2(3.75, 2.5)") destination:destination sources:@[ ramp ] values:[FxGripShaderValues new]
+		 hostPrimaries:kFxColorPrimaries_Rec709 colorInfo:kFxImageColorInfo_RGB_LINEAR];
+	[self assertPixel:FxGripShaderTestPixel(destination, 0, 0) equals:simd_make_float4(3.25f, 4.0f, 0.0f, 1.0f) accuracy:1e-5f];
+	[self renderSource:reading(@"float2(-3.0, 2.5)") destination:destination sources:@[ ramp ] values:[FxGripShaderValues new]
+		 hostPrimaries:kFxColorPrimaries_Rec709 colorInfo:kFxImageColorInfo_RGB_LINEAR];
+	[self assertPixel:FxGripShaderTestPixel(destination, 0, 0) equals:simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f) accuracy:0.0f];
+}
+
 @end

@@ -48,9 +48,16 @@ A view that fills that parent is stretched and cut off.
   `YES` when the request was made. A host that vends only v1 or v2 cannot close the window
   programmatically; the method clears the extension's state and returns `NO`, and the user
   closes the window.
-- `noteWindowClosed` → clears the presented state after the user closes the window. The host
-  does not notify the plug-in when the user closes the window. A plug-in that detects the
-  closure calls this so the next present request starts clean.
+- `closeHandler` → runs on the main thread after the user closes the window. The host does not
+  notify the plug-in of it. The extension sees its view leave the window and clears the presented
+  state first, so the next present request starts clean. `closeWindow` does not run the handler.
+- `noteWindowClosed` → clears the presented state without a request to the host.
+
+```objc
+self.windowExtension.closeHandler = ^{
+    [weakSelf stopPreview];
+};
+```
 
 `windowParentView` is the host's parent view, nil when no window is presented, and
 `isWindowPresented` reports the presented state.

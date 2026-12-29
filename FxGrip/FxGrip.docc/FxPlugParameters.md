@@ -51,6 +51,13 @@ the type property.
 | `toggle` | `kFxParameterType_Toggle` | `FxParameterType_Toggle` |
 | `group` | `kFxParameterType_Group` | `FxParameterType_Group` |
 
+Two more types have a value that is an object of FxGrip's:
+
+| Type key string | Constant | Class |
+| --- | --- | --- |
+| `pathdata` | `kFxParameterType_PathData` | ``FxGripPathDataParameter`` |
+| `curves` | `kFxParameterType_Curves` | ``FxGripCurveSetParameter`` |
+
 The custom control type keys, such as `section`, `divider`, and `webview`, name
 the FxGrip controls. See <doc:CustomControls>.
 
@@ -119,6 +126,43 @@ A popup menu declares its entries under the menu-items key.
     kFxParameterProperty_Default:   @0,
 }
 ```
+
+A point and a color take their `default` in the same shapes: a dictionary of its components, an array of
+numbers, or a string of numbers.
+
+### What the log tells
+
+FxGrip logs each of these once, with the parameter's ID and name:
+
+- a key that FxGrip does not read, with the right spelling when it differs in case alone
+- a key of another type, such as `items` in a slider
+- a color default that is no color
+- a type that no class is registered for
+
+``FxGripParameterUtility/problemsOfParameter:`` returns the problems of one record, for a test that checks
+a plug-in's configuration. <doc:Regression> checks the records together.
+
+### Showing one parameter by another's value
+
+A toggle or a menu enables, disables, shows, and hides other parameters from its record. The
+`targetpreset` dictionary has an entry for each value, and the `flags` of an entry name the parameters by
+ID. FxGrip applies the entry of the default when it creates the parameters, and the entry of the new
+value when the user changes it:
+
+```objc
+@{
+    kFxParameterProperty_Id:   @(kUseGlowID),
+    kFxParameterProperty_Name: @"Glow",
+    kFxParameterProperty_Type: kFxParameterType_Toggle,
+    kFxParameterProperty_TargetPreset: @{
+        @"0": @{ kFxParameterProperty_TargetPresetFlags: @{ @"12": @"+disabled", @"13": @"+hidden" } },
+        @"1": @{ kFxParameterProperty_TargetPresetFlags: @{ @"12": @"-disabled", @"13": @"-hidden" } },
+    },
+}
+```
+
+The meta extension applies it, so the plug-in's `manageMeta` property stays on, which is its default. A
+condition on a number or on two parameters is code in `parameterChanged:atTime:error:`.
 
 ## How FxGrip constructs a parameter
 
@@ -225,6 +269,7 @@ per-class defaults appear with each class in <doc:StandardValueParameters>.
 - ``kFxParameterProperty_CustomClass``
 - ``kFxParameterProperty_CustomClasses``
 - ``kFxParameterProperty_ClassName``
+- ``kFxParameterProperty_DeclaredType``
 - ``kFxParameterProperty_Factory``
 - ``kFxParameterProperty_ExtensionKey``
 - ``kFxParameterProperty_ManagePrefix``
@@ -239,6 +284,7 @@ per-class defaults appear with each class in <doc:StandardValueParameters>.
 - ``kFxParameterProperty_TargetPresetFlags``
 - ``kFxParameterProperty_TargetPresetMeta``
 - ``kFxParameterProperty_TargetPresetNames``
+- ``kFxParameterProperty_TargetPresetReplaces``
 - ``kFxParameterProperty_TargetPresetTags``
 - ``kFxParameterProperty_TargetPresetValues``
 
@@ -249,6 +295,7 @@ per-class defaults appear with each class in <doc:StandardValueParameters>.
 - ``kFxParameterType_Banner``
 - ``kFxParameterType_Capsule``
 - ``kFxParameterType_Custom``
+- ``kFxParameterType_Curves``
 - ``kFxParameterType_Divider``
 - ``kFxParameterType_Float``
 - ``kFxParameterType_FontMenu``
@@ -262,6 +309,7 @@ per-class defaults appear with each class in <doc:StandardValueParameters>.
 - ``kFxParameterType_LiveImage``
 - ``kFxParameterType_Menu``
 - ``kFxParameterType_ObjectTracker``
+- ``kFxParameterType_PathData``
 - ``kFxParameterType_PathID``
 - ``kFxParameterType_Percent``
 - ``kFxParameterType_Point``

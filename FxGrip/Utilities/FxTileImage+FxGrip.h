@@ -31,7 +31,7 @@ NS_ASSUME_NONNULL_BEGIN
 				still yields the covering image-space rectangle. Returns CGRectZero when
 				inverseTransform is nil.
 */
-CGRect FxGripImageRectForPixelBounds(FxRect pixelBounds, FxMatrix44 *_Nullable inverseTransform);
+FOUNDATION_EXPORT CGRect FxGripImageRectForPixelBounds(FxRect pixelBounds, FxMatrix44 *_Nullable inverseTransform);
 
 /*!
 	@function   FxGripPixelBoundsForImageRect
@@ -43,7 +43,7 @@ CGRect FxGripImageRectForPixelBounds(FxRect pixelBounds, FxMatrix44 *_Nullable i
 				past the integer range takes the range's limit. Returns the empty rectangle when
 				transform is nil.
 */
-FxRect FxGripPixelBoundsForImageRect(CGRect imageRect, FxMatrix44 *_Nullable transform);
+FOUNDATION_EXPORT FxRect FxGripPixelBoundsForImageRect(CGRect imageRect, FxMatrix44 *_Nullable transform);
 
 
 /*!
@@ -67,6 +67,16 @@ FxRect FxGripPixelBoundsForImageRect(CGRect imageRect, FxMatrix44 *_Nullable tra
 /*! The tile's Metal texture on its own device. */
 - (id<MTLTexture>)metalTexture;
 
+/*!
+	@method     fxg_CIImage
+	@abstract   The tile's picture as an upright Core Image image, or nil when the tile has no surface.
+	@discussion Introduced in FxGrip 0.1.0. Core Image takes the first row of a surface as the top one,
+				so an image made from the surface alone shows some tiles upside down. This image has the
+				picture's bottom row at y = 0 for every tile, by firstRowIsTop, which is the space Vision
+				and Core Image filters expect. The surface's color space applies.
+*/
+- (nullable CIImage *)fxg_CIImage;
+
 /*! A pixel-space point converted to image space through the tile's inverse pixel transform. */
 - (CGPoint)imagePointFromPixelPoint:(CGPoint)pixelPoint;
 
@@ -81,6 +91,16 @@ FxRect FxGripPixelBoundsForImageRect(CGRect imageRect, FxMatrix44 *_Nullable tra
 
 /*! An image-space rectangle covering a pixel-space region of this tile. */
 - (CGRect)imageRectForPixelBounds:(FxRect)pixelBounds;
+
+/*!
+	@property	firstRowIsTop
+	@abstract	Whether the surface stores the picture's top row first.
+	@discussion	Introduced in FxGrip 0.1.0. It does for a tile whose imageOrigin is
+				kFxImageOrigin_TOP_LEFT, and for a tile whose pixelTransform counts the rows downward.
+				Motion delivers the frames of an analysis the second way: they declare a bottom-left
+				origin and start with the top row.
+*/
+@property (readonly, nonatomic) BOOL firstRowIsTop;
 
 /*!
 	@property	pixelScale

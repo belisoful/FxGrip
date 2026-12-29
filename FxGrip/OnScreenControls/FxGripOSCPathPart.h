@@ -36,7 +36,8 @@ typedef NS_OPTIONS(NSUInteger, FxGripOSCPathOptions) {
 	FxGripOSCPathOptionTangentHandles	= 1 << 1,
 	/*! Inserts a vertex on a segment click, deletes the selected vertex on Delete or
 		Command-click, and toggles a vertex between corner and smooth on a double-click.
-		Available only with the custom-data backing. */
+		The drag that follows an inserting click moves the new vertex, or the whole path
+		with FxGripOSCPathOptionBodyDrag. Available only with the custom-data backing. */
 	FxGripOSCPathOptionEditable			= 1 << 2,
 	/*! Drags a segment to move the whole path. */
 	FxGripOSCPathOptionBodyDrag			= 1 << 3,

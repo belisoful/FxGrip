@@ -102,6 +102,18 @@
 	[self.effect.apiManager.paramSetAPIv5 setXValue:value->x YValue:value->y toParameter:self.parameterID atTime:time];
 }
 
+/*! @abstract Adds a keyframe at the time when asked to, and writes the point there. */
+- (void)setValue:(FxGripPoint*_Nullable)value atTime:(CMTime)time addingKey:(BOOL)addingKey
+{
+	if (value == NULL) {
+		return;
+	}
+	if (addingKey) {
+		[self addKeyframeAtTime:time];
+	}
+	[self setValue:value atTime:time];
+}
+
 /*! @abstract Writes the X and Y components at a time through FxParameterSettingAPI_v5. */
 - (void)setXValue:(double)xValue YValue:(double)yValue atTime:(CMTime)time
 {

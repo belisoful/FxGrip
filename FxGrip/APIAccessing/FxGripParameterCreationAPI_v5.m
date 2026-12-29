@@ -8,7 +8,8 @@
 	@discussion Introduced in FxGrip 0.1.0. Every add method assembles the parameter payload with
 	            the current subgroup as its parent, runs preprocess:, forwards the amended values to
 	            the host API, and posts the parameter-add notification when the host call succeeds.
-	            A failed preprocess or host call returns NO without a notification.
+	            A failed preprocess or host call returns NO without a notification. The slider of a
+	            float, integer, or percent parameter is widened to reach the default value.
 */
 
 #import "FxGripParameterFlags.h"
@@ -20,6 +21,14 @@
 #import "FxGripAPINotifications.h"
 #import "NSDictionary+FxGripTileableEffect.h"
 #import "FxGrip_ARC.h"
+
+/*! The end of a slider, moved outward to the default where the default lies beyond it. Motion refuses a parameter
+	whose slider does not reach its default, and shows no control for it. */
+static double FxGripSliderEnd(NSNumber *end, NSNumber *defaultValue, BOOL isMaximum)
+{
+	const double value = end.doubleValue, reached = defaultValue.doubleValue;
+	return isMaximum ? MAX(value, reached) : MIN(value, reached);
+}
 
 /*!
 	@abstract	Wraps the host parameter-creation API and notifies FxGrip of each added parameter.
@@ -286,8 +295,8 @@
 						 defaultValue:[param.parameterDefaultValue doubleValue]
 						 parameterMin:param.parameterMinimumDouble
 						 parameterMax:[param.parameterMaximum doubleValue]
-							sliderMin:[param.parameterSliderMinimum doubleValue]
-							sliderMax:[param.parameterSliderMaximum doubleValue]
+							sliderMin:FxGripSliderEnd(param.parameterSliderMinimum, param.parameterDefaultValue, NO)
+							sliderMax:FxGripSliderEnd(param.parameterSliderMaximum, param.parameterDefaultValue, YES)
 								delta:[param.parameterDelta doubleValue]
 					   parameterFlags:FxParameterFlagsFxMask(param.parameterFlags)]) {
 		return NO;
@@ -490,8 +499,8 @@
 					   defaultValue:[param.parameterDefaultValue intValue]
 					   parameterMin:param.parameterMinimumInt
 					   parameterMax:param.parameterMaximumInt
-						  sliderMin:[param.parameterSliderMinimum intValue]
-						  sliderMax:[param.parameterSliderMaximum intValue]
+						  sliderMin:(int)FxGripSliderEnd(param.parameterSliderMinimum, param.parameterDefaultValue, NO)
+						  sliderMax:(int)FxGripSliderEnd(param.parameterSliderMaximum, param.parameterDefaultValue, YES)
 							  delta:[param.parameterDelta intValue]
 					 parameterFlags:FxParameterFlagsFxMask(param.parameterFlags)]) {
 		return NO;
@@ -568,8 +577,8 @@
 						   defaultValue:[param.parameterDefaultValue doubleValue]
 						   parameterMin:param.parameterMinimumDouble
 						   parameterMax:[param.parameterMaximum doubleValue]
-							  sliderMin:[param.parameterSliderMinimum doubleValue]
-							  sliderMax:[param.parameterSliderMaximum doubleValue]
+							  sliderMin:FxGripSliderEnd(param.parameterSliderMinimum, param.parameterDefaultValue, NO)
+							  sliderMax:FxGripSliderEnd(param.parameterSliderMaximum, param.parameterDefaultValue, YES)
 								  delta:[param.parameterDelta doubleValue]
 						 parameterFlags:FxParameterFlagsFxMask(param.parameterFlags)]) {
 		return NO;

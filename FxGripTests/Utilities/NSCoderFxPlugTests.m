@@ -9,6 +9,7 @@
 */
 
 #import <XCTest/XCTest.h>
+#import <AppKit/AppKit.h>
 #import "FxGrip/FxGripTypes.h"
 #import "FxGrip/NSCoder+FxPlug.h"
 
@@ -146,6 +147,7 @@ extern NSString * const FxGripLightingCoderLightingKey;
 @property (nonatomic) NSUInteger lightCount;
 // Index whose -lightInfo: call fails; NSNotFound means every light reports.
 @property (nonatomic) NSUInteger failingLight;
+@property (nonatomic, strong) NSColor *color;
 @end
 
 @implementation FxGripCoderLightingMock
@@ -177,6 +179,7 @@ extern NSString * const FxGripLightingCoderLightingKey;
 	light->version = kFxLight_V3;
 	light->lightType = kFxLightType_Point;
 	light->intensity = 1.0f + (float)lightIndex;
+	light->color = self.color;
 	light->position = (FxPoint3D){ (CGFloat)lightIndex, (CGFloat)lightIndex + 1.0, (CGFloat)lightIndex + 2.0 };
 	return YES;
 }
@@ -871,6 +874,30 @@ static NSString *FxGripCoderLightKey(NSString *prefix, long index)
 	FxLight second;
 	memset(&second, 0, sizeof(second));
 	XCTAssertTrue([unarchiver decodeFxLight:&second forKey:@"L" index:1]);
+}
+
+/*! @abstract A decoded light has the color it was encoded with after the encoded color object is gone, and the coder keeps it. */
+- (void)testADecodedLightHasItsColor
+{
+	NSKeyedArchiver *archiver = FxGripCoderArchiver();
+	@autoreleasepool {
+		FxGripCoderLightingMock *api = [FxGripCoderLightingMock new];
+		api.lightCount = 1;
+		api.color = [NSColor colorWithSRGBRed:0.25 green:0.5 blue:0.75 alpha:1.0];
+		[archiver encodeFxLightingAPI:api atTime:FxGripCoderTime(0, 1) forKey:@"L"];
+	}
+	NSKeyedUnarchiver *unarchiver = FxGripCoderUnarchiver(archiver);
+	unarchiver.requiresSecureCoding = YES;
+
+	FxLight light;
+	@autoreleasepool {
+		XCTAssertTrue([unarchiver decodeFxLight:&light forKey:@"L" index:0]);
+	}
+	NSColor *color = light.color;
+	XCTAssertEqualWithAccuracy(color.redComponent, 0.25, 1e-6);
+	XCTAssertEqualWithAccuracy(color.greenComponent, 0.5, 1e-6);
+	XCTAssertEqualWithAccuracy(color.blueComponent, 0.75, 1e-6);
+	XCTAssertEqual(light.intensity, 1.0f);
 }
 
 #pragma mark - Matrix Conversion

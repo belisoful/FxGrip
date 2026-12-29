@@ -11,7 +11,9 @@
 #import <XCTest/XCTest.h>
 #import <FxGrip/FxGripTypes.h>
 #import <FxGrip/FxGripOnScreenControl.h>
+#import <FxGrip/FxGripInterpolatingDictionary.h>
 #import <FxGrip/FxGripOSCPart.h>
+#import <FxGrip/FxGripOSCPathPart.h>
 
 @interface FxGripOnScreenControl (FxGripShadowTesting)
 + (NSArray<NSNumber *> *)fxShadowBlurRadiiForParts:(NSArray<FxGripOSCPart *> *)parts;
@@ -104,6 +106,7 @@ static CMTime FxGripOSCTestTime(void)
 /*! Canvas = object * 100; input bounds are staged (default 200 x 100). */
 @interface FxGripOSCTestOSCAPI : NSObject
 @property (nonatomic, assign) NSRect stagedInputBounds;
+@property (nonatomic, assign) double backingScaleFactor;
 @property (nonatomic, strong) NSCursor *lastCursor;
 @property (nonatomic, assign) NSUInteger setCursorCount;
 @end
@@ -115,6 +118,7 @@ static CMTime FxGripOSCTestTime(void)
 	self = [super init];
 	if (self) {
 		_stagedInputBounds = NSMakeRect(0, 0, 200, 100);
+		_backingScaleFactor = 1.0;
 	}
 	return self;
 }
@@ -1743,6 +1747,15 @@ static CMTime FxGripOSCTestTime(void)
 	XCTAssertEqual(value, 7.0, @"a failed read leaves the caller's value untouched");
 }
 
+/*! @abstract A control names the classes of a dictionary, and those a part gives for its own parameter. */
+- (void)testTheControlNamesTheClassesOfACustomValue
+{
+	XCTAssertTrue([[self.control classesForCustomParameterID:30] containsObject:FxGripInterpolatingDictionary.class]);
+	[self.control addPart:[FxGripOSCPathPart pathPartWithID:1 pathParameterID:30 options:0]];
+	XCTAssertEqualObjects([self.control classesForCustomParameterID:30], [NSSet setWithObject:FxGripPathData.class]);
+	XCTAssertTrue([[self.control classesForCustomParameterID:31] containsObject:FxGripDictionary.class]);
+}
+
 /*! @abstract A custom read the host declines returns nil, and a successful one returns the staged object. */
 - (void)testTheCustomParameterReadReturnsNilWhenTheHostDeclines
 {
@@ -2264,6 +2277,24 @@ static simd_float4 FxGripOSCTestOpaqueWhite(void)
 	XCTAssertEqual(blurredShadow.drawCount, (NSUInteger)2, @"a second group, for the blurred radius");
 }
 
+/*! @abstract A readout has the same size in points on every display. */
+- (void)testAReadoutFollowsTheScaleOfTheDisplay
+{
+	id<MTLDevice> device = FxGripOSCMetalTestPass.sharedDevice;
+	if (device == nil) {
+		XCTSkip(@"no Metal device is available");
+	}
+	FxGripOSCHUDPart *readout = [FxGripOSCHUDPart partWithID:1 text:@"Readout"];
+	[self.control addPart:readout];
+	readout.fontSize = 24.0;
+	id<MTLTexture> large = [readout textureForString:@"Readout" device:device];
+	readout.fontSize = 12.0;
+	self.manager.onScreenControlAPIv4.backingScaleFactor = 2.0;
+	id<MTLTexture> retina = [readout textureForString:@"Readout" device:device];
+	XCTAssertEqual(retina.width, large.width);
+	XCTAssertEqual(retina.height, large.height);
+}
+
 /*! @abstract A readout is upright: canvas y increases upward, so the bar of an L is in the lower half of the panel. */
 - (void)testAReadoutDrawsItsTextUpright
 {
@@ -2303,6 +2334,213 @@ static simd_float4 FxGripOSCTestOpaqueWhite(void)
 	}
 	XCTAssertGreaterThan(highest - lowest, 10.0, @"the letter reached the tile");
 	XCTAssertLessThan(bar, (lowest + highest) / 2.0, @"the bar is at the bottom of the letter");
+}
+
+/*! The texture of a 64 px canvas after one part without a shadow draws on it and the GPU is done. */
+- (nullable id<MTLTexture>)textureOfDrawing:(void (^)(FxGripOnScreenControl *control, CGSize canvasSize,
+													  id<MTLRenderCommandEncoder> commandEncoder))drawing
+{
+	FxImageTile *tile = [FxGripOSCMetalTestPass destinationTileWithCanvasSize:CGSizeMake(64.0, 64.0)];
+	if (tile == nil) {
+		return nil;
+	}
+	FxGripOnScreenControl *control = self.control;
+	FxGripOSCBlockDrawPart *part = [[FxGripOSCBlockDrawPart alloc] initWithPartID:1];
+	part.shadowColor = (simd_float4){ 0.0f, 0.0f, 0.0f, 0.0f };
+	part.drawBlock = ^(FxGripOSCBlockDrawPart *drawn, BOOL selected, CGSize canvasSize,
+					   id<MTLRenderCommandEncoder> commandEncoder) {
+		drawing(drawn.control, canvasSize, commandEncoder);
+		// The mark in the corner tells that the pass reached the tile.
+		[drawn.control fillCanvasQuadLL:CGPointMake(0.0, 62.0) lr:CGPointMake(2.0, 62.0)
+									 ur:CGPointMake(2.0, 64.0) ul:CGPointMake(0.0, 64.0)
+								  color:FxGripOSCTestOpaqueWhite() canvasSize:canvasSize commandEncoder:commandEncoder];
+	};
+	FxGripOSCTestControl *fresh = [[FxGripOSCTestControl alloc] initWithAPIManager:(id _Nonnull)nil];
+	fresh.stubAPIManager = ((FxGripOSCTestControl *)control).stubAPIManager;
+	[fresh addPart:part];
+	[fresh drawOSCWithWidth:64 height:64 activePart:0 destinationImage:tile atTime:FxGripOSCTestTime()];
+	[self waitForTile:tile inkAtCanvasPoint:CGPointMake(0.0, 63.0)];
+	// The GPU writes the parts of a tile in any order.
+	[NSThread sleepForTimeInterval:0.02];
+	return [tile metalTextureForDevice:FxGripOSCMetalTestPass.sharedDevice];
+}
+
+/*! The sum of the alpha in a rectangle of pixels, which is the area a white drawing covers in it. */
+static double FxGripOSCTestInk(id<MTLTexture> texture, NSUInteger left, NSUInteger bottom, NSUInteger width, NSUInteger height)
+{
+	double ink = 0.0;
+	for (NSUInteger y = bottom; y < bottom + height; y++) {
+		for (NSUInteger x = left; x < left + width; x++) {
+			ink += [FxGripOSCMetalTestPass colorInTexture:texture atCanvasPoint:CGPointMake(x, y)].w;
+		}
+	}
+	return ink;
+}
+
+/*! @abstract A stroke covers its width in points times the backing scale, with partly covered pixels at its edges. */
+- (void)testAStrokeHasItsWidthAtEveryBackingScale
+{
+	for (NSNumber *scale in @[ @0, @1, @2 ]) {
+		self.manager.onScreenControlAPIv4.backingScaleFactor = scale.doubleValue;
+		id<MTLTexture> texture = [self textureOfDrawing:^(FxGripOnScreenControl *control, CGSize canvasSize,
+														  id<MTLRenderCommandEncoder> commandEncoder) {
+			CGPoint line[2] = { CGPointMake(10.0, 30.25), CGPointMake(50.0, 30.25) };
+			[control strokeCanvasPoints:line count:2 closed:NO width:2.5 dash:nil color:FxGripOSCTestOpaqueWhite()
+							 withShadow:NO canvasSize:canvasSize commandEncoder:commandEncoder];
+		}];
+		if (texture == nil) {
+			XCTSkip(@"no Metal device is available");
+		}
+		double width = 2.5 * MAX(1.0, scale.doubleValue);
+		XCTAssertEqualWithAccuracy(FxGripOSCTestInk(texture, 30, 0, 1, 60), width, 0.02, @"across the line at scale %@", scale);
+		XCTAssertEqualWithAccuracy(FxGripOSCTestInk(texture, 4, 0, 60, 60), width * 40.0, 0.5, @"the ends are cut straight");
+		// The line reaches from 30.25 - width / 2 up, so its first row is covered in part.
+		double lower = 30.25 - width / 2.0;
+		XCTAssertEqualWithAccuracy(FxGripOSCTestInk(texture, 30, (NSUInteger)floor(lower), 1, 1), floor(lower) + 1.0 - lower, 0.02);
+	}
+}
+
+/*! @abstract A dash pattern paints its dashes and leaves its gaps, in points, and runs on around a corner. */
+- (void)testADashPatternPaintsDashesAlongThePath
+{
+	for (NSNumber *scale in @[ @1, @2 ]) {
+		self.manager.onScreenControlAPIv4.backingScaleFactor = scale.doubleValue;
+		double factor = scale.doubleValue;
+		id<MTLTexture> texture = [self textureOfDrawing:^(FxGripOnScreenControl *control, CGSize canvasSize,
+														  id<MTLRenderCommandEncoder> commandEncoder) {
+			CGPoint corner[3] = { CGPointMake(10.0, 10.0), CGPointMake(50.0, 10.0), CGPointMake(50.0, 50.0) };
+			[control strokeCanvasPoints:corner count:3 closed:NO width:2.0 / factor dash:@[ @(6.0 / factor), @(4.0 / factor) ]
+								  color:FxGripOSCTestOpaqueWhite()
+							 withShadow:NO canvasSize:canvasSize commandEncoder:commandEncoder];
+		}];
+		if (texture == nil) {
+			XCTSkip(@"no Metal device is available");
+		}
+		XCTAssertEqualWithAccuracy(FxGripOSCTestInk(texture, 10, 8, 6, 4), 12.0, 0.1, @"the first dash");
+		XCTAssertEqualWithAccuracy(FxGripOSCTestInk(texture, 16, 8, 4, 4), 0.0, 0.01, @"the first gap");
+		XCTAssertEqualWithAccuracy(FxGripOSCTestInk(texture, 20, 8, 6, 4), 12.0, 0.1, @"the second dash");
+		XCTAssertEqualWithAccuracy(FxGripOSCTestInk(texture, 48, 10, 4, 6), 12.0, 0.1, @"the first dash after the corner");
+		XCTAssertEqualWithAccuracy(FxGripOSCTestInk(texture, 48, 16, 4, 4), 0.0, 0.01, @"the first gap after the corner");
+	}
+}
+
+/*! @abstract A translucent stroke has one even color, corners included, and blends over the drawing below it. */
+- (void)testATranslucentStrokeIsEvenAtItsCorners
+{
+	id<MTLTexture> texture = [self textureOfDrawing:^(FxGripOnScreenControl *control, CGSize canvasSize,
+													  id<MTLRenderCommandEncoder> commandEncoder) {
+		CGPoint square[4] = {
+			CGPointMake(10.0, 10.0), CGPointMake(50.0, 10.0), CGPointMake(50.0, 50.0), CGPointMake(10.0, 50.0),
+		};
+		[control strokeCanvasPoints:square count:4 closed:YES width:8.0 dash:nil color:(simd_float4){ 0.5f, 0.5f, 0.5f, 0.5f }
+						 withShadow:NO canvasSize:canvasSize commandEncoder:commandEncoder];
+	}];
+	if (texture == nil) {
+		XCTSkip(@"no Metal device is available");
+	}
+	double lowest = 1.0, highest = 0.0;
+	for (NSUInteger y = 6; y < 54; y++) {
+		for (NSUInteger x = 6; x < 54; x++) {
+			float alpha = [FxGripOSCMetalTestPass colorInTexture:texture atCanvasPoint:CGPointMake(x, y)].w;
+			highest = MAX(highest, alpha);
+			// The band the stroke covers whole, outside the rounded corners.
+			double across = MIN(MIN(fabs(x + 0.5 - 10.0), fabs(x + 0.5 - 50.0)), MIN(fabs(y + 0.5 - 10.0), fabs(y + 0.5 - 50.0)));
+			BOOL within = x >= 10 && x < 50 && y >= 10 && y < 50;
+			if (within && across < 3.0) {
+				lowest = MIN(lowest, alpha);
+			}
+		}
+	}
+	XCTAssertEqualWithAccuracy(highest, 0.5, 0.01, @"no pixel blends twice");
+	XCTAssertEqualWithAccuracy(lowest, 0.5, 0.01, @"no pixel is left out");
+	XCTAssertEqualWithAccuracy(FxGripOSCTestInk(texture, 14, 14, 32, 32), 0.0, 0.01, @"the inside stays clear");
+
+	texture = [self textureOfDrawing:^(FxGripOnScreenControl *control, CGSize canvasSize,
+									   id<MTLRenderCommandEncoder> commandEncoder) {
+		[control fillCanvasQuadLL:CGPointMake(0.0, 0.0) lr:CGPointMake(64.0, 0.0) ur:CGPointMake(64.0, 40.0) ul:CGPointMake(0.0, 40.0)
+							color:(simd_float4){ 0.0f, 0.0f, 1.0f, 1.0f } canvasSize:canvasSize commandEncoder:commandEncoder];
+		CGPoint line[2] = { CGPointMake(10.0, 20.0), CGPointMake(50.0, 20.0) };
+		[control strokeCanvasPoints:line count:2 closed:NO width:4.0 dash:nil color:(simd_float4){ 0.5f, 0.0f, 0.0f, 0.5f }
+						 withShadow:NO canvasSize:canvasSize commandEncoder:commandEncoder];
+	}];
+	simd_float4 blended = [FxGripOSCMetalTestPass colorInTexture:texture atCanvasPoint:CGPointMake(30.0, 20.0)];
+	XCTAssertEqualWithAccuracy(blended.x, 0.5, 0.01);
+	XCTAssertEqualWithAccuracy(blended.z, 0.5, 0.01);
+	XCTAssertEqualWithAccuracy(blended.w, 1.0, 0.01);
+}
+
+/*! @abstract A closed dashed path joins the dash that runs over its first point, and odd, empty and far-off patterns stay safe. */
+- (void)testUnusualDashPatternsAndPaths
+{
+	__block NSArray<NSNumber *> *dash = nil;
+	__block double far = 0.0;
+	id<MTLTexture> _Nullable (^drawn)(void) = ^{
+		return [self textureOfDrawing:^(FxGripOnScreenControl *control, CGSize canvasSize,
+										id<MTLRenderCommandEncoder> commandEncoder) {
+			CGPoint square[5] = {
+				CGPointMake(10.0, 10.0), CGPointMake(50.0 + far, 10.0), CGPointMake(50.0 + far, 50.0),
+				CGPointMake(10.0, 50.0), CGPointMake(10.0, 50.0),
+			};
+			[control strokeCanvasPoints:square count:5 closed:YES width:4.0 dash:dash color:FxGripOSCTestOpaqueWhite()
+							 withShadow:NO canvasSize:canvasSize commandEncoder:commandEncoder];
+		}];
+	};
+	id<MTLTexture> solid = drawn();
+	if (solid == nil) {
+		XCTSkip(@"no Metal device is available");
+	}
+	double all = FxGripOSCTestInk(solid, 4, 4, 56, 56);
+	XCTAssertGreaterThan(all, 600.0);
+
+	dash = @[ @20, @10, @130, @0 ];
+	XCTAssertEqualWithAccuracy(FxGripOSCTestInk(drawn(), 8, 8, 2, 2), FxGripOSCTestInk(solid, 8, 8, 2, 2), 0.05, @"the corner at the first point is filled");
+	XCTAssertEqualWithAccuracy(FxGripOSCTestInk(drawn(), 30, 4, 10, 12), 0.0, 0.01, @"the only gap");
+	dash = @[ @10 ];
+	XCTAssertEqualWithAccuracy(FxGripOSCTestInk(drawn(), 20, 4, 10, 12), 0.0, 0.01, @"one length is the dash and the gap");
+	for (NSArray<NSNumber *> *pattern in @[ @[], @[ @0 ], @[ @5, @-1 ], @[ @(NAN), @2 ], @[ @0.1, @0.1 ] ]) {
+		dash = pattern;
+		XCTAssertEqualWithAccuracy(FxGripOSCTestInk(drawn(), 4, 4, 56, 56), all, 0.1, @"%@ is solid", pattern);
+	}
+	dash = @[ @6, @4 ];
+	far = 1e7;
+	XCTAssertEqualWithAccuracy(FxGripOSCTestInk(drawn(), 10, 8, 50, 4), 5.0 * 6.0 * 4.0, 1.0, @"a path that leaves the canvas keeps its dashes");
+	far = 1e300;
+	XCTAssertNotNil(drawn());
+}
+
+/*! @abstract The lines of the stock parts take the width and the dash pattern of the part, and their shadow follows. */
+- (void)testAPartDrawsItsLinesWithItsStroke
+{
+	for (NSNumber *wide in @[ @NO, @YES ]) {
+		FxImageTile *tile = [FxGripOSCMetalTestPass destinationTileWithCanvasSize:CGSizeMake(64.0, 64.0)];
+		if (tile == nil) {
+			XCTSkip(@"no Metal device is available");
+		}
+		[self stagePoint:NSMakePoint(0.1, 0.3) forParameter:1];
+		[self stagePoint:NSMakePoint(0.5, 0.3) forParameter:2];
+		FxGripOSCLinePart *part = [FxGripOSCLinePart partWithID:1 startParameterID:1 endParameterID:2];
+		part.shadowDistance = 10.0;
+		part.shadowColor = (simd_float4){ 1.0f, 0.0f, 0.0f, 1.0f };
+		if (wide.boolValue) {
+			part.strokeWidth = 4.0;
+			part.strokeDash = @[ @10, @10 ];
+		}
+		FxGripOSCTestControl *control = [[FxGripOSCTestControl alloc] initWithAPIManager:(id _Nonnull)nil];
+		control.stubAPIManager = self.manager;
+		[control addPart:part];
+		[control drawOSCWithWidth:64 height:64 activePart:0 destinationImage:tile atTime:FxGripOSCTestTime()];
+		[self waitForTile:tile inkAtCanvasPoint:CGPointMake(12.0, wide.boolValue ? 30.0 : 29.0)];
+		[NSThread sleepForTimeInterval:0.02];
+		id<MTLTexture> texture = [tile metalTextureForDevice:FxGripOSCMetalTestPass.sharedDevice];
+
+		double line = FxGripOSCTestInk(texture, 10, 27, 40, 7);
+		double shadow = FxGripOSCTestInk(texture, 20, 16, 40, 9);
+		XCTAssertEqualWithAccuracy(line, wide.boolValue ? 80.0 : 40.0, 2.0);
+		XCTAssertEqualWithAccuracy(shadow, line, 2.0, @"the shadow has the shape of the line");
+		if (wide.boolValue) {
+			XCTAssertEqualWithAccuracy(FxGripOSCTestInk(texture, 20, 27, 10, 7), 0.0, 0.01, @"the gap");
+		}
+	}
 }
 
 /*! Renders one shadow-casting part that fills a quad and strokes a line that opts out of the shadow. */
@@ -2632,6 +2870,56 @@ static simd_float4 FxGripOSCTestOpaqueWhite(void)
 							   kFxGripOSCSelectedFillColor.w, 0.02, @"the selected disk fill");
 	XCTAssertGreaterThan([self inkNear:CGPointMake(60.0, 40.0) inPass:pass], 0.5f, @"the rim");
 	XCTAssertEqualWithAccuracy([self inkNear:CGPointMake(74.0, 40.0) inPass:pass], 0.0, 0.01, @"outside the rim");
+}
+
+/*! @abstract An ellipse hits, fills, and sizes by its own two radii, and each handle sets one of them. */
+- (void)testAnEllipseHasARadiusForEachAxis
+{
+	CMTime time = FxGripOSCTestTime();
+	[self stageSquareCircle];
+	self.manager.paramGetAPIv6.floats[@23] = @5.0;
+	NSArray<FxGripOSCPart *> *parts = [FxGripOSCCirclePart ellipsePartsWithBodyID:1
+															   horizontalHandleID:2
+																 verticalHandleID:3
+																centerParameterID:21
+													  horizontalRadiusParameterID:22
+														verticalRadiusParameterID:23];
+	[self.control addParts:parts];
+	// The frame is 100 pixels square, so a pixel is a canvas pixel: 20 to the side and 5 up.
+	XCTAssertTrue([parts[0] hitTestObjectPoint:CGPointMake(0.55, 0.4) canvasPoint:CGPointZero atTime:time]);
+	XCTAssertFalse([parts[0] hitTestObjectPoint:CGPointMake(0.4, 0.5) canvasPoint:CGPointZero atTime:time],
+				   @"inside the wide radius, but above the ellipse");
+	XCTAssertTrue([parts[1] hitTestObjectPoint:CGPointZero canvasPoint:CGPointMake(60.0, 40.0) atTime:time]);
+	XCTAssertTrue([parts[2] hitTestObjectPoint:CGPointZero canvasPoint:CGPointMake(40.0, 45.0) atTime:time]);
+
+	FxGripOSCBeginPass(pass, CGSizeMake(80.0, 80.0));
+	[self drawPart:parts[0] inPass:pass selected:YES];
+	XCTAssertGreaterThan([pass colorAtCanvasPoint:CGPointMake(54.0, 40.0)].w, 0.2f, @"the disk is wide");
+	XCTAssertEqualWithAccuracy([pass colorAtCanvasPoint:CGPointMake(40.0, 52.0)].w, 0.0, 0.01, @"and low");
+
+	XCTAssertTrue([parts[1] dragToObjectPoint:CGPointMake(0.7, 0.9) objectDelta:CGPointZero modifiers:0 atTime:time]);
+	XCTAssertTrue([parts[2] dragToObjectPoint:CGPointMake(0.9, 0.3) objectDelta:CGPointZero modifiers:0 atTime:time]);
+	XCTAssertEqualWithAccuracy(self.manager.paramGetAPIv6.floats[@22].doubleValue, 30.0, 1e-6,
+							   @"the sideways part of the drag does not count");
+	XCTAssertEqualWithAccuracy(self.manager.paramGetAPIv6.floats[@23].doubleValue, 10.0, 1e-6,
+							   @"nor does it for the other handle, on either side of the center");
+
+	((FxGripOSCCirclePart *)parts[0]).verticalRadiusParameterID = 98;
+	XCTAssertFalse([parts[0] hitTestObjectPoint:CGPointMake(0.4, 0.4) canvasPoint:CGPointZero atTime:time],
+				   @"an unreadable radius is no ellipse");
+}
+
+/*! @abstract A part of the author's own draws the standard handle through the public method. */
+- (void)testAnOwnPartDrawsTheStandardHandle
+{
+	FxGripOSCPart *part = [[FxGripOSCPart alloc] initWithPartID:1];
+	[self.control addPart:part];
+	FxGripOSCBeginPass(pass, CGSizeMake(80.0, 80.0));
+	[part drawHandleAtCanvasPoint:CGPointMake(40.0, 40.0) halfSide:6.0 selected:YES
+					   canvasSize:pass.canvasSize commandEncoder:pass.commandEncoder];
+	[pass finish];
+	XCTAssertGreaterThan([pass colorAtCanvasPoint:CGPointMake(41.0, 41.0)].w, 0.3f);
+	XCTAssertEqualWithAccuracy([pass colorAtCanvasPoint:CGPointMake(52.0, 40.0)].w, 0.0, 0.01);
 }
 
 /*! @abstract The circle read normalizes its pixel radius per axis and fails without its parameters or an input frame. */
@@ -3053,6 +3341,35 @@ static simd_float4 FxGripOSCTestOpaqueWhite(void)
 	XCTAssertGreaterThan(panel.z, 0.5f, @"the panel carries the background color");
 	XCTAssertEqualWithAccuracy([pass colorAtCanvasPoint:CGPointMake(10.0, 66.0)].w, 0.0, 0.01,
 							   @"and starts at the anchor plus the offset");
+}
+
+/*! @abstract A HUD readout asks its block for a place of the image, for the shadow as for the readout. */
+- (void)testAHUDAnchoredByABlockFollowsItInTheShadowToo
+{
+	FxImageTile *tile = [FxGripOSCMetalTestPass destinationTileWithCanvasSize:CGSizeMake(80.0, 80.0)];
+	if (tile == nil) {
+		XCTSkip(@"no Metal device is available");
+	}
+	FxGripOSCHUDPart *part = [FxGripOSCHUDPart partWithID:1 text:@"88"];
+	part.anchorParameterID = 97;
+	__block NSUInteger asked = 0;
+	part.objectAnchorBlock = ^CGPoint(CMTime time) {
+		asked += 1;
+		return CGPointMake(0.2, 0.7);
+	};
+	part.backgroundColor = (simd_float4){ 0.0f, 0.0f, 1.0f, 1.0f };
+	part.shadowColor = kFxGripOSCShadowColor;
+	part.shadowDistance = 4.0;
+	[self.control addPart:part];
+
+	FxGripOSCBeginPass(pass, CGSizeMake(80.0, 80.0));
+	[self drawPart:part inPass:pass selected:NO];
+	XCTAssertGreaterThan([pass colorAtCanvasPoint:CGPointMake(23.0, 66.0)].z, 0.5f, @"the block's place wins");
+	XCTAssertEqualWithAccuracy([pass colorAtCanvasPoint:CGPointMake(10.0, 66.0)].w, 0.0, 0.01);
+
+	asked = 0;
+	[self.control drawOSCWithWidth:80 height:80 activePart:0 destinationImage:tile atTime:FxGripOSCTestTime()];
+	XCTAssertEqual(asked, (NSUInteger)2, @"the shadow and the readout ask in the same draw");
 }
 
 /*! @abstract A HUD readout with a transparent background draws no panel. */

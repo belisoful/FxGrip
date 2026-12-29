@@ -64,5 +64,10 @@
 
 #include "../../Parameters/Common/FxGripCustomParameterLibrary.m"
 
++ (nullable NSObject<NSSecureCoding, NSCopying> *)defaultCustomValueForParameter:(nonnull NSDictionary *)parameter
+{
+	return nil;
+}
+
 @end
 

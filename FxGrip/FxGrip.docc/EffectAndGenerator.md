@@ -44,6 +44,8 @@ An extension or a category reads these flags to know which host APIs are valid a
 
 The render callbacks replace the opaque `pluginState` `NSData` with an `NSCoder`. `FxGripTileableEffectCoderStateWeak` declares the coder-based callbacks as optional members, so an effect adopts the coder path for the render stages it needs. `FxGripTileableEffectCoderState` promotes the coder, destination-bounds, source-tile, and render callbacks to required members, so a conforming effect supplies the complete coder-based render path. The `scheduleInputs` callback stays optional in both.
 
+The image of every image parameter at the render time follows the inputs of `scheduleInputs`. An effect that asks for its image parameters itself, at another time or not at all, sets `appendsImageParameterRequests` to NO in its initializer.
+
 A subclass encodes its render state in `pluginCoder:atTime:quality:error:` and reads it back in `renderDestinationImage:sourceImages:pluginCoder:atTime:error:`. <doc:PluginState> documents why the render state travels through the coder and how the coder carries the render time and quality level. The base compresses the encoded state losslessly when `pluginStateCompression` names a codec and the blob reaches `pluginStateCompressionThreshold`.
 
 ## How the categories partition the API

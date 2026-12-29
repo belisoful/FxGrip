@@ -42,10 +42,19 @@ private let FxGripRealityKitDefaultTimeStep: TimeInterval = 1.0 / 60.0
 /// In session-cache mode each step's poses are memoized in `simulationStore`, and a later render of
 /// a cached step replays the poses instead of simulating. Replay switches each body to kinematic so
 /// the solver holds the pose it was given.
+///
+/// The cache keys poses by entity name. A frame with a dynamic body whose name is missing or shared
+/// simulates on every render.
 open class FxGripRealityKitPhysicsBackend: FxGripRealityKitMetalBackend {
 
-	/// The time the simulation starts from, in the effect's render-time seconds. Defaults to zero.
+	/// The time the simulation starts from, in the effect's render-time seconds. Defaults to zero. An
+	/// effect with `simulationStartsAtInput` states a start with each frame, which goes first.
 	public var simulationStartTime: TimeInterval = 0.0
+
+	/// The start and the signature of the frame being built. The effect's scene builder sets both, and
+	/// the driver's render lock keeps them with that frame.
+	@MainActor var frameStartTime: TimeInterval?
+	@MainActor var frameSignature: String?
 
 	/// The fixed physics step, in seconds. Defaults to 1/60. A smaller step is more accurate and
 	/// costs more per frame. Changing it clears the cache, whose keys are step indices.
@@ -93,24 +102,28 @@ open class FxGripRealityKitPhysicsBackend: FxGripRealityKitMetalBackend {
 	@MainActor
 	open override func advanceSimulation(_ renderer: RealityRenderer, toTime seconds: TimeInterval) throws {
 		let step = timeStep > 0.0 ? timeStep : FxGripRealityKitDefaultTimeStep
-		let start = simulationStartTime
+		let start = frameStartTime ?? simulationStartTime
 		let target = max(seconds, start)
 
 		let stepIndex = max(0, Int((target - start) / step + 0.5))
-		let caching = (simulationMode == .sessionCache)
-
 		let bodies = simulationBodies(in: renderer)
 		if bodies.isEmpty {
 			return
 		}
 
-		if caching, let cached = simulationStore.transforms(forStep: stepIndex) {
+		let dynamicNames = bodies.filter { $0.components[PhysicsBodyComponent.self]?.mode == .dynamic }.map(\.name)
+		let caching = simulationMode == .sessionCache
+			&& !dynamicNames.contains("") && Set(dynamicNames).count == dynamicNames.count
+		let signature = frameSignature.map { "\($0) \(step.bitPattern)" }
+
+		if caching, let cached = storedTransforms(forStep: stepIndex, signature: signature),
+		   dynamicNames.allSatisfy({ cached[$0] != nil }) {
 			apply(cached, to: bodies)
 			return
 		}
 
 		if caching {
-			simulationStore.setTransforms(capture(from: bodies), forStep: 0)
+			store(capture(from: bodies), forStep: 0, signature: signature)
 		}
 
 		guard stepIndex > 0 else {
@@ -120,17 +133,35 @@ open class FxGripRealityKitPhysicsBackend: FxGripRealityKitMetalBackend {
 			try renderer.update(step)
 			totalSimulationSteps += 1
 			if caching {
-				simulationStore.setTransforms(capture(from: bodies), forStep: index)
+				store(capture(from: bodies), forStep: index, signature: signature)
 			}
 		}
 	}
 
+	private func storedTransforms(forStep step: Int, signature: String?) -> [String: Data]? {
+		guard let signature else {
+			return simulationStore.transforms(forStep: step)
+		}
+		if let transforms = simulationStore.transforms?(forStep: step, signature: signature) {
+			return transforms
+		}
+		if !simulationStore.responds(to: #selector(FxGripPhysicsSimulationStore.transforms(forStep:signature:))) {
+			simulationStore.invalidateIfSignatureChanged(signature)
+			return simulationStore.transforms(forStep: step)
+		}
+		return nil
+	}
+
+	private func store(_ transforms: [String: Data], forStep step: Int, signature: String?) {
+		if let signature, simulationStore.setTransforms?(transforms, forStep: step, signature: signature) != nil {
+			return
+		}
+		simulationStore.setTransforms(transforms, forStep: step)
+	}
+
 	// MARK: - Bodies
 
-	/// Every named entity in the frame that carries a physics body.
-	///
-	/// An unnamed body is skipped, because the store is keyed by name and a frame is rebuilt for each
-	/// render. A plugin names the bodies it wants cached.
+	/// Every entity in the frame that carries a physics body.
 	@MainActor
 	private func simulationBodies(in renderer: RealityRenderer) -> [Entity] {
 		var found: [Entity] = []
@@ -143,7 +174,7 @@ open class FxGripRealityKitPhysicsBackend: FxGripRealityKitMetalBackend {
 
 	@MainActor
 	private func collectBodies(_ entity: Entity, into found: inout [Entity]) {
-		if entity.components[PhysicsBodyComponent.self] != nil, !entity.name.isEmpty {
+		if entity.components[PhysicsBodyComponent.self] != nil {
 			found.append(entity)
 		}
 		for child in entity.children {
@@ -154,7 +185,7 @@ open class FxGripRealityKitPhysicsBackend: FxGripRealityKitMetalBackend {
 	@MainActor
 	private func capture(from bodies: [Entity]) -> [String: Data] {
 		var transforms: [String: Data] = [:]
-		for body in bodies {
+		for body in bodies where !body.name.isEmpty {
 			var matrix = body.transformMatrix(relativeTo: nil)
 			transforms[body.name] = withUnsafeBytes(of: &matrix) { Data($0) }
 		}

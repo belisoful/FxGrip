@@ -13,6 +13,7 @@
 */
 
 #import "FxGripParticleSystem.h"
+#import "FxGripParticleEmitter.h"
 #import "SCNParticleSystem+FxGripInteraction.h"
 #import "FxGripParticleRand.h"
 #import <simd/simd.h>
@@ -26,6 +27,10 @@ static NSString * const FxGripParticleAngleJitterKey = @"FxGripParticleAngleJitt
 static NSString * const FxGripParticleSpreadAngleKey = @"FxGripParticleSpreadAngle";
 static NSString * const FxGripParticleColorJitterKey = @"FxGripParticleColorJitter";
 static NSString * const FxGripParticleInteractionKey = @"FxGripParticleInteraction";
+
+// SceneKit keeps a size and a color for each particle only while their variation is not zero. Otherwise the
+// birth block has no memory for them. This much changes no value.
+static const CGFloat FxGripParticleKeepsOwnValue = 1.0e-30;
 
 static float FxGripClamp01(float value)
 {
@@ -48,6 +53,11 @@ static float FxGripClamp01(float value)
 	CGFloat _angleJitter;
 	CGFloat _spreadAngle;
 	SCNVector4 _colorJitter;
+	// What the backend stated for the coming step.
+	CFTimeInterval _timeStep;
+	simd_float4x4 _emitterTransform;
+	FxGripParticleEmitter *_emitter;
+	SCNParticleBirthLocation _emitterLocation;
 }
 
 - (instancetype)init
@@ -97,13 +107,13 @@ static float FxGripClamp01(float value)
 	if (self != nil) {
 		self.seed = (uint32_t)[coder decodeInt64ForKey:FxGripParticleSeedKey];
 		_velocityJitter = [coder decodeDoubleForKey:FxGripParticleVelocityJitterKey];
-		_sizeJitter = [coder decodeDoubleForKey:FxGripParticleSizeJitterKey];
+		self.particleSizeVariation = [coder decodeDoubleForKey:FxGripParticleSizeJitterKey];
 		_lifeJitter = [coder decodeDoubleForKey:FxGripParticleLifeJitterKey];
 		_angleJitter = [coder decodeDoubleForKey:FxGripParticleAngleJitterKey];
 		_spreadAngle = [coder decodeDoubleForKey:FxGripParticleSpreadAngleKey];
 		NSValue *colorJitter = [coder decodeObjectOfClass:NSValue.class forKey:FxGripParticleColorJitterKey];
 		if (colorJitter != nil) {
-			_colorJitter = colorJitter.SCNVector4Value;
+			self.particleColorVariation = colorJitter.SCNVector4Value;
 		}
 		[self installSeededVariation];
 		[self neutralizeSceneKitVariation];
@@ -179,7 +189,7 @@ static float FxGripClamp01(float value)
 - (void)setParticleSizeVariation:(CGFloat)variation
 {
 	_sizeJitter = variation;
-	[super setParticleSizeVariation:0.0];
+	[super setParticleSizeVariation:variation != 0.0 ? FxGripParticleKeepsOwnValue : 0.0];
 }
 
 - (void)setParticleLifeSpanVariation:(CGFloat)variation
@@ -197,13 +207,64 @@ static float FxGripClamp01(float value)
 - (void)setParticleColorVariation:(SCNVector4)variation
 {
 	_colorJitter = variation;
-	[super setParticleColorVariation:SCNVector4Make(0.0, 0.0, 0.0, 0.0)];
+	const BOOL varies = !SCNVector4EqualToVector4(variation, SCNVector4Zero);
+	const CGFloat own = varies ? FxGripParticleKeepsOwnValue : 0.0;
+	[super setParticleColorVariation:SCNVector4Make(own, own, own, own)];
 }
 
 - (void)setSpreadingAngle:(CGFloat)angle
 {
 	_spreadAngle = angle;
 	[super setSpreadingAngle:0.0];
+}
+
+#pragma mark Birth place
+
+- (void)prepareForStep:(CFTimeInterval)timeStep emitterTransform:(simd_float4x4)transform
+{
+	_timeStep = timeStep;
+	_emitterTransform = self.local ? matrix_identity_float4x4 : transform;
+	SCNGeometry *shape = self.emitterShape;
+	if (_emitter.shape != shape || _emitterLocation != self.birthLocation) {
+		_emitterLocation = self.birthLocation;
+		_emitter = shape != nil ? [[FxGripParticleEmitter alloc] initWithShape:shape location:_emitterLocation] : nil;
+	}
+}
+
+/*!
+	@method		placeParticle:number:ofBirths:position:velocity:
+	@abstract	Replaces the birth place and direction SceneKit chose by chance with seeded ones.
+	@discussion	Introduced in FxGrip 0.1.0. SceneKit spreads the births of one step evenly over it, and the
+				first has moved for the whole step when the birth block sees it. */
+- (void)placeParticle:(uint32_t)particle number:(NSInteger)number ofBirths:(NSInteger)count position:(float *)position velocity:(float *)velocity
+{
+	const BOOL randomDirection = self.birthDirection == SCNParticleBirthDirectionRandom;
+	if (_timeStep <= 0.0 || (_emitter == nil && !randomDirection)) {
+		return;
+	}
+	const uint32_t seed = self.seed;
+	const simd_float3x3 turn = simd_matrix(_emitterTransform.columns[0].xyz, _emitterTransform.columns[1].xyz, _emitterTransform.columns[2].xyz);
+	simd_float3 point = { 0.0f, 0.0f, 0.0f }, normal = { 0.0f, 0.0f, 0.0f };
+	[_emitter getPoint:&point normal:&normal forParticle:particle seed:seed];
+
+	simd_float3 motion = { velocity[0], velocity[1], velocity[2] };
+	if (randomDirection) {
+		// An even spread over the sphere, at the speeds SceneKit gives: about 0.7 of the stated one.
+		const float height = FxGripParticleRand(particle, seed, 17), angle = (float)M_PI * FxGripParticleRand(particle, seed, 18);
+		const float radius = sqrtf(MAX(0.0f, 1.0f - height * height));
+		const float speed = (float)self.particleVelocity * (0.7f + 0.15f * FxGripParticleRand(particle, seed, 19));
+		motion = speed * simd_make_float3(radius * cosf(angle), radius * sinf(angle), height);
+	} else if (self.birthDirection == SCNParticleBirthDirectionSurfaceNormal && simd_length_squared(normal) > 0.0f) {
+		const simd_float3 outward = simd_mul(simd_transpose(simd_inverse(turn)), normal);
+		motion = (float)self.particleVelocity * simd_normalize(outward);
+	}
+
+	const float moved = (float)_timeStep * (count > 1 ? 1.0f - (float)number / (float)(count - 1) : 1.0f);
+	const simd_float3 place = simd_mul(_emitterTransform, simd_make_float4(point, 1.0f)).xyz + moved * motion;
+	for (int axis = 0; axis < 3; axis++) {
+		position[axis] = place[axis];
+		velocity[axis] = motion[axis];
+	}
 }
 
 #pragma mark Determinism
@@ -228,8 +289,8 @@ static float FxGripClamp01(float value)
 /*!
 	@method		installSeededVariation
 	@abstract	Installs the birth-event block that applies seeded jitter to new particles.
-	@discussion	Introduced in FxGrip 0.1.0. The block reads the captured variation magnitudes and, for
-				each born particle, adds hashed offsets keyed by an incrementing birth index. Velocity,
+	@discussion	Introduced in FxGrip 0.1.0. The block sets the birth place on the emitter shape, reads the
+				captured variation magnitudes and, for each born particle, adds hashed offsets keyed by an incrementing birth index. Velocity,
 				size, life, color, and angle receive independent hash channels. The spreading angle
 				scales its velocity offset by the tangent of its half-angle, capped at an angle short of
 				pi so the tangent stays finite. */
@@ -238,7 +299,8 @@ static float FxGripClamp01(float value)
 	__weak typeof(self) weakSelf = self;
 	[self handleEvent:SCNParticleEventBirth
 		forProperties:@[SCNParticlePropertyVelocity, SCNParticlePropertySize,
-						SCNParticlePropertyLife, SCNParticlePropertyColor, SCNParticlePropertyAngle]
+						SCNParticlePropertyLife, SCNParticlePropertyColor, SCNParticlePropertyAngle,
+						SCNParticlePropertyPosition]
 			withBlock:^(void * _Nonnull * _Nonnull data, size_t * _Nonnull dataStride, uint32_t * _Nullable indices, NSInteger count) {
 		__strong typeof(weakSelf) self = weakSelf;
 		if (self == nil) {
@@ -257,6 +319,8 @@ static float FxGripClamp01(float value)
 			uint32_t pid = self->_birthCounter++;
 
 			float *velocity = (float *)((uintptr_t)data[0] + dataStride[0] * (NSUInteger)i);
+			float *position = (float *)((uintptr_t)data[5] + dataStride[5] * (NSUInteger)i);
+			[self placeParticle:pid number:i ofBirths:count position:position velocity:velocity];
 			simd_float3 jitter = FxGripParticleRand3(pid, seed, 0) * velocityJitter;
 			if (spreadTangent > 0.0f) {
 				float speed = sqrtf(velocity[0] * velocity[0] + velocity[1] * velocity[1] + velocity[2] * velocity[2]);
@@ -266,17 +330,22 @@ static float FxGripClamp01(float value)
 			velocity[1] += jitter.y;
 			velocity[2] += jitter.z;
 
-			float *size = (float *)((uintptr_t)data[1] + dataStride[1] * (NSUInteger)i);
-			size[0] = MAX(0.0f, size[0] + FxGripParticleRand(pid, seed, 6) * sizeJitter);
+			// A stride of zero marks a value the particles share, which has no memory of its own here.
+			if (dataStride[1] > 0) {
+				float *size = (float *)((uintptr_t)data[1] + dataStride[1] * (NSUInteger)i);
+				size[0] = MAX(0.0f, size[0] + FxGripParticleRand(pid, seed, 6) * sizeJitter);
+			}
 
 			float *life = (float *)((uintptr_t)data[2] + dataStride[2] * (NSUInteger)i);
 			life[0] = MAX(0.001f, life[0] + FxGripParticleRand(pid, seed, 7) * lifeJitter);
 
-			float *color = (float *)((uintptr_t)data[3] + dataStride[3] * (NSUInteger)i);
-			color[0] = FxGripClamp01(color[0] + FxGripParticleRand(pid, seed, 8) * colorJitter.x);
-			color[1] = FxGripClamp01(color[1] + FxGripParticleRand(pid, seed, 9) * colorJitter.y);
-			color[2] = FxGripClamp01(color[2] + FxGripParticleRand(pid, seed, 10) * colorJitter.z);
-			color[3] = FxGripClamp01(color[3] + FxGripParticleRand(pid, seed, 11) * colorJitter.w);
+			if (dataStride[3] > 0) {
+				float *color = (float *)((uintptr_t)data[3] + dataStride[3] * (NSUInteger)i);
+				color[0] = FxGripClamp01(color[0] + FxGripParticleRand(pid, seed, 8) * colorJitter.x);
+				color[1] = FxGripClamp01(color[1] + FxGripParticleRand(pid, seed, 9) * colorJitter.y);
+				color[2] = FxGripClamp01(color[2] + FxGripParticleRand(pid, seed, 10) * colorJitter.z);
+				color[3] = FxGripClamp01(color[3] + FxGripParticleRand(pid, seed, 11) * colorJitter.w);
+			}
 
 			float *angle = (float *)((uintptr_t)data[4] + dataStride[4] * (NSUInteger)i);
 			angle[0] += FxGripParticleRand(pid, seed, 12) * angleJitter;
@@ -289,6 +358,28 @@ static float FxGripClamp01(float value)
 {
 	_birthCounter = 0;
 	[super reset];
+}
+
+#pragma mark Image
+
++ (id)softParticleImage
+{
+	static id image = nil;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		const size_t side = 64;
+		const CGPoint center = CGPointMake(side / 2.0, side / 2.0);
+		const CGFloat components[] = { 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0 };
+		CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+		CGContextRef context = CGBitmapContextCreate(NULL, side, side, 8, 0, space, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+		CGGradientRef gradient = CGGradientCreateWithColorComponents(space, components, NULL, 2);
+		CGContextDrawRadialGradient(context, gradient, center, 0.0, center, side / 2.0, 0);
+		image = CFBridgingRelease(CGBitmapContextCreateImage(context));
+		CGGradientRelease(gradient);
+		CGContextRelease(context);
+		CGColorSpaceRelease(space);
+	});
+	return image;
 }
 
 @end

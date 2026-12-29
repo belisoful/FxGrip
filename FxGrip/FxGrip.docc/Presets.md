@@ -62,6 +62,20 @@ FxGripPreset *preset = nil;
 - `kFxParameterPreset_IgnoreTagBoundary` → apply to a parameter the tag does not cover.
 - `kFxParameterPreset_IgnoreMetaData` → skip the meta section.
 
+### Custom values
+
+A preset's value for a custom parameter is merged into the present one: a dictionary changes the keys it
+names and leaves the others. The result keeps the class of the present value. This is what presets that
+name a part of a value rely on. A preset that holds whole values replaces them instead:
+
+- `kFxParameterProperty_TargetPresetReplaces` (`replaces`) set to `YES` in a definition of the record or
+  of a `presets` table
+- ``FxGripPreset/replacesCustomValues`` set to `YES` on a preset object, which the file form keeps
+
+`generatePreset:fromLabel:` captures whole values, so the presets it makes replace. A value of a plug-in's
+own ``FxGripCustomParameter-class`` subclass is written and read as a property list; see
+<doc:CustomParameterData>.
+
 `compatiblePreset:` answers whether a preset's plugin UUID matches the effect's, or appears in the plugin's `supportedPlugins` alternatives.
 
 ### Browsing and files
@@ -111,6 +125,9 @@ values evenly. The parameter is a float, percent, angle, or integer parameter.
 `removeKeyframesOfParameter:error:` clears a parameter of any type. The keyframes hold times, so they
 do not follow the effect when its duration changes.
 
+To write one keyframe, call `setValue:atTime:addingKey:` of the float, angle, integer, toggle, point, or color
+parameter. It adds a linear keyframe at the time to each channel that has none and writes the value there.
+
 ## Thumbnails and previews
 
 A preset may carry a thumbnail image and a looping preview movie. Both live in the preset's media folder, which is the folder of the `.fxpreset` file. `thumbnailURL` and `previewURL` find them:
@@ -150,6 +167,9 @@ Presets/
     </dict>
 </dict>
 ```
+
+Xcode may copy a project's resources without their folders. A picture that is not in the per-tag folder is
+therefore also looked for by its file name in the bundle's Resources folder.
 
 ## The preset browser
 
@@ -262,4 +282,5 @@ The host grants one window per plug-in instance. The browser becomes the content
 - ``kFxGripPresetKey_Category``
 - ``kFxGripPresetKey_Thumbnail``
 - ``kFxGripPresetKey_Preview``
+- ``kFxGripPresetKey_ReplacesValues``
 - ``kFxFactorPresetColorSpace_sRGB_Color``

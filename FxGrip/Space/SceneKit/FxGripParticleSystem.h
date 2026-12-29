@@ -33,6 +33,12 @@ NS_ASSUME_NONNULL_BEGIN
 	existing system's properties, so an authored or loaded system becomes deterministic
 	without rebuilding it.
 
+	A particle's place in an `emitterShape`, and its way with a random birth direction, follow
+	the seed too. The physics backend tells the system where its emitter is before each step.
+	In a scene that backend does not simulate, both are SceneKit's own choice. SceneKit keeps
+	one birth block for a system, so another one set with `handleEvent:forProperties:withBlock:`
+	takes the place of the seeded variation.
+
 	Velocity, size, life-span, color, angle, and spreading-angle variation are reimplemented
 	as seeded jitter, so setting those properties gives reproducible variety. The spreading
 	angle is capped just short of pi, where the half-angle tangent that scales it diverges.
@@ -47,6 +53,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 /*! The seed for the computed per-particle variation. The same seed reproduces the same simulation. */
 @property (nonatomic, assign) uint32_t seed;
+
+/*! A white disc that fades out to its edge, as a `CGImage` for `particleImage`. */
+@property (class, nonatomic, readonly) id softParticleImage;
 
 /*! A deterministic system that copies `system`'s properties. */
 - (instancetype)initWithParticleSystem:(SCNParticleSystem *)system;

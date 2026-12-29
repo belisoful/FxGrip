@@ -34,6 +34,7 @@
 #define kFxGripKernelJSONValue					@"value"
 #define kFxGripKernelJSONBaseShape				@"baseShape"
 #define kFxGripKernelJSONAccess					@"access"
+#define kFxGripKernelJSONUniformStride			@"uniformStride"
 
 #define kFxGripKernelKindConstantBuffer			@"constantBuffer"
 #define kFxGripKernelKindShaderResource			@"shaderResource"
@@ -44,8 +45,10 @@
 #define kFxGripKernelKindScalar					@"scalar"
 #define kFxGripKernelKindVector					@"vector"
 #define kFxGripKernelKindResource				@"resource"
+#define kFxGripKernelKindArray					@"array"
 #define kFxGripKernelStageCompute				@"compute"
 #define kFxGripKernelShapeTexture2D				@"texture2D"
+#define kFxGripKernelShapeStructuredBuffer		@"structuredBuffer"
 #define kFxGripKernelAccessRead					@"read"
 #define kFxGripKernelAccessReadWrite			@"readWrite"
 
@@ -200,13 +203,15 @@ MTLDataType FxGripKernelMetalDataType(FxGripKernelScalarType scalarType, NSUInte
 
 @interface FxGripKernelMember ()
 - (instancetype)initWithName:(NSString *)name offset:(NSUInteger)offset length:(NSUInteger)length
-				  scalarType:(FxGripKernelScalarType)scalarType componentCount:(NSUInteger)componentCount;
+				  scalarType:(FxGripKernelScalarType)scalarType componentCount:(NSUInteger)componentCount
+				 arrayLength:(NSUInteger)arrayLength arrayStride:(NSUInteger)arrayStride;
 @end
 
 @implementation FxGripKernelMember
 
 - (instancetype)initWithName:(NSString *)name offset:(NSUInteger)offset length:(NSUInteger)length
 				  scalarType:(FxGripKernelScalarType)scalarType componentCount:(NSUInteger)componentCount
+				 arrayLength:(NSUInteger)arrayLength arrayStride:(NSUInteger)arrayStride
 {
 	self = [super init];
 	if (self != nil) {
@@ -215,6 +220,8 @@ MTLDataType FxGripKernelMetalDataType(FxGripKernelScalarType scalarType, NSUInte
 		_length = length;
 		_scalarType = scalarType;
 		_componentCount = componentCount;
+		_arrayLength = arrayLength;
+		_arrayStride = arrayStride;
 	}
 	return self;
 }
@@ -234,18 +241,19 @@ MTLDataType FxGripKernelMetalDataType(FxGripKernelScalarType scalarType, NSUInte
 @end
 
 @interface FxGripKernelTexture ()
-- (instancetype)initWithName:(NSString *)name index:(NSUInteger)index access:(FxGripKernelTextureAccess)access;
+- (instancetype)initWithName:(NSString *)name index:(NSUInteger)index access:(FxGripKernelTextureAccess)access arrayLength:(NSUInteger)arrayLength;
 @end
 
 @implementation FxGripKernelTexture
 
-- (instancetype)initWithName:(NSString *)name index:(NSUInteger)index access:(FxGripKernelTextureAccess)access
+- (instancetype)initWithName:(NSString *)name index:(NSUInteger)index access:(FxGripKernelTextureAccess)access arrayLength:(NSUInteger)arrayLength
 {
 	self = [super init];
 	if (self != nil) {
 		_name = [name copy];
 		_index = index;
 		_access = access;
+		_arrayLength = arrayLength;
 	}
 	return self;
 }
@@ -259,6 +267,35 @@ MTLDataType FxGripKernelMetalDataType(FxGripKernelScalarType scalarType, NSUInte
 - (NSString *)description
 {
 	return [NSString stringWithFormat:@"<%@ %@ index=%lu access=%ld>", self.class, self.name, (unsigned long)self.index, (long)self.access];
+}
+
+@end
+
+@interface FxGripKernelBuffer ()
+- (instancetype)initWithName:(NSString *)name index:(NSUInteger)index;
+@end
+
+@implementation FxGripKernelBuffer
+
+- (instancetype)initWithName:(NSString *)name index:(NSUInteger)index
+{
+	self = [super init];
+	if (self != nil) {
+		_name = [name copy];
+		_index = index;
+	}
+	return self;
+}
+
+- (void)dealloc
+{
+	NARC_RELEASE(_name);
+	SUPER_DEALLOC();
+}
+
+- (NSString *)description
+{
+	return [NSString stringWithFormat:@"<%@ %@ index=%lu>", self.class, self.name, (unsigned long)self.index];
 }
 
 @end
@@ -337,6 +374,7 @@ MTLDataType FxGripKernelMetalDataType(FxGripKernelScalarType scalarType, NSUInte
 @property (nonatomic, assign) NSUInteger tileBufferIndex;
 @property (nonatomic, assign) NSUInteger tileLength;
 @property (nonatomic, readonly) NSMutableArray<FxGripKernelTexture *> *textures;
+@property (nonatomic, readonly) NSMutableArray<FxGripKernelBuffer *> *buffers;
 @property (nonatomic, readonly) NSMutableArray<FxGripKernelSampler *> *samplers;
 @property (nonatomic, readonly) NSMutableArray<FxGripKernelConstant *> *constants;
 @end
@@ -352,6 +390,7 @@ MTLDataType FxGripKernelMetalDataType(FxGripKernelScalarType scalarType, NSUInte
 		_tileBufferIndex = NSNotFound;
 		_members = [NSMutableArray new];
 		_textures = [NSMutableArray new];
+		_buffers = [NSMutableArray new];
 		_samplers = [NSMutableArray new];
 		_constants = [NSMutableArray new];
 	}
@@ -366,6 +405,7 @@ MTLDataType FxGripKernelMetalDataType(FxGripKernelScalarType scalarType, NSUInte
 	NARC_RELEASE(_uniformsName);
 	NARC_RELEASE(_members);
 	NARC_RELEASE(_textures);
+	NARC_RELEASE(_buffers);
 	NARC_RELEASE(_samplers);
 	NARC_RELEASE(_constants);
 	SUPER_DEALLOC();
@@ -484,6 +524,15 @@ MTLDataType FxGripKernelMetalDataType(FxGripKernelScalarType scalarType, NSUInte
 
 - (nullable NSError *)addConstantBufferNamed:(NSString *)name index:(NSUInteger)index type:(nullable NSDictionary *)type
 {
+	// slangc reports a structured buffer with the binding kind of a constant buffer.
+	if ([FxGripKernelString(type[kFxGripKernelJSONBaseShape]) isEqualToString:kFxGripKernelShapeStructuredBuffer]) {
+		NSString *access = FxGripKernelString(type[kFxGripKernelJSONAccess]) ?: kFxGripKernelAccessRead;
+		if (![access isEqualToString:kFxGripKernelAccessRead]) {
+			return FxGripKernelLayoutInvalid(@"the structured buffer \"%@\" has the access \"%@\"; the contract binds read.", name, access);
+		}
+		[self.buffers addObject:NARC_AUTORELEASE([[FxGripKernelBuffer alloc] initWithName:name index:index])];
+		return nil;
+	}
 	NSDictionary *element = FxGripKernelDictionary(type[kFxGripKernelJSONElementType]);
 	NSString *elementKind = FxGripKernelString(element[kFxGripKernelJSONKind]);
 	if (![elementKind isEqualToString:kFxGripKernelKindStruct]) {
@@ -530,26 +579,43 @@ MTLDataType FxGripKernelMetalDataType(FxGripKernelScalarType scalarType, NSUInte
 		}
 		FxGripKernelScalarType scalarType = FxGripKernelScalarTypeNone;
 		NSUInteger componentCount = 0;
-		if (!FxGripKernelScalarOrVector(FxGripKernelDictionary(field[kFxGripKernelJSONType]), &scalarType, &componentCount)) {
+		NSUInteger arrayLength = 0;
+		NSUInteger arrayStride = 0;
+		NSDictionary *type = FxGripKernelDictionary(field[kFxGripKernelJSONType]);
+		if ([FxGripKernelString(type[kFxGripKernelJSONKind]) isEqualToString:kFxGripKernelKindArray]
+			&& FxGripKernelUnsignedValue(type[kFxGripKernelJSONElementCount], &arrayLength)
+			&& FxGripKernelUnsignedValue(type[kFxGripKernelJSONUniformStride], &arrayStride)) {
+			type = FxGripKernelDictionary(type[kFxGripKernelJSONElementType]);
+		}
+		if (!FxGripKernelScalarOrVector(type, &scalarType, &componentCount) || scalarType == FxGripKernelScalarTypeNone) {
 			scalarType = FxGripKernelScalarTypeNone;
 			componentCount = 0;
 		}
-		if (scalarType == FxGripKernelScalarTypeNone) {
-			componentCount = 0;
+		NSUInteger elementLength = componentCount * FxGripKernelScalarLength(scalarType);
+		if (arrayLength > 0 && (arrayStride < elementLength || arrayLength > UINT32_MAX / MAX(arrayStride, (NSUInteger)1))) {
+			return FxGripKernelLayoutInvalid(@"the member \"%@\" is an array whose elements overlap or do not fit.", name);
 		}
-		NSUInteger written = MAX(length, componentCount * FxGripKernelScalarLength(scalarType));
+		NSUInteger written = MAX(length, arrayLength > 0 ? (arrayLength - 1) * arrayStride + elementLength : elementLength);
 		if (offset + written > self.uniformsLength) {
 			return FxGripKernelLayoutInvalid(@"the member \"%@\" ends at byte %lu of the %lu bytes of \"%@\".", name,
 											 (unsigned long)(offset + written), (unsigned long)self.uniformsLength, bufferName);
 		}
 		[self.members addObject:NARC_AUTORELEASE([[FxGripKernelMember alloc] initWithName:name offset:offset length:length
-																				 scalarType:scalarType componentCount:componentCount])];
+																				 scalarType:scalarType componentCount:componentCount
+																				arrayLength:arrayLength arrayStride:arrayStride])];
 	}
 	return nil;
 }
 
 - (nullable NSError *)addTextureNamed:(NSString *)name index:(NSUInteger)index type:(nullable NSDictionary *)type
 {
+	NSUInteger arrayLength = 0;
+	if ([FxGripKernelString(type[kFxGripKernelJSONKind]) isEqualToString:kFxGripKernelKindArray]) {
+		if (!FxGripKernelUnsignedValue(type[kFxGripKernelJSONElementCount], &arrayLength) || arrayLength == 0) {
+			return FxGripKernelLayoutInvalid(@"the array of textures \"%@\" has no number of elements.", name);
+		}
+		type = FxGripKernelDictionary(type[kFxGripKernelJSONElementType]);
+	}
 	NSString *shape = FxGripKernelString(type[kFxGripKernelJSONBaseShape]);
 	if (![FxGripKernelString(type[kFxGripKernelJSONKind]) isEqualToString:kFxGripKernelKindResource] || ![shape isEqualToString:kFxGripKernelShapeTexture2D]) {
 		return FxGripKernelLayoutInvalid(@"the resource \"%@\" is a %@; the contract binds Texture2D and RWTexture2D.", name, shape ?: @"resource of no shape");
@@ -557,11 +623,14 @@ MTLDataType FxGripKernelMetalDataType(FxGripKernelScalarType scalarType, NSUInte
 	NSString *access = FxGripKernelString(type[kFxGripKernelJSONAccess]) ?: kFxGripKernelAccessRead;
 	FxGripKernelTextureAccess textureAccess = FxGripKernelTextureAccessRead;
 	if ([access isEqualToString:kFxGripKernelAccessReadWrite]) {
+		if (arrayLength > 0) {
+			return FxGripKernelLayoutInvalid(@"the texture \"%@\" is an array of RWTexture2D; the contract declares one destination.", name);
+		}
 		textureAccess = FxGripKernelTextureAccessReadWrite;
 	} else if (![access isEqualToString:kFxGripKernelAccessRead]) {
 		return FxGripKernelLayoutInvalid(@"the texture \"%@\" has the access \"%@\"; the contract binds read and readWrite.", name, access);
 	}
-	[self.textures addObject:NARC_AUTORELEASE([[FxGripKernelTexture alloc] initWithName:name index:index access:textureAccess])];
+	[self.textures addObject:NARC_AUTORELEASE([[FxGripKernelTexture alloc] initWithName:name index:index access:textureAccess arrayLength:arrayLength])];
 	return nil;
 }
 
@@ -654,6 +723,7 @@ MTLDataType FxGripKernelMetalDataType(FxGripKernelScalarType scalarType, NSUInte
 		_tileBufferIndex = reader.tileBufferIndex;
 		_tileLength = reader.tileLength;
 		_textures = [reader.textures copy];
+		_buffers = [reader.buffers copy];
 		_samplers = [reader.samplers copy];
 		_specializationConstants = [reader.constants copy];
 
@@ -686,6 +756,7 @@ MTLDataType FxGripKernelMetalDataType(FxGripKernelScalarType scalarType, NSUInte
 	NARC_RELEASE(_uniformsMembers);
 	NARC_RELEASE(_textures);
 	NARC_RELEASE(_destinationTexture);
+	NARC_RELEASE(_buffers);
 	NARC_RELEASE(_samplers);
 	NARC_RELEASE(_specializationConstants);
 	NARC_RELEASE(_membersByName);
@@ -711,9 +782,9 @@ MTLDataType FxGripKernelMetalDataType(FxGripKernelScalarType scalarType, NSUInte
 
 - (NSString *)description
 {
-	return [NSString stringWithFormat:@"<%@ %@ %@ uniforms=%lu tile=%lu textures=%@ samplers=%@ constants=%@>", self.class,
+	return [NSString stringWithFormat:@"<%@ %@ %@ uniforms=%lu tile=%lu textures=%@ buffers=%@ samplers=%@ constants=%@>", self.class,
 			self.entryPointName, self.version, (unsigned long)self.uniformsBufferIndex, (unsigned long)self.tileBufferIndex,
-			self.textures, self.samplers, self.specializationConstants];
+			self.textures, self.buffers, self.samplers, self.specializationConstants];
 }
 
 @end

@@ -26,6 +26,9 @@ static NSString *const FxGripWorkflowInboxFolder = @"inbox";
 static NSString *const FxGripWorkflowOutboxFolder = @"outbox";
 static NSString *const FxGripWorkflowExtensionFile = @"extension.plist";
 static NSString *const FxGripWorkflowMessageExtension = @"fxgripmsg";
+// A message file holds its document or its preset under one of these keys.
+static NSString *const FxGripWorkflowDocumentKey = @"fcpxml";
+static NSString *const FxGripWorkflowPresetKey = @"preset";
 
 static NSError *FxGripWorkflowError(NSInteger code, NSString *description)
 {
@@ -189,16 +192,17 @@ static CMTime FxGripWorkflowTimeFromDictionary(id dictionary)
 @property (readwrite, strong) NSDate *date;
 @property (readwrite, strong) NSURL *fileURL;
 @property (readwrite, copy) NSString *XMLString;
+@property (readwrite, strong, nullable) FxGripPreset *preset;
 @property (strong) FxGripFCPXMLDocument *parsedDocument;
 - (nullable instancetype)initWithFileURL:(NSURL *)fileURL;
-+ (NSDictionary *)dictionaryForDocument:(FxGripFCPXMLDocument *)document kind:(NSString *)kind pluginUUID:(NSString *)pluginUUID
-							  sessionID:(UInt64)sessionID sender:(NSString *)sender name:(NSString *)name identifier:(NSString *)identifier;
++ (NSDictionary *)dictionaryForPayload:(id)payload underKey:(NSString *)payloadKey kind:(NSString *)kind pluginUUID:(NSString *)pluginUUID
+							 sessionID:(UInt64)sessionID sender:(NSString *)sender name:(NSString *)name identifier:(NSString *)identifier;
 @end
 
 @implementation FxGripWorkflowMessage
 
-+ (NSDictionary *)dictionaryForDocument:(FxGripFCPXMLDocument *)document kind:(NSString *)kind pluginUUID:(NSString *)pluginUUID
-							  sessionID:(UInt64)sessionID sender:(NSString *)sender name:(NSString *)name identifier:(NSString *)identifier
++ (NSDictionary *)dictionaryForPayload:(id)payload underKey:(NSString *)payloadKey kind:(NSString *)kind pluginUUID:(NSString *)pluginUUID
+							 sessionID:(UInt64)sessionID sender:(NSString *)sender name:(NSString *)name identifier:(NSString *)identifier
 {
 	NSMutableDictionary *dictionary = [NSMutableDictionary dictionary];
 	dictionary[@"identifier"] = identifier;
@@ -206,7 +210,7 @@ static CMTime FxGripWorkflowTimeFromDictionary(id dictionary)
 	dictionary[@"pluginUUID"] = pluginUUID;
 	dictionary[@"sessionID"] = @(sessionID);
 	dictionary[@"date"] = NSDate.date;
-	dictionary[@"fcpxml"] = document.XMLString;
+	dictionary[payloadKey] = payload;
 	if (sender != nil) {
 		dictionary[@"sender"] = sender;
 	}
@@ -219,9 +223,10 @@ static CMTime FxGripWorkflowTimeFromDictionary(id dictionary)
 - (instancetype)initWithFileURL:(NSURL *)fileURL
 {
 	NSDictionary *dictionary = FxGripWorkflowDictionaryAtURL(fileURL);
-	NSString *xml = dictionary[@"fcpxml"];
+	NSString *xml = dictionary[FxGripWorkflowDocumentKey];
+	FxGripPreset *preset = [[FxGripPreset alloc] initWithPresetDictionary:dictionary[FxGripWorkflowPresetKey]];
 	NSString *pluginUUID = dictionary[@"pluginUUID"];
-	if (![xml isKindOfClass:NSString.class] || ![pluginUUID isKindOfClass:NSString.class]) {
+	if ((preset == nil && ![xml isKindOfClass:NSString.class]) || ![pluginUUID isKindOfClass:NSString.class]) {
 		return nil;
 	}
 	self = [super init];
@@ -239,14 +244,15 @@ static CMTime FxGripWorkflowTimeFromDictionary(id dictionary)
 		id date = dictionary[@"date"];
 		_date = [date isKindOfClass:NSDate.class] ? date : NSDate.date;
 		_fileURL = fileURL;
-		_XMLString = xml;
+		_preset = preset;
+		_XMLString = preset == nil ? xml : @"";
 	}
 	return self;
 }
 
 - (FxGripFCPXMLDocument *)document
 {
-	if (self.parsedDocument == nil) {
+	if (self.parsedDocument == nil && self.preset == nil) {
 		self.parsedDocument = [[FxGripFCPXMLDocument alloc] initWithXMLString:self.XMLString error:NULL];
 	}
 	return self.parsedDocument;
@@ -338,6 +344,16 @@ static CMTime FxGripWorkflowTimeFromDictionary(id dictionary)
 		return nil;
 	}
 	return [self initWithRootURL:[container URLByAppendingPathComponent:FxGripWorkflowRootFolder isDirectory:YES]];
+}
+
+- (instancetype)initWithFolder:(NSString *)folder
+{
+	NSString *path = folder.stringByExpandingTildeInPath;
+	if (path.isAbsolutePath) {
+		return [self initWithRootURL:[NSURL fileURLWithPath:path isDirectory:YES]];
+	}
+	NSURL *support = [NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
+	return [self initWithRootURL:[support URLByAppendingPathComponent:folder isDirectory:YES]];
 }
 
 - (instancetype)initWithRootURL:(NSURL *)rootURL
@@ -513,18 +529,19 @@ static CMTime FxGripWorkflowTimeFromDictionary(id dictionary)
 
 #pragma mark Messages
 
-- (FxGripWorkflowMessage *)writeMessageForDocument:(FxGripFCPXMLDocument *)document
-											  kind:(NSString *)kind
-											folder:(NSURL *)folder
-										pluginUUID:(NSString *)pluginUUID
-										 sessionID:(UInt64)sessionID
-											sender:(NSString *)sender
-											  name:(NSString *)name
-											 error:(NSError **)error
+- (FxGripWorkflowMessage *)writeMessageForPayload:(id)payload
+										 underKey:(NSString *)payloadKey
+											 kind:(NSString *)kind
+										   folder:(NSURL *)folder
+									   pluginUUID:(NSString *)pluginUUID
+										sessionID:(UInt64)sessionID
+										   sender:(NSString *)sender
+											 name:(NSString *)name
+											error:(NSError **)error
 {
-	if (document == nil || pluginUUID.length == 0) {
+	if (payload == nil || pluginUUID.length == 0) {
 		if (error) {
-			*error = FxGripWorkflowError(kFxGripError_WorkflowMailbox, @"A message needs a document and a plug-in UUID.");
+			*error = FxGripWorkflowError(kFxGripError_WorkflowMailbox, @"A message needs a document or a preset, and a plug-in UUID.");
 		}
 		return nil;
 	}
@@ -539,8 +556,9 @@ static CMTime FxGripWorkflowTimeFromDictionary(id dictionary)
 	NSString *fileName = [NSString stringWithFormat:@"%017.6f-%06lld-%@.%@", NSDate.date.timeIntervalSinceReferenceDate,
 						  ordinal, identifier, FxGripWorkflowMessageExtension];
 	NSURL *file = [folder URLByAppendingPathComponent:fileName];
-	NSDictionary *dictionary = [FxGripWorkflowMessage dictionaryForDocument:document kind:kind pluginUUID:pluginUUID.uppercaseString
-																 sessionID:sessionID sender:sender name:name identifier:identifier];
+	NSDictionary *dictionary = [FxGripWorkflowMessage dictionaryForPayload:payload underKey:payloadKey kind:kind
+																pluginUUID:pluginUUID.uppercaseString sessionID:sessionID
+																	sender:sender name:name identifier:identifier];
 	if (![dictionary writeToURL:file error:error]) {
 		return nil;
 	}
@@ -550,9 +568,17 @@ static CMTime FxGripWorkflowTimeFromDictionary(id dictionary)
 - (FxGripWorkflowMessage *)enqueueDocument:(FxGripFCPXMLDocument *)document forPluginUUID:(NSString *)pluginUUID
 								 sessionID:(UInt64)sessionID sender:(NSString *)sender name:(NSString *)name error:(NSError **)error
 {
-	return [self writeMessageForDocument:document kind:FxGripWorkflowMessageKindApply
-								  folder:[self inboxURLForPluginUUID:pluginUUID] pluginUUID:pluginUUID
-							   sessionID:sessionID sender:sender name:name error:error];
+	return [self writeMessageForPayload:document.XMLString underKey:FxGripWorkflowDocumentKey kind:FxGripWorkflowMessageKindApply
+								 folder:[self inboxURLForPluginUUID:pluginUUID] pluginUUID:pluginUUID
+							  sessionID:sessionID sender:sender name:name error:error];
+}
+
+- (FxGripWorkflowMessage *)enqueuePreset:(FxGripPreset *)preset forPluginUUID:(NSString *)pluginUUID
+							   sessionID:(UInt64)sessionID sender:(NSString *)sender name:(NSString *)name error:(NSError **)error
+{
+	return [self writeMessageForPayload:preset.presetDictionary underKey:FxGripWorkflowPresetKey kind:FxGripWorkflowMessageKindApply
+								 folder:[self inboxURLForPluginUUID:pluginUUID] pluginUUID:pluginUUID
+							  sessionID:sessionID sender:sender name:name ?: preset.name error:error];
 }
 
 - (NSArray<FxGripWorkflowMessage *> *)messagesInFolder:(NSURL *)folder
@@ -590,8 +616,8 @@ static CMTime FxGripWorkflowTimeFromDictionary(id dictionary)
 - (FxGripWorkflowMessage *)publishDocument:(FxGripFCPXMLDocument *)document fromPluginUUID:(NSString *)pluginUUID
 								 sessionID:(UInt64)sessionID name:(NSString *)name error:(NSError **)error
 {
-	return [self writeMessageForDocument:document kind:FxGripWorkflowMessageKindExport folder:self.outboxURL
-							  pluginUUID:pluginUUID sessionID:sessionID sender:nil name:name error:error];
+	return [self writeMessageForPayload:document.XMLString underKey:FxGripWorkflowDocumentKey kind:FxGripWorkflowMessageKindExport
+								 folder:self.outboxURL pluginUUID:pluginUUID sessionID:sessionID sender:nil name:name error:error];
 }
 
 - (NSArray<FxGripWorkflowMessage *> *)outboxMessages

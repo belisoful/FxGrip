@@ -40,7 +40,7 @@ NS_ASSUME_NONNULL_BEGIN
 	@abstract	The scalar types the reflection JSON names and the framework packs.
 */
 typedef NS_ENUM(NSInteger, FxGripKernelScalarType) {
-	/*! A type the framework does not pack, such as an array, a struct, or a 64-bit scalar. */
+	/*! A type the framework does not pack, such as a struct or a 64-bit scalar. */
 	FxGripKernelScalarTypeNone = 0,
 	/*! Slang float; Metal float. */
 	FxGripKernelScalarTypeFloat32,
@@ -86,9 +86,10 @@ FOUNDATION_EXPORT MTLDataType FxGripKernelMetalDataType(FxGripKernelScalarType s
 	@abstract	One member of the kernel's uniforms struct.
 	@discussion	Introduced in FxGrip 0.1.0. A member whose name matches a parameter's key receives
 				that parameter's value at offset, converted to scalarType. componentCount is 1 for
-				a scalar and 2 through 4 for a vector. A member that is an array, a struct, or a
-				type the framework does not pack has scalarType FxGripKernelScalarTypeNone and
-				componentCount 0.
+				a scalar and 2 through 4 for a vector. An array of scalars or vectors has the scalar type
+				and component count of its elements. A member that is a struct, an array of anything
+				else, or a type the framework does not pack has scalarType FxGripKernelScalarTypeNone
+				and componentCount 0.
 */
 @interface FxGripKernelMember : NSObject
 
@@ -109,6 +110,12 @@ FOUNDATION_EXPORT MTLDataType FxGripKernelMetalDataType(FxGripKernelScalarType s
 /*! 1 for a scalar, 2 through 4 for a vector, 0 for a type the framework does not pack. */
 @property (readonly) NSUInteger componentCount;
 
+/*! The number of elements of an array; 0 for a member that is no array. */
+@property (readonly) NSUInteger arrayLength;
+
+/*! The distance in bytes from one element of an array to the next; 0 for a member that is no array. */
+@property (readonly) NSUInteger arrayStride;
+
 @end
 
 /*!
@@ -116,7 +123,8 @@ FOUNDATION_EXPORT MTLDataType FxGripKernelMetalDataType(FxGripKernelScalarType s
 	@abstract	One texture global of the kernel.
 	@discussion	Introduced in FxGrip 0.1.0. index is the Metal texture index slangc assigned, which
 				it assigns in declaration order across every texture global, the destination
-				included. The same index selects the texture's coordinate map in GripTile.
+				included. The same index selects the texture's coordinate map in GripTile. An array of
+				textures takes as many indexes as it has elements, from index on.
 */
 @interface FxGripKernelTexture : NSObject
 
@@ -131,13 +139,34 @@ FOUNDATION_EXPORT MTLDataType FxGripKernelMetalDataType(FxGripKernelScalarType s
 /*! Read for a Texture2D, read-write for the RWTexture2D destination. */
 @property (readonly) FxGripKernelTextureAccess access;
 
+/*! The number of elements of an array of textures; 0 for a texture that is no array. */
+@property (readonly) NSUInteger arrayLength;
+
+@end
+
+/*!
+	@class		FxGripKernelBuffer
+	@abstract	One StructuredBuffer global of the kernel.
+	@discussion	Introduced in FxGrip 0.1.0. The metadata names the global under `buffers`, and the values of the
+				render hold its bytes.
+*/
+@interface FxGripKernelBuffer : NSObject
+
+- (instancetype)init NS_UNAVAILABLE;
+
+/*! The global's name in the Slang source. */
+@property (readonly, copy) NSString *name;
+
+/*! The Metal buffer index. */
+@property (readonly) NSUInteger index;
+
 @end
 
 /*!
 	@class		FxGripKernelSampler
 	@abstract	One SamplerState global of the kernel.
-	@discussion	Introduced in FxGrip 0.1.0. The kernel pipeline binds a bilinear, clamp-to-edge
-				sampler at index.
+	@discussion	Introduced in FxGrip 0.1.0. The kernel pipeline binds a bilinear sampler at index. It clamps to
+				the edge unless the metadata's `sampler` names another address mode.
 */
 @interface FxGripKernelSampler : NSObject
 
@@ -183,7 +212,8 @@ FOUNDATION_EXPORT MTLDataType FxGripKernelMetalDataType(FxGripKernelScalarType s
 	  kFxGripKernelTileLength, or kFxGripKernelTileLengthWithoutImageBounds for a kernel built
 	  against the module that preceded imageBounds.
 	- Any other `ConstantBuffer` → the uniforms buffer. The kernel declares at most one.
-	- A `Texture2D` → a texture with read access. An `RWTexture2D` → a texture with read-write
+	- A `StructuredBuffer` → a buffer.
+	- A `Texture2D`, or an array of them → a texture with read access. An `RWTexture2D` → a texture with read-write
 	  access. The kernel declares exactly one read-write texture, the destination.
 	- A `SamplerState` → a sampler.
 	- A `[SpecializationConstant]` → a specialization constant, which Slang restricts to a scalar.
@@ -236,6 +266,9 @@ FOUNDATION_EXPORT MTLDataType FxGripKernelMetalDataType(FxGripKernelScalarType s
 
 /*! Every texture global in declaration order, the destination included. */
 @property (readonly, copy) NSArray<FxGripKernelTexture *> *textures;
+
+/*! Every structured buffer global in declaration order. */
+@property (readonly, copy) NSArray<FxGripKernelBuffer *> *buffers;
 
 /*! The one read-write texture, which receives the destination tile. */
 @property (readonly) FxGripKernelTexture *destinationTexture;

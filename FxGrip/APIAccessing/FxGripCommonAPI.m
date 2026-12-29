@@ -13,6 +13,7 @@
 #import "FxGripCommonAPI.h"
 #import "FxGripEffectHost.h"
 #import "FxGripParameterInfoAPI_v1.h"
+#import "FxGripParameterUtility.h"
 #import "FxGrip_ARC.h"
 
 /*!
@@ -81,6 +82,16 @@
 	return self.hostMeta != nil;
 }
 
+- (BOOL)hostKeepsMeta
+{
+	if (self.hostHasMeta) {
+		return YES;
+	}
+	[FxGripParameterUtility logOnce:[NSString stringWithFormat:@"%@ has no meta manager, so meta and tags are not kept. Its registration record was not found, or sets \"%@\" to NO.",
+									 [(NSObject *)self.effect className], kProPlugPlugInX_ManagedMetaProperty]];
+	return NO;
+}
+
 /*! @abstract Resolves and caches the host's parameter data on first access. */
 - (nullable FxGripParameterData *)hostParameterData
 {
@@ -102,7 +113,7 @@
 
 - (BOOL)isCustomParameter:(FxParameterId)parameterID infoAPI:(nullable id<FxGripParameterInfoAPI_v1>)infoAPI
 {
-	FxParameterType type = FxGripHostParameterType(self.effect, parameterID);
+	FxParameterType type = FxGripHostParameterControlType(self.effect, parameterID);
 	if (type == FxParameterType_None && infoAPI != nil) {
 		type = [infoAPI parameterType:parameterID];
 	}

@@ -282,4 +282,56 @@ final class FxGripRealityKitPhysicsBackendTests: XCTestCase {
 
 		XCTAssertEqual(backend.totalSimulationSteps, 0)
 	}
+
+	/// An unnamed body falls like any other, and simulates on every render because nothing is stored.
+	func testAnUnnamedBodyFallsOnEveryRender() throws {
+		let device = try metalDevice()
+		let backend = FxGripRealityKitPhysicsBackend()
+		backend.simulationMode = .sessionCache
+
+		var heights: [Float] = []
+		for _ in 0 ..< 2 {
+			let box = BodyBox()
+			try renderOffMain(backend, into: try makeTexture(device), atTime: 0.5, scene: fallingScene(box, named: ""))
+			heights.append(try XCTUnwrap(box.body).position(relativeTo: nil).y)
+		}
+
+		XCTAssertLessThan(heights[0], -0.5)
+		XCTAssertEqual(heights[0], heights[1], accuracy: 1e-4)
+		XCTAssertEqual(backend.totalSimulationSteps, 60)
+	}
+
+	// MARK: - What the frame states
+
+	/// A frame that starts hours in takes the steps of its own length.
+	func testTheFramesStartGoesBeforeTheDrivers() throws {
+		let device = try metalDevice()
+		let backend = FxGripRealityKitPhysicsBackend()
+		let fromZero = try fallenHeight(backend, at: 0.5, device: device)
+		XCTAssertEqual(backend.totalSimulationSteps, 30)
+
+		let box = BodyBox()
+		let scene = fallingScene(box)
+		try renderOffMain(backend, into: try makeTexture(device), atTime: 7200.5) { renderer in
+			try scene(renderer)
+			backend.frameStartTime = 7200.0
+		}
+		XCTAssertEqual(backend.totalSimulationSteps, 60)
+		XCTAssertEqual(try XCTUnwrap(box.body).position(relativeTo: nil).y, fromZero, accuracy: 1e-3)
+	}
+
+	/// Steps of two signatures stay apart, so going back to the first simulates nothing.
+	func testEachSignatureKeepsItsSteps() throws {
+		let device = try metalDevice()
+		let backend = FxGripRealityKitPhysicsBackend()
+		backend.simulationMode = .sessionCache
+		for signature in ["a", "b", "a"] {
+			let scene = fallingScene(BodyBox())
+			try renderOffMain(backend, into: try makeTexture(device), atTime: 0.5) { renderer in
+				try scene(renderer)
+				backend.frameSignature = signature
+			}
+		}
+		XCTAssertEqual(backend.totalSimulationSteps, 60)
+	}
 }

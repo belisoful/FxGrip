@@ -39,39 +39,39 @@ typedef struct FxGripCameraMotion {
 } FxGripCameraMotion;
 
 /*! Zero motion. */
-FxGripCameraMotion FxGripCameraMotionZero(void);
+FOUNDATION_EXPORT FxGripCameraMotion FxGripCameraMotionZero(void);
 
 /*! World-space position of a transform: its translation column. */
-simd_float3 FxGripTransformPosition(simd_float4x4 transform);
+FOUNDATION_EXPORT simd_float3 FxGripTransformPosition(simd_float4x4 transform);
 
 /*! Orientation of a transform's upper-left 3x3 as a unit quaternion. Columns are normalized to drop
 	scale; a degenerate basis returns the identity quaternion. */
-simd_quatf FxGripTransformOrientation(simd_float4x4 transform);
+FOUNDATION_EXPORT simd_quatf FxGripTransformOrientation(simd_float4x4 transform);
 
 /*! The angular velocity carrying `from` to `to` over `seconds`: the shortest-arc rotation axis
 	scaled by radians per second. Zero when `seconds` is not positive or the rotation is negligible. */
-simd_float3 FxGripAngularVelocity(simd_quatf from, simd_quatf to, float seconds);
+FOUNDATION_EXPORT simd_float3 FxGripAngularVelocity(simd_quatf from, simd_quatf to, float seconds);
 
 /*! The shortest-arc rotation carrying `from` onto `to`. Both are normalized first. A zero-length
 	input or a (near-)parallel pair returns the identity; an antiparallel pair turns a half circle
 	about an arbitrary perpendicular axis. A render engine uses it to aim a light or an object along
 	a direction the host reports. */
-simd_quatf FxGripRotationFromTo(simd_float3 from, simd_float3 to);
+FOUNDATION_EXPORT simd_quatf FxGripRotationFromTo(simd_float3 from, simd_float3 to);
 
 /*! Central-difference motion from two samples `dt` seconds on each side of the center: `previous` at
 	t-dt and `next` at t+dt, so the pair spans 2·dt. Zero motion when `dt` is not positive. */
-FxGripCameraMotion FxGripCameraMotionCentral(simd_float4x4 previous, simd_float4x4 next, float dt);
+FOUNDATION_EXPORT FxGripCameraMotion FxGripCameraMotionCentral(simd_float4x4 previous, simd_float4x4 next, float dt);
 
 /*! Forward-difference motion from `current` at t to `next` at t+dt. Zero motion when `dt` is not
 	positive. Use at the first sampled frame, where no earlier sample exists. */
-FxGripCameraMotion FxGripCameraMotionForward(simd_float4x4 current, simd_float4x4 next, float dt);
+FOUNDATION_EXPORT FxGripCameraMotion FxGripCameraMotionForward(simd_float4x4 current, simd_float4x4 next, float dt);
 
 /*! Backward-difference motion from `previous` at t-dt to `current` at t. Zero motion when `dt` is not
 	positive. Use at the last sampled frame, where no later sample exists. */
-FxGripCameraMotion FxGripCameraMotionBackward(simd_float4x4 previous, simd_float4x4 current, float dt);
+FOUNDATION_EXPORT FxGripCameraMotion FxGripCameraMotionBackward(simd_float4x4 previous, simd_float4x4 current, float dt);
 
 /*! The autofocus distance: the straight-line distance from the camera position to a target point,
 	the layer or object origin in world space. */
-float FxGripFocusDistance(simd_float3 cameraPosition, simd_float3 targetPosition);
+FOUNDATION_EXPORT float FxGripFocusDistance(simd_float3 cameraPosition, simd_float3 targetPosition);
 
 #endif /* FxGripSpaceMotion_h */

@@ -461,7 +461,7 @@ static NSString *FxGripShaderParameterBlock(NSString *parameter)
 	for (NSString *placements in @[@"4", @"[ 4 ]", @"[ {} ]", @"[ { image: \"image\" } ]", @"[ { position: \"point\" } ]",
 								   @"[ { image: \"point\", position: \"point\" } ]", @"[ { image: \"missing\", position: \"point\" } ]",
 								   @"[ { image: 1, position: \"point\" } ]", @"[ { image: \"image\", position: \"length\" } ]",
-								   @"[ { image: \"image\", position: \"point\", scale: \"point\" } ]",
+								   @"[ { image: \"image\", position: \"point\", scale: \"image\" } ]",
 								   @"[ { image: \"image\", position: \"point\", size: \"length\" } ]",
 								   @"[ { image: \"image\", position: \"point\" }, { image: \"image\", position: \"computed\" } ]"]) {
 		NSError *error = [self invalidScanning:[self geometryBlock:[@"placements: " stringByAppendingString:placements]]];
@@ -694,6 +694,110 @@ static NSString *FxGripShaderParameterBlock(NSString *parameter)
 	[source appendString:FxGripShaderBlock(@"{ broken")];
 	NSError *error = [self failureScanning:source code:kFxGripError_ShaderMetadataMalformed];
 	XCTAssertEqualObjects(error.userInfo[FxGripShaderMetadataErrorLineKey], @(count * 5 + 1));
+}
+
+#pragma mark Color defaults
+
+- (NSDictionary *)defaultOfRecord:(NSString *)record
+{
+	NSError *error = nil;
+	FxGripShaderMetadata *metadata = [FxGripShaderMetadata metadataWithSource:FxGripShaderParameterBlock(record) error:&error];
+	XCTAssertNotNil(metadata, @"%@", error);
+	return metadata.parameters.firstObject[kFxParameterProperty_Default];
+}
+
+/*! @abstract A color default written as an array, as text, or in the record itself gives the object the parameter reads. */
+- (void)testAColorDefaultTakesEveryShapeOfAColor
+{
+	NSDictionary *orange = @{ kFxParameterProperty_Red: @1, kFxParameterProperty_Green: @0.5, kFxParameterProperty_Blue: @0 };
+	for (NSString *color in @[ @"default: { red: 1, green: 0.5, blue: 0 }", @"default: [ 1, 0.5, 0 ]", @"default: \"1, 0.5 0\"", @"red: 1, green: 0.5, blue: 0" ]) {
+		NSString *record = [NSString stringWithFormat:@"{ id: 1, type: \"rgb\", name: \"A\", %@ }", color];
+		XCTAssertEqualObjects([self defaultOfRecord:record], orange, @"%@", color);
+	}
+	NSDictionary *clear = [self defaultOfRecord:@"{ id: 1, type: \"rgba\", name: \"A\", default: [ 1, 0.5, 0, 0.25 ] }"];
+	XCTAssertEqualObjects(clear[kFxParameterProperty_Alpha], @0.25);
+}
+
+/*! @abstract A color default that is no color fails the scan and names the line. */
+- (void)testAColorDefaultThatIsNoColorIsRefused
+{
+	for (NSString *color in @[ @"4", @"[]", @"[ 1, 2 ]", @"[ 1, 2, 3, 4, 5 ]", @"[ 1, \"a\", 0 ]", @"[ 1, true, 0 ]", @"\"red\"", @"{}", @"{ r: 1, g: 1, b: 1 }", @"{ red: \"1\" }" ]) {
+		NSError *error = [self invalidScanning:FxGripShaderParameterBlock([NSString stringWithFormat:@"{ id: 1, type: \"rgb\", name: \"A\", default: %@ }", color])];
+		XCTAssertNotNil(error.userInfo[FxGripShaderMetadataErrorLineKey], @"%@", color);
+	}
+}
+
+#pragma mark Values
+
+- (NSString *)bindingBlock:(NSString *)body
+{
+	return FxGripShaderBlock([NSString stringWithFormat:
+		@"{ parameters: [ { id: 1, type: \"float\", name: \"X\", key: \"x\" }, { id: 2, type: \"float\", name: \"Y\", key: \"y\" },"
+		@" { id: 3, type: \"imageref\", name: \"Well\", key: \"well\" }, { id: 4, type: \"toggle\", name: \"On\", key: \"on\" },"
+		@" { id: 5, type: \"histogram\", name: \"Levels\", key: \"levels\" } ], %@ }", body]);
+}
+
+/*! @abstract An array value, a composed value, and a value that describes an image scan, and the element counts are known. */
+- (void)testArrayComposedAndImageValuesScan
+{
+	FxGripShaderMetadata *metadata = [self scan:[self bindingBlock:
+		@"values: [ { key: \"cells\", type: \"rgb\", count: 9 }, { key: \"pair\", type: \"point\", from: [ \"x\", \"y\" ] },"
+		@" { key: \"both\", type: \"float\", count: 2, from: [ \"x\", \"y\" ] }, { key: \"hasWell\", type: \"toggle\", image: \"well\" },"
+		@" { key: \"bounds\", type: \"rgba\", image: \"source\" } ], textures: [ \"curves\" ], buffers: [ \"points\" ]"]];
+
+	XCTAssertEqual([metadata elementCountForKey:@"cells"], (NSUInteger)9);
+	XCTAssertEqual([metadata elementCountForKey:@"pair"], (NSUInteger)0);
+	XCTAssertEqual([metadata elementCountForKey:@"levels"], (NSUInteger)kFxGripShaderHistogramElementCount);
+	XCTAssertEqual([metadata elementCountForKey:@"missing"], (NSUInteger)0);
+	XCTAssertEqualObjects(metadata.textureKeys, @[ @"curves" ]);
+	XCTAssertEqualObjects(metadata.bufferKeys, @[ @"points" ]);
+	XCTAssertEqualObjects(metadata.properties[kFxGripShaderProperty_Textures], @[ @"curves" ]);
+}
+
+/*! @abstract Every new key is checked when the metadata is read. */
+- (void)testTheNewKeysAreValidated
+{
+	for (NSString *body in @[
+		@"values: [ { key: \"a\", type: \"rgb\", count: 0 } ]", @"values: [ { key: \"a\", type: \"rgb\", count: 1025 } ]",
+		@"values: [ { key: \"a\", type: \"integer\", count: 2, constant: true } ]", @"values: [ { key: \"a\", type: \"float\", count: 2, pixelUnits: true } ]",
+		@"values: [ { key: \"a\", type: \"point\", from: [ \"x\" ] } ]", @"values: [ { key: \"a\", type: \"point\", from: [ \"x\", \"missing\" ] } ]",
+		@"values: [ { key: \"a\", type: \"float\", from: \"x\" } ]", @"values: [ { key: \"a\", type: \"float\", image: \"well\" } ]",
+		@"values: [ { key: \"a\", type: \"toggle\", image: \"x\" } ]", @"values: [ { key: \"a\", type: \"toggle\", image: \"well\", count: 2 } ]",
+		@"values: [ { key: \"w\", type: \"float\", image: \"a\" } ], frames: [ { key: \"a\", offset: \"x\" } ]",
+		@"values: [ { key: \"w\", type: \"float\", image: \"a\" } ], frames: [ { key: \"a\", offset: 1 } ]",
+		@"values: [ { key: \"o\", type: \"float\", count: 4 }, { key: \"w\", type: \"toggle\", image: \"a\", count: 3 } ], frames: [ { key: \"a\", offset: \"o\" } ]",
+		@"values: [ { key: \"w\", type: \"toggle\", image: \"a\", count: 1 } ], frames: [ { key: \"a\", offset: \"x\" } ]",
+		@"values: [ { key: \"o\", type: \"float\", shutter: { length: 1 } } ]", @"values: [ { key: \"o\", type: \"integer\", count: 4, shutter: { length: 1 } } ]",
+		@"values: [ { key: \"o\", type: \"float\", count: 2, from: [ \"x\", \"y\" ], shutter: { length: 1 } } ]",
+		@"values: [ { key: \"o\", type: \"float\", count: 4, shutter: 1 } ]", @"values: [ { key: \"o\", type: \"float\", count: 4, shutter: {} } ]",
+		@"values: [ { key: \"o\", type: \"float\", count: 4, shutter: { length: \"on\" } } ]", @"values: [ { key: \"o\", type: \"float\", count: 4, shutter: { length: true } } ]",
+		@"values: [ { key: \"o\", type: \"float\", count: 4, shutter: { length: 1, samples: \"x\" } } ]",
+		@"values: [ { key: \"o\", type: \"float\", count: 4, shutter: { length: 1, angle: 2 } } ]",
+		@"marginPixels: -1", @"textures: [ \"x\" ]", @"textures: [ \"a\", \"a\" ]", @"buffers: [ 4 ]", @"textures: [ \"a\" ], buffers: [ \"a\" ]", @"textures: \"a\"",
+		@"margin: -1", @"margin: true", @"margin: \"well\"", @"grow: \"missing\"", @"output: \"source\"", @"current: 1", @"current: false",
+		@"mask: 4", @"mask: {}", @"mask: { image: \"x\" }", @"mask: { mix: \"on\" }", @"mask: { mix: \"x\", invert: \"x\" }", @"mask: { mix: \"x\", amount: \"y\" }",
+		@"current: false, frames: [ { key: \"a\", offset: 1 } ], mask: { mix: \"x\" }",
+		@"sampler: 4", @"sampler: {}", @"sampler: { address: \"mirror\" }", @"sampler: { address: \"repeat\", filter: \"nearest\" }",
+		@"frames: [ { key: \"a\", offset: \"on\" } ]", @"frames: [ { key: \"a\", offset: \"missing\" } ]", @"frames: [ { key: \"a\", offset: \"x\", offsetParameter: \"x\" } ]",
+		@"frames: [ { key: \"a\", offset: \"x\", round: \"off\" } ]", @"frames: [ { key: \"a\", offset: 1, round: \"up\" } ]", @"frames: [ { key: \"a\", offset: 0 } ]",
+		@"frames: [ { key: \"a\", offset: 1, image: \"x\" } ]", @"values: [ { key: \"o\", type: \"float\", count: 65 } ], frames: [ { key: \"a\", offset: \"o\" } ]" ]) {
+		[self invalidScanning:[self bindingBlock:body]];
+	}
+}
+
+/*! @abstract The new keys scan in the forms the documentation gives. */
+- (void)testTheNewKeysScan
+{
+	for (NSString *body in @[
+		@"values: [ { key: \"w\", type: \"float\", image: \"a\" } ], frames: [ { key: \"a\", offset: \"x\", round: \"down\" } ]",
+		@"values: [ { key: \"o\", type: \"float\", count: 4 }, { key: \"w\", type: \"toggle\", image: \"a\", count: 4 }, { key: \"b\", type: \"rgba\", image: \"a\" } ],"
+		@" frames: [ { key: \"a\", offset: \"o\" } ]",
+		@"values: [ { key: \"o\", type: \"float\", count: 4, shutter: { length: \"x\", phase: 1, offset: \"y\", samples: 3 } } ], frames: [ { key: \"a\", offset: \"o\" } ]",
+		@"marginPixels: \"x\"", @"margin: 2", @"margin: \"x\"", @"grow: 0", @"output: \"clip\"", @"mask: { image: \"well\", invert: \"on\", mix: \"x\" }", @"mask: { mix: \"x\" }",
+		@"sampler: { address: \"clampToZero\" }", @"frames: [ { key: \"a\", offset: \"x\", round: \"down\" }, { key: \"b\", offset: \"x\", round: \"up\" } ], current: false",
+		@"frames: [ { key: \"a\", image: \"well\", offset: 0 } ]", @"values: [ { key: \"o\", type: \"float\", count: 64 } ], frames: [ { key: \"a\", offset: \"o\" } ]" ]) {
+		XCTAssertNotNil([self scan:[self bindingBlock:body]], @"%@", body);
+	}
 }
 
 @end

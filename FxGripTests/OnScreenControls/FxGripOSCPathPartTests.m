@@ -79,6 +79,8 @@ static CMTime FxGripPathPartTestTime(void)
 @end
 
 @interface FxGripPathTestRetrievalAPI : NSObject
+/*! The control that reads: it names the classes of a custom value. */
+@property (nonatomic, weak) FxGripOnScreenControl *reader;
 @property (nonatomic, strong) NSMutableDictionary<NSNumber *, NSValue *> *points;
 @property (nonatomic, strong) NSMutableDictionary<NSNumber *, NSNumber *> *floats;
 @property (nonatomic, strong) NSMutableDictionary<NSNumber *, id> *customs;
@@ -101,7 +103,9 @@ static CMTime FxGripPathPartTestTime(void)
 	if (staged == nil) {
 		return NO;
 	}
-	*value = staged;
+	// As the host does, it gives a nil value and no error when the reader does not name the classes.
+	NSData *stored = [NSKeyedArchiver archivedDataWithRootObject:staged requiringSecureCoding:YES error:NULL];
+	*value = [NSKeyedUnarchiver unarchivedObjectOfClasses:[self.reader classesForCustomParameterID:parameterID] fromData:stored error:NULL];
 	return YES;
 }
 - (BOOL)getXValue:(double *)x YValue:(double *)y fromParameter:(UInt32)parameterID atTime:(CMTime)time
@@ -191,6 +195,7 @@ static CMTime FxGripPathPartTestTime(void)
 	self.manager.paramSetAPIv5.retrieval = self.manager.paramGetAPIv6;
 	self.control = [[FxGripPathTestControl alloc] initWithAPIManager:(id _Nonnull)nil];
 	self.control.stubAPIManager = self.manager;
+	self.manager.paramGetAPIv6.reader = self.control;
 }
 
 - (NSInteger)hitTestAtCanvasX:(double)x y:(double)y
@@ -283,6 +288,35 @@ static CMTime FxGripPathPartTestTime(void)
 	FxGripPathData *path = [self stagedPathForParameter:30];
 	XCTAssertEqual(path.vertexCount, (NSUInteger)4);
 	XCTAssertEqualWithAccuracy([path locationAtIndex:1].x, 0.4, 1e-9, @"inserted at the projection");
+}
+
+/*! @abstract The drag that follows an inserting click moves the new vertex and no other. */
+- (void)testTheDragThatInsertedAVertexMovesIt
+{
+	[self stageCustomTrianglePartWithID:1 options:FxGripOSCPathOptionEditable | FxGripOSCPathOptionVertexHandles];
+	[self mouseDownAtCanvasX:40 y:20 activePart:1 modifiers:0];
+	[self dragToCanvasX:45 y:10 activePart:1 modifiers:0];
+	[self dragToCanvasX:50 y:5 activePart:1 modifiers:0];
+
+	FxGripPathData *path = [self stagedPathForParameter:30];
+	XCTAssertEqual(path.vertexCount, (NSUInteger)4);
+	XCTAssertEqualWithAccuracy([path locationAtIndex:1].x, 0.5, 1e-9);
+	XCTAssertEqualWithAccuracy([path locationAtIndex:1].y, 0.05, 1e-9);
+	XCTAssertEqualWithAccuracy([path locationAtIndex:0].x, 0.2, 1e-9, @"the other vertices stay");
+	XCTAssertEqualWithAccuracy([path locationAtIndex:2].y, 0.2, 1e-9);
+}
+
+/*! @abstract With a body drag, the drag after an inserting click still moves the whole path. */
+- (void)testABodyDragStillMovesThePathAfterAnInsert
+{
+	[self stageCustomTrianglePartWithID:1 options:FxGripOSCPathOptionsAll];
+	[self mouseDownAtCanvasX:40 y:20 activePart:1 modifiers:0];
+	[self dragToCanvasX:50 y:20 activePart:1 modifiers:0];
+
+	FxGripPathData *path = [self stagedPathForParameter:30];
+	XCTAssertEqual(path.vertexCount, (NSUInteger)4);
+	XCTAssertEqualWithAccuracy([path locationAtIndex:0].x, 0.3, 1e-9);
+	XCTAssertEqualWithAccuracy([path locationAtIndex:1].x, 0.5, 1e-9);
 }
 
 /*! @abstract A delete key removes the selected vertex from an editable path above its minimum count. */

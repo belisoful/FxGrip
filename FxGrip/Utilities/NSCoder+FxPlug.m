@@ -18,6 +18,7 @@
 #import <BEFoundation/NSSet+BExtension.h>
 //#import "NSSet+BExtension.h"
 #import "NSCoder+FxPlug.h"
+#import "FxGripPathData.h"
 #import <BEFoundation/NSCoder+AtIndex.h>
 #import <FxPlug/FxMatrix.h>
 #import <simd/conversion.h>
@@ -37,6 +38,7 @@ NSString * const FxGrip3DCoderFrustumFarKey = @"_fx3d_FrustumFar";
 
 NSString * const FxGripLightingCoderLightCountKey = @"_fxlighting_LightCount";
 NSString * const FxGripLightingCoderLightingKey = @"_fxlighting";
+static NSString * const FxGripLightingCoderColorKey = @"_color";
 
 NSString * const FxGrip3DCoderCurrentTimeKey = @"_";
 
@@ -118,6 +120,57 @@ NSString * const FxGrip3DCoderCurrentTimeKey = @"_";
 }
 
 
+/*! Copies the bytes of a parameter's struct out of the state when their length is right. */
+- (BOOL)fxg_decodeStruct:(void *)value length:(NSUInteger)length atIndex:(uint64_t)index
+{
+	if (![self containsValueAtIndex:index]) {
+		return NO;
+	}
+	NSUInteger found = 0;
+	const uint8_t *bytes = [self decodeBytesAtIndex:index returnedLength:&found];
+	if (bytes == NULL || found != length) {
+		return NO;
+	}
+	memcpy(value, bytes, length);
+	return YES;
+}
+
+- (BOOL)decodePoint:(FxGripPoint *)point atIndex:(uint64_t)index
+{
+	return [self fxg_decodeStruct:point length:sizeof(*point) atIndex:index];
+}
+
+- (BOOL)decodeColor:(FxGripColor *)color atIndex:(uint64_t)index
+{
+	return [self fxg_decodeStruct:color length:sizeof(*color) atIndex:index];
+}
+
+- (BOOL)decodeHistogram:(FxGripHistogram *)histogram atIndex:(uint64_t)index
+{
+	return [self fxg_decodeStruct:histogram length:sizeof(*histogram) atIndex:index];
+}
+
+- (NSString *)fxg_pathKeyAtIndex:(uint64_t)index
+{
+	return [[self indexKey:index] stringByAppendingString:@"_path"];
+}
+
+- (void)encodePath:(nullable FxGripPathData *)path atIndex:(uint64_t)index
+{
+	[self encodeObject:path forKey:[self fxg_pathKeyAtIndex:index]];
+}
+
+- (nullable FxGripPathData *)decodePathAtIndex:(uint64_t)index
+{
+	NSString *key = [self fxg_pathKeyAtIndex:index];
+	// A path parameter has its identifier at the index, which is no object.
+	if ([self containsValueForKey:key]) {
+		return [self decodeObjectOfClass:FxGripPathData.class forKey:key];
+	}
+	return [self containsValueAtIndex:index] ? [self decodeObjectOfClass:FxGripPathData.class atIndex:index] : nil;
+}
+
+
 - (void)encodeFx3DAPI:(id<Fx3DAPI_v5>)api
 {
 	[self encodeFx3DAPI:api atTime:self.renderTime forKey:FxGrip3DCoderCurrentTimeKey];
@@ -187,7 +240,7 @@ NSString * const FxGrip3DCoderCurrentTimeKey = @"_";
 
 /*!
 	@method		encodeFxLightingAPI:atTime:forKey:
-	@abstract	Encodes the light count and each FxLight under key.
+	@abstract	Encodes the light count and each FxLight, with its color, under key.
 	@discussion	Introduced in FxGrip 0.1.0. A current-time key with a mismatched time is skipped.
 				A light the host cannot supply is logged and omitted. */
 - (void)encodeFxLightingAPI:(nonnull id<FxLightingAPI_v3>)api atTime:(CMTime)time forKey:(nonnull NSString *)key
@@ -211,6 +264,11 @@ NSString * const FxGrip3DCoderCurrentTimeKey = @"_";
 		}
 		
 		lightKey = [key stringByAppendingFormat:@"%ld%@", index, FxGripLightingCoderLightingKey];
+		// The struct holds the color as a bare pointer, which means nothing in another process.
+		if (light.color != nil) {
+			[self encodeObject:light.color forKey:[lightKey stringByAppendingString:FxGripLightingCoderColorKey]];
+		}
+		light.color = nil;
 		[self encodeBytes:(void*)&light length:sizeof(light) forKey:lightKey];
 	}
 }
@@ -398,7 +456,7 @@ NSString * const FxGrip3DCoderCurrentTimeKey = @"_";
 /*!
 	@method		decodeFxLight:forKey:
 	@abstract	An inner pointer to the FxLight at an index under a scene key prefix.
-	@return		A pointer into the decoded bytes, or nil when the index is out of range or the
+	@return		A pointer that is valid while the coder is, as is the light's color, or nil when the index is out of range or the
 				stored size is wrong. */
 - (struct FxLight *)decodeFxLight:(long)lightIndex forKey:(NSString *_Null_unspecified)key
 {
@@ -410,12 +468,28 @@ NSString * const FxGrip3DCoderCurrentTimeKey = @"_";
 
 	// Lights encode under <key><index><FxGripLightingCoderLightingKey>.
 	NSString *lightKey = [key stringByAppendingFormat:@"%ld%@", lightIndex, FxGripLightingCoderLightingKey];
-	NSUInteger lengthp = 0;
-	FxLight *p = (FxLight*)[self decodeBytesForKey:lightKey returnedLength:&lengthp];
-	if (lengthp != sizeof(FxLight) || !p) {
-		return nil;
+
+	// The coder keeps each light it has decoded, with the color the struct points to.
+	static char lightsKey;
+	NSMutableDictionary<NSString *, NSArray *> *lights = objc_getAssociatedObject(self, &lightsKey);
+	if (lights == nil) {
+		lights = [NSMutableDictionary dictionary];
+		objc_setAssociatedObject(self, &lightsKey, lights, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 	}
-	return p;
+	NSArray *kept = lights[lightKey];
+	if (kept == nil) {
+		NSUInteger lengthp = 0;
+		const void *p = [self decodeBytesForKey:lightKey returnedLength:&lengthp];
+		if (lengthp != sizeof(FxLight) || !p) {
+			return nil;
+		}
+		NSMutableData *data = [NSMutableData dataWithBytes:p length:lengthp];
+		NSColor *color = [self decodeObjectOfClass:NSColor.class forKey:[lightKey stringByAppendingString:FxGripLightingCoderColorKey]];
+		((FxLight *)data.mutableBytes)->color = color;
+		kept = color != nil ? @[data, color] : @[data];
+		lights[lightKey] = kept;
+	}
+	return (FxLight *)((NSMutableData *)kept[0]).mutableBytes;
 }
 
 - (BOOL)decodeFxLight:(struct FxLight *)light index:(long)lightIndex

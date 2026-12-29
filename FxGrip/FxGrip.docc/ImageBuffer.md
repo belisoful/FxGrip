@@ -165,6 +165,7 @@ and no blending, which suits an opaque 3D drawing. ``FxGripMTLPipelineOptions`` 
 | `FxGripBlendModePremultipliedOver` | multiplied by its alpha | Source-over. |
 | `FxGripBlendModeStraightOver` | not multiplied by its alpha | Source-over, with a premultiplied result. |
 | `FxGripBlendModeAdd` | multiplied by its alpha | The colors add. The alpha combines as in source-over. |
+| `FxGripBlendModeMaximum` | any | The greater value of the two in each component. |
 
 ```objc
 FxGripMTLPipelineOptions *options =

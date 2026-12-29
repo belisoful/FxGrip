@@ -15,14 +15,6 @@
 #import "FxGripEventModifiers.h"
 #import "FxGrip_ARC.h"
 
-@interface FxGripOSCPart (FxGripHandleDrawing)
-- (void)fxDrawHandleAtCanvasPoint:(CGPoint)center
-						 halfSide:(double)halfSide
-						 selected:(BOOL)selected
-					   canvasSize:(CGSize)canvasSize
-				   commandEncoder:(nonnull id<MTLRenderCommandEncoder>)commandEncoder;
-@end
-
 // Rotation is rigid in the input-pixel frame: object offsets scale per axis into
 // pixels, rotate there, and scale back, so a rotated shape keeps its angles on a
 // non-square image.
@@ -103,6 +95,18 @@ static double FxGripOSCConstrainedAngle(double radians, FxModifierKeys modifiers
 	return self;
 }
 
+- (void)dealloc
+{
+	NARC_RELEASE(_cursor);
+	NARC_RELEASE(_strokeDash);
+	SUPER_DEALLOC();
+}
+
+- (nullable NSSet<Class> *)customValueClassesForParameter:(FxParameterId)parameterID
+{
+	return nil;
+}
+
 - (BOOL)castsShadow
 {
 	return _shadowColor.w > 0.0 && (_shadowDistance != 0.0 || _shadowBlur > 0.0);
@@ -161,8 +165,8 @@ static double FxGripOSCConstrainedAngle(double radians, FxModifierKeys modifiers
 	return NO;
 }
 
-/*! Draws the standard square handle around a canvas point. */
-- (void)fxDrawHandleAtCanvasPoint:(CGPoint)center
+/*! @abstract Draws the standard square handle around a canvas point. */
+- (void)drawHandleAtCanvasPoint:(CGPoint)center
 						 halfSide:(double)halfSide
 						 selected:(BOOL)selected
 					   canvasSize:(CGSize)canvasSize
@@ -247,7 +251,7 @@ static double FxGripOSCConstrainedAngle(double radians, FxModifierKeys modifiers
 	if (![self.control getObjectPoint:&handleObjectPoint fromParameter:self.parameterID atTime:time]) {
 		return;
 	}
-	[self fxDrawHandleAtCanvasPoint:[self.control canvasPointFromObjectPoint:handleObjectPoint]
+	[self drawHandleAtCanvasPoint:[self.control canvasPointFromObjectPoint:handleObjectPoint]
 						   halfSide:self.handleRadius
 						   selected:selected
 						 canvasSize:canvasSize
@@ -379,6 +383,8 @@ static double FxGripOSCConstrainedAngle(double radians, FxModifierKeys modifiers
 	[self.control strokeCanvasPoints:line
 							   count:2
 							  closed:NO
+							   width:self.strokeWidth
+							    dash:self.strokeDash
 							   color:(selected ? kFxGripOSCSelectedFillColor : kFxGripOSCOutlineColor)
 						  withShadow:YES
 						  canvasSize:canvasSize
@@ -491,11 +497,13 @@ static double FxGripOSCConstrainedAngle(double radians, FxModifierKeys modifiers
 	[self.control strokeCanvasPoints:spoke
 							   count:2
 							  closed:NO
+							   width:self.strokeWidth
+							    dash:self.strokeDash
 							   color:kFxGripOSCOutlineColor
 						  withShadow:YES
 						  canvasSize:canvasSize
 					  commandEncoder:commandEncoder];
-	[self fxDrawHandleAtCanvasPoint:tip
+	[self drawHandleAtCanvasPoint:tip
 						   halfSide:self.handleRadius
 						   selected:selected
 						 canvasSize:canvasSize
@@ -723,7 +731,7 @@ static double FxGripOSCConstrainedAngle(double radians, FxModifierKeys modifiers
 	if (![self readCornerObjectPoint:&corner lowerLeft:&ll upperRight:&ur atTime:time]) {
 		return;
 	}
-	[self fxDrawHandleAtCanvasPoint:[self.control canvasPointFromObjectPoint:corner]
+	[self drawHandleAtCanvasPoint:[self.control canvasPointFromObjectPoint:corner]
 						   halfSide:self.handleRadius
 						   selected:selected
 						 canvasSize:canvasSize
@@ -850,6 +858,8 @@ static double FxGripOSCConstrainedAngle(double radians, FxModifierKeys modifiers
 	[self.control strokeCanvasPoints:outline
 							   count:4
 							  closed:YES
+							   width:self.strokeWidth
+							    dash:self.strokeDash
 							   color:kFxGripOSCOutlineColor
 						  withShadow:YES
 						  canvasSize:canvasSize
@@ -903,8 +913,13 @@ static double FxGripOSCConstrainedAngle(double radians, FxModifierKeys modifiers
 	if (inputBounds.size.width <= 0.0 || inputBounds.size.height <= 0.0) {
 		return NO;
 	}
+	double verticalRadius = radius;
+	if (self.verticalRadiusParameterID != 0
+		&& ![self.control getFloatValue:&verticalRadius fromParameter:self.verticalRadiusParameterID atTime:time]) {
+		return NO;
+	}
 	*normalizedRadius = CGPointMake(radius / inputBounds.size.width,
-									radius / inputBounds.size.height);
+									verticalRadius / inputBounds.size.height);
 	return YES;
 }
 
@@ -914,11 +929,11 @@ static double FxGripOSCConstrainedAngle(double radians, FxModifierKeys modifiers
 	if (![self readCenter:&center normalizedRadius:&normalizedRadius atTime:time]) {
 		return NO;
 	}
-	NSRect inputBounds = [self.control.apiManager.onScreenControlAPIv4 inputBounds];
-	CGPoint delta = CGPointMake(objectPoint.x - center.x,
-								(objectPoint.y - center.y) * inputBounds.size.height / inputBounds.size.width);
-	double distance = sqrt(delta.x * delta.x + delta.y * delta.y);
-	return distance < normalizedRadius.x;
+	if (normalizedRadius.x <= 0.0 || normalizedRadius.y <= 0.0) {
+		return NO;
+	}
+	return hypot((objectPoint.x - center.x) / normalizedRadius.x,
+				 (objectPoint.y - center.y) / normalizedRadius.y) < 1.0;
 }
 
 - (BOOL)dragToObjectPoint:(CGPoint)objectPoint
@@ -966,6 +981,8 @@ static double FxGripOSCConstrainedAngle(double radians, FxModifierKeys modifiers
 	[self.control strokeCanvasPoints:rim
 							   count:segments
 							  closed:YES
+							   width:self.strokeWidth
+							    dash:self.strokeDash
 							   color:kFxGripOSCOutlineColor
 						  withShadow:YES
 						  canvasSize:canvasSize
@@ -1031,6 +1048,30 @@ static double FxGripOSCConstrainedAngle(double radians, FxModifierKeys modifiers
 												angleParameterID:angleParameterID]];
 	}
 	return parts;
+}
+
+/*! @abstract The ellipse body plus a handle for each radius. */
++ (nonnull NSArray<FxGripOSCPart *> *)ellipsePartsWithBodyID:(NSInteger)bodyID
+										  horizontalHandleID:(NSInteger)horizontalHandleID
+											verticalHandleID:(NSInteger)verticalHandleID
+										   centerParameterID:(FxParameterId)centerParameterID
+								 horizontalRadiusParameterID:(FxParameterId)horizontalRadiusParameterID
+								   verticalRadiusParameterID:(FxParameterId)verticalRadiusParameterID
+{
+	FxGripOSCCirclePart *body = [self partWithID:bodyID
+							   centerParameterID:centerParameterID
+							   radiusParameterID:horizontalRadiusParameterID];
+	body.verticalRadiusParameterID = verticalRadiusParameterID;
+	FxGripOSCCircleRadiusHandlePart *horizontal = [FxGripOSCCircleRadiusHandlePart partWithID:horizontalHandleID
+																			centerParameterID:centerParameterID
+																			radiusParameterID:horizontalRadiusParameterID];
+	horizontal.measuresAlongRimAngle = YES;
+	FxGripOSCCircleRadiusHandlePart *vertical = [FxGripOSCCircleRadiusHandlePart partWithID:verticalHandleID
+																		  centerParameterID:centerParameterID
+																		  radiusParameterID:verticalRadiusParameterID];
+	vertical.rimAngle = M_PI_2;
+	vertical.measuresAlongRimAngle = YES;
+	return @[ body, horizontal, vertical ];
 }
 
 @end
@@ -1114,8 +1155,9 @@ static double FxGripOSCConstrainedAngle(double radians, FxModifierKeys modifiers
 	// scaled back to input pixels.
 	double dx = objectPoint.x - center.x;
 	double dy = (objectPoint.y - center.y) * inputBounds.size.height / inputBounds.size.width;
-	double radius = sqrt(dx * dx + dy * dy) * inputBounds.size.width;
-	return [self.control setFloatValue:radius toParameter:self.radiusParameterID atTime:time];
+	double distance = self.measuresAlongRimAngle ? fabs(dx * cos(self.rimAngle) + dy * sin(self.rimAngle))
+												 : sqrt(dx * dx + dy * dy);
+	return [self.control setFloatValue:distance * inputBounds.size.width toParameter:self.radiusParameterID atTime:time];
 }
 
 - (void)drawSelected:(BOOL)selected
@@ -1127,7 +1169,7 @@ static double FxGripOSCConstrainedAngle(double radians, FxModifierKeys modifiers
 	if (![self readHandleObjectPoint:&handlePoint center:&center atTime:time]) {
 		return;
 	}
-	[self fxDrawHandleAtCanvasPoint:[self.control canvasPointFromObjectPoint:handlePoint]
+	[self drawHandleAtCanvasPoint:[self.control canvasPointFromObjectPoint:handlePoint]
 						   halfSide:self.handleRadius
 						   selected:selected
 						 canvasSize:canvasSize
@@ -1252,11 +1294,13 @@ static double FxGripOSCConstrainedAngle(double radians, FxModifierKeys modifiers
 	[self.control strokeCanvasPoints:spoke
 							   count:2
 							  closed:NO
+							   width:self.strokeWidth
+							    dash:self.strokeDash
 							   color:kFxGripOSCOutlineColor
 						  withShadow:YES
 						  canvasSize:canvasSize
 					  commandEncoder:commandEncoder];
-	[self fxDrawHandleAtCanvasPoint:spoke[1]
+	[self drawHandleAtCanvasPoint:spoke[1]
 						   halfSide:self.handleRadius
 						   selected:selected
 						 canvasSize:canvasSize
@@ -1433,6 +1477,8 @@ static CGFloat FxGripOSCDistanceSquaredToSegment(CGPoint p, CGPoint a, CGPoint b
 	[self.control strokeCanvasPoints:points
 							   count:count
 							  closed:self.closed
+							   width:self.strokeWidth
+							    dash:self.strokeDash
 							   color:(selected ? kFxGripOSCSelectedFillColor : kFxGripOSCOutlineColor)
 						  withShadow:YES
 						  canvasSize:canvasSize
@@ -1549,11 +1595,13 @@ static CGFloat FxGripOSCDistanceSquaredToSegment(CGPoint p, CGPoint a, CGPoint b
 	[self.control strokeCanvasPoints:spoke
 							   count:2
 							  closed:NO
+							   width:self.strokeWidth
+							    dash:self.strokeDash
 							   color:kFxGripOSCOutlineColor
 						  withShadow:YES
 						  canvasSize:canvasSize
 					  commandEncoder:commandEncoder];
-	[self fxDrawHandleAtCanvasPoint:tip
+	[self drawHandleAtCanvasPoint:tip
 						   halfSide:self.handleRadius
 						   selected:selected
 						 canvasSize:canvasSize
@@ -1773,6 +1821,8 @@ static CGPoint FxGripOSCBoxLocalCorner(FxGripOSCRectCorner corner, const FxGripO
 	[self.control strokeCanvasPoints:corners
 							   count:4
 							  closed:YES
+							   width:self.strokeWidth
+							    dash:self.strokeDash
 							   color:kFxGripOSCOutlineColor
 						  withShadow:YES
 						  canvasSize:canvasSize
@@ -1930,7 +1980,7 @@ static CGPoint FxGripOSCBoxLocalCorner(FxGripOSCRectCorner corner, const FxGripO
 		return;
 	}
 	CGPoint objectCorner = FxGripOSCBoxObjectPoint(FxGripOSCBoxLocalCorner(self.corner, &geometry), &geometry);
-	[self fxDrawHandleAtCanvasPoint:[self.control canvasPointFromObjectPoint:objectCorner]
+	[self drawHandleAtCanvasPoint:[self.control canvasPointFromObjectPoint:objectCorner]
 						   halfSide:self.handleRadius
 						   selected:selected
 						 canvasSize:canvasSize
@@ -2138,6 +2188,8 @@ static CGPoint FxGripOSCCatmullRomPoint(CGPoint p0, CGPoint p1, CGPoint p2, CGPo
 	[self.control strokeCanvasPoints:flattened
 							   count:flatIndex
 							  closed:NO
+							   width:self.strokeWidth
+							    dash:self.strokeDash
 							   color:self.color
 						  withShadow:YES
 						  canvasSize:canvasSize
@@ -2200,7 +2252,9 @@ static CGPoint FxGripOSCCatmullRomPoint(CGPoint p0, CGPoint p1, CGPoint p2, CGPo
 - (BOOL)resolveAnchorCanvasPoint:(nonnull CGPoint *)outPoint atTime:(CMTime)time
 {
 	CGPoint anchor = self.canvasAnchor;
-	if (self.anchorParameterID != 0) {
+	if (self.objectAnchorBlock != nil) {
+		anchor = [self.control canvasPointFromObjectPoint:self.objectAnchorBlock(time)];
+	} else if (self.anchorParameterID != 0) {
 		CGPoint objectPoint = CGPointZero;
 		if (![self.control getObjectPoint:&objectPoint fromParameter:self.anchorParameterID atTime:time]) {
 			return NO;
@@ -2215,13 +2269,15 @@ static CGPoint FxGripOSCCatmullRomPoint(CGPoint p0, CGPoint p1, CGPoint p2, CGPo
 									 device:(nonnull id<MTLDevice>)device
 {
 	simd_float4 color = self.textColor;
+	double scale = self.control.apiManager.onScreenControlAPIv4.backingScaleFactor;
+	CGFloat fontSize = scale > 0.0 ? self.fontSize * scale : self.fontSize;
 	NSString *key = [NSString stringWithFormat:@"%@|%g|%g,%g,%g,%g",
-					 string, self.fontSize, color.x, color.y, color.z, color.w];
+					 string, fontSize, color.x, color.y, color.z, color.w];
 	if (self.cachedTexture != nil && self.cachedTexture.device == device && [key isEqualToString:self.cachedKey]) {
 		return self.cachedTexture;
 	}
 	id<MTLTexture> texture = [self.control textureForText:string
-												fontSize:self.fontSize
+												fontSize:fontSize
 												   color:color
 												  device:device];
 	self.cachedTexture = texture;

@@ -35,6 +35,7 @@ The images below are rendered from the live controls by the
 | Switch | `switch` | ``FxGripSwitchParameter`` | ``FxGripDictionary`` |
 | Random | `random` | ``FxGripRandomParameter`` | ``FxGripDictionary`` |
 | Presets | `presets` | ``FxGripPresetsParameter`` | menu |
+| Curves | `curves` | ``FxGripCurveSetParameter`` | ``FxGripCurveSetData`` |
 | Curve editor | custom view | ``FxGripCurveSetEditorView`` | ``FxGripCurveSetData`` |
 | Web view | `webview` | ``FxGripWebViewParameter`` | ``FxGripDictionary`` |
 | Video | `videoview` | ``FxGripVideoViewParameter`` | ``FxGripDictionary`` |
@@ -232,6 +233,22 @@ host window; see <doc:Presets>.
     kFxParameterProperty_Name: @"Preset",
     kFxParameterProperty_Type: kFxParameterType_Presets,
 }
+```
+
+### A color well in your own control
+
+``FxGripColorWell`` opens the system's color panel from the view of your own
+custom parameter. The panel sends its colors outside a host call. The well opens
+the access, calls your handler with the color in sRGB, and closes the access. It
+collects a whole drag in the panel into one Undo step.
+
+```objc
+FxGripColorWell *well = [[FxGripColorWell alloc] initWithFrame:frame];
+well.effect = self.parameter.effect;
+well.undoName = @"Change Grid Color";
+well.changeHandler = ^(NSColor *color, CMTime time) {
+    [parameter setValue:[grid valueWithColor:color] atTime:time];
+};
 ```
 
 ## Curve editor
@@ -476,6 +493,7 @@ beside the slot label.
 - <doc:Switch>
 - <doc:Random>
 - <doc:Presets>
+- ``FxGripColorWell``
 
 ### Curve editor
 

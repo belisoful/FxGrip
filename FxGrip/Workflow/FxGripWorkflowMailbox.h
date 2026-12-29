@@ -13,8 +13,8 @@
 
 	- instance records, one per live plug-in instance, which tell the extension what it can
 	  address;
-	- an inbox per plug-in, where the extension drops FCPXML documents for the plug-in's
-	  instances to apply;
+	- an inbox per plug-in, where the extension drops FCPXML documents and presets for the
+	  plug-in's instances to apply;
 	- an outbox, where a plug-in publishes documents it captured for the extension.
 
 	A message is one property-list file written atomically, so a reader never sees a
@@ -28,6 +28,7 @@
 #import <Foundation/Foundation.h>
 #import <CoreMedia/CoreMedia.h>
 #import <FxGrip/FxGripFCPXMLDocument.h>
+#import <FxGrip/FxGripPreset.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -35,7 +36,7 @@ NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT NSNotificationName const FxGripWorkflowMailboxDidChangeNotification;
 /*! The sandbox entitlement that lists the process's App Groups. */
 FOUNDATION_EXPORT NSString *const FxGripWorkflowApplicationGroupsEntitlement;
-/*! The message kind for a document the extension asks a plug-in to apply. */
+/*! The message kind for a document or a preset the extension asks a plug-in to apply. */
 FOUNDATION_EXPORT NSString *const FxGripWorkflowMessageKindApply;
 /*! The message kind for a document a plug-in published for the extension. */
 FOUNDATION_EXPORT NSString *const FxGripWorkflowMessageKindExport;
@@ -87,8 +88,8 @@ FOUNDATION_EXPORT NSString *const FxGripWorkflowMessageKindExport;
 
 /*!
 	@class      FxGripWorkflowMessage
-	@abstract   One queued document: a message file in an inbox or the outbox.
-	@discussion Introduced in FxGrip 0.1.0.
+	@abstract   One queued document or preset: a message file in an inbox or the outbox.
+	@discussion Introduced in FxGrip 0.1.0. A message carries either a document or a preset.
 */
 @interface FxGripWorkflowMessage : NSObject
 
@@ -102,15 +103,18 @@ FOUNDATION_EXPORT NSString *const FxGripWorkflowMessageKindExport;
 @property (readonly) UInt64 sessionID;
 /*! Who wrote the message, such as the extension's bundle identifier. */
 @property (readonly, copy, nullable) NSString *sender;
-/*! A display name for the document. */
+/*! A display name for the document or preset. */
 @property (readonly, copy, nullable) NSString *name;
 /*! When the message was written. */
 @property (readonly, strong) NSDate *date;
 /*! The message file. */
 @property (readonly, strong) NSURL *fileURL;
-/*! The document the message carries, parsed on first access; nil when it does not parse. */
+/*! The preset the message carries, or nil when it carries a document. */
+@property (readonly, strong, nullable) FxGripPreset *preset;
+/*! The document the message carries, parsed on first access; nil when it does not parse, or when
+	the message carries a preset. */
 @property (readonly, nullable) FxGripFCPXMLDocument *document;
-/*! The document's XML. */
+/*! The document's XML; the empty string for a preset. */
 @property (readonly, copy) NSString *XMLString;
 
 @end
@@ -131,6 +135,18 @@ FOUNDATION_EXPORT NSString *const FxGripWorkflowMessageKindExport;
 
 /*! A mailbox in an App Group's container, or nil when the container is unavailable. */
 - (nullable instancetype)initWithApplicationGroup:(NSString *)group;
+
+/*!
+	@method     initWithFolder:
+	@abstract   A mailbox in a folder the caller names, for a companion without an App Group.
+	@param      folder	An absolute path, or a path relative to this process's Application Support
+						folder. A tilde stands for this process's home folder.
+	@discussion Introduced in FxGrip 0.1.0. A sandboxed process has its home and support folders in
+				its container. A tool outside the sandbox opens the same mailbox with
+				initWithRootURL: on
+				`~/Library/Containers/<bundle identifier>/Data/Library/Application Support/<folder>`.
+*/
+- (instancetype)initWithFolder:(NSString *)folder;
 
 /*! A mailbox over an explicit root folder, created on first write. */
 - (instancetype)initWithRootURL:(NSURL *)rootURL NS_DESIGNATED_INITIALIZER;
@@ -181,6 +197,24 @@ FOUNDATION_EXPORT NSString *const FxGripWorkflowMessageKindExport;
 											 sender:(nullable NSString *)sender
 											   name:(nullable NSString *)name
 											  error:(NSError * _Nullable * _Nullable)error;
+
+/*!
+	@method     enqueuePreset:forPluginUUID:sessionID:sender:name:error:
+	@abstract   Drops a preset in a plug-in's inbox.
+	@param      preset		The preset to apply. Its values are property-list types.
+	@param      pluginUUID	The plug-in whose instances apply it.
+	@param      sessionID	The instance to apply it, or 0 for every instance.
+	@param      sender		The writer's identifier, or nil.
+	@param      name		A display name, or nil for the preset's own.
+	@param      error		On return, the reason the write failed.
+	@return     The message, or nil.
+*/
+- (nullable FxGripWorkflowMessage *)enqueuePreset:(FxGripPreset *)preset
+									forPluginUUID:(NSString *)pluginUUID
+										sessionID:(UInt64)sessionID
+										   sender:(nullable NSString *)sender
+											 name:(nullable NSString *)name
+											error:(NSError * _Nullable * _Nullable)error;
 
 /*! The inbox messages for an instance: those addressed to its session and those addressed to
 	every instance of the plug-in, oldest first. */

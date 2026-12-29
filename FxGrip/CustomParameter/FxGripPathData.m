@@ -111,6 +111,28 @@ static void FxGripPathAppendVertex(NSMutableArray<NSNumber *> *slots, FxVertex v
 	return NARC_AUTORELEASE([[self alloc] initWithInterleaved:interleaved closed:closed]);
 }
 
++ (nullable instancetype)pathWithID:(nullable FxPathID)pathID
+								api:(nullable id<FxPathAPI_v3>)api
+							 atTime:(CMTime)time
+							  error:(NSError * _Nullable * _Nullable)error
+{
+	NSUInteger count = 0;
+	BOOL open = NO;
+	if (pathID == NULL || api == nil
+		|| ![api isPath:pathID open:&open atTime:time error:error]
+		|| ![api numberOfVertices:&count inPath:pathID atTime:time error:error]) {
+		return nil;
+	}
+	NSMutableData *vertices = [NSMutableData dataWithLength:MAX(count, (NSUInteger)1) * sizeof(FxVertex)];
+	FxVertex *buffer = vertices.mutableBytes;
+	for (NSUInteger index = 0; index < count; index++) {
+		if (![api vertex:&buffer[index] atIndex:index ofPath:pathID atTime:time error:error]) {
+			return nil;
+		}
+	}
+	return [self pathWithVertices:buffer count:count closed:!open];
+}
+
 - (NSUInteger)vertexCount
 {
 	return _interleaved.count / kFxGripPathVertexStride;

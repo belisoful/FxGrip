@@ -19,6 +19,7 @@
 #import <FxGrip/FxGripDebugMenu.h>
 #import <FxGrip/FxGripAboutMenu.h>
 #import <FxGrip/FxGripRegression.h>
+#import <FxGrip/FxGripLicensing.h>
 
 // Displayed menu positions with an activator present, mirroring debugMenuLayout: in
 // FxGripDebugMenu.m. Dispatch resolves the position through the layout, so these track the
@@ -247,6 +248,7 @@ static NSMutableDictionary *FxGripDebugTestPluginProperties(BOOL debugMenu, BOOL
 @property (nonatomic, copy) NSString *pluginUUID;
 // The About menu configuration the extension reads through the effect seam.
 @property (nonatomic, strong) NSDictionary *aboutConfig;
+@property (nonatomic, strong) FxGripLicensing *licensing;
 @end
 
 @implementation FxGripDebugTestStubEffect
@@ -375,6 +377,24 @@ static NSMutableDictionary *FxGripDebugTestPluginProperties(BOOL debugMenu, BOOL
 	return [self.extension manageDebuggerController:kFxParameterId_DebugMenu
 											 atTime:FxGripDebugTestZeroTime()
 											  error:&error];
+}
+
+/*! @abstract An effect with licensing has a row for each status, and choosing one holds the status. */
+- (void)testTheLicenseRowsHoldAStatus
+{
+	[self setDebugMenu:YES activator:YES];
+	NSArray<NSString *> *plain = [self.extension debugMenuItems:NO];
+	XCTAssertFalse([plain containsObject:@"License: Expired"]);
+
+	self.effect.licensing = [[FxGripLicensing alloc] initWithProvider:nil];
+	NSArray<NSString *> *items = [self.extension debugMenuItems:NO];
+	XCTAssertEqualObjects(items.lastObject, plain.lastObject);
+	XCTAssertTrue([self selectMenuItem:[items indexOfObject:@"License: Expired"]]);
+	XCTAssertEqual(self.effect.licensing.licenseStatus, FxGripLicenseStatusExpired);
+	XCTAssertTrue([self selectMenuItem:[items indexOfObject:@"License: Licensed"]]);
+	XCTAssertEqual(self.effect.licensing.licenseStatus, FxGripLicenseStatusLicensed);
+	XCTAssertTrue([self selectMenuItem:[items indexOfObject:@"License: Provider's Status"]]);
+	XCTAssertEqual(self.effect.licensing.licenseStatus, FxGripLicenseStatusUnknown);
 }
 
 // The displayed position of a labeled row in the current menu layout, so a test names the row

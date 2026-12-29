@@ -24,7 +24,15 @@ matching rule decides the outcome. The default outcome is deny, so an event logs
 rule explicitly accepts it. Omitting a catch-all reject rule can never fail open into logging
 every event.
 
-Add a rule from a predicate format string:
+Add a rule for the name of a notification, with `*` and `?` as wildcards. A leading `-` denies the event:
+
+```objc
+[ga addCaptureEvent:FxGripTileableEffectParameterChangedName];
+[ga addCaptureEvent:@"-Private*" priority:-1];
+```
+
+`addCaptureEvent:outcome:` and `addCaptureEvent:outcome:priority:` take the outcome as an argument.
+Add a rule for anything else from a predicate format string:
 
 ```objc
 FxGripGoogleAnalytics *ga = self.googleAnalytics;
@@ -33,7 +41,7 @@ FxGripGoogleAnalytics *ga = self.googleAnalytics;
 ```
 
 `addCaptureRule:outcome:` adds at the default priority; `addCaptureRule:outcome:priority:`
-sets an explicit priority. Both return the created rule for later removal with
+sets an explicit priority. Each method returns the created rule for later removal with
 `removeCaptureRule:`. `captureRules` returns a copy of the current rules.
 
 The default rules capture the finish-setup and document lifecycle events, and deny the
@@ -52,16 +60,37 @@ seconds.
 
 ## Logging
 
-An accepted, unlatched event logs to Firebase Analytics when `measurementID` is set. The
-event carries the plugin UUID, the plugin display name, and the changed parameter ID when
-present. A nil `measurementID` disables logging while the extension keeps evaluating rules and
-updating the latch.
+An accepted, unlatched event goes to every sink, and to Firebase Analytics when `measurementID`
+is set. The event carries the plugin UUID, the plugin display name, and the changed parameter ID
+when present. `extInit:` sets `measurementID` from the record's `googleanalytics` identifier,
+unless the plug-in has set one. A nil `measurementID` keeps the events from Firebase.
+
+## Sinks
+
+A plug-in sends the events to a service of its own through an object that adopts
+``FxGripTelemetrySink``:
+
+```objc
+@implementation MySink
+- (void)logEvent:(NSString *)name parameters:(NSDictionary<NSString *, id> *)parameters
+{
+    [self.queue addEventNamed:name parameters:parameters];
+}
+@end
+
+[self.googleAnalytics addSink:[MySink new]];
+```
+
+The rules and the latch apply to a sink as they do to Firebase. A plug-in without Firebase installs
+the extension itself: it adds an ``FxGripGoogleAnalytics`` in `loadExtensions` and gives it a sink.
+What is sent, and whether the user agreed to it, is up to the plug-in.
 
 ## Topics
 
 ### Extension
 
 - ``FxGripGoogleAnalytics``
+- ``FxGripTelemetrySink``
 - <doc:ExtensionArchitecture>
 
 ### Notification naming

@@ -42,6 +42,9 @@
 /*! YES when hostMeta resolves. */
 - (BOOL)hostHasMeta;
 
+/*! hostHasMeta for a write. NO is logged once, because the data is lost. */
+- (BOOL)hostKeepsMeta;
+
 /*! The host's parameter data, resolved once per vended wrapper and cached. */
 - (nullable FxGripParameterData *)hostParameterData;
 

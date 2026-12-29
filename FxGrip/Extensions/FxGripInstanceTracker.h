@@ -70,7 +70,6 @@
 @property (readonly, nullable, nonatomic) FxGripInstanceTracker *instanceTracker;
 
 /*! The live sibling instances of this effect's plugin UUID. */
-// Cast arr[i].pointerValue into id<FxTileableEffect> or FxGripTileableEffect to retrieve the effect object.
 @property (readonly) NSArray<id<FxGripTileableEffect>>*_Nonnull instances;
 
 /*! The number of live instances of this effect's plugin UUID. */

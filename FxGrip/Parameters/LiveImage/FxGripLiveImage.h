@@ -26,6 +26,7 @@
 #define kFxGripLiveImageKey_ShowInfo		@"showInfo"
 #define kFxGripLiveImageKey_Checkerboard	@"checkerboard"
 #define kFxGripLiveImageKey_Flip			@"flip"
+#define kFxGripLiveImageKey_Smooth			@"smooth"
 #define kFxGripLiveImageKey_SnapshotSize	@"snapshotSize"
 
 #define kFxGripLiveImageDefaultHeight		(120.0)

@@ -148,6 +148,55 @@ NS_ASSUME_NONNULL_BEGIN
 #pragma mark Deterministic simulation
 
 /*!
+	@property   physicsBakeEnabled
+	@abstract   Runs a deterministic physics simulation and lets the project keep its frames.
+	@discussion Introduced in FxGrip 0.1.0. Defaults to NO. Set it in the initializer, after super's, or
+				override the getter. The engine's default backend then simulates with a session cache, and
+				the effect loads an `FxGripPhysicsBake` extension that backs the cache with the hidden
+				bake parameter. The simulation fills as frames render. `savePhysicsBake` writes it to the
+				project. A backend the plugin installed stays in place.
+*/
+@property (nonatomic, assign) BOOL physicsBakeEnabled;
+
+/*!
+	@property   simulationStartsAtInput
+	@abstract   Starts the simulation at the first frame of the effect's input.
+	@discussion Introduced in FxGrip 0.1.0. Defaults to NO, which takes the backend's
+				`simulationStartTime`, an absolute time. A clip's times can begin hours after zero, and a
+				simulation that starts at zero then has as many steps to take. The capture pass
+				reads the start from the host and the frame carries it, as `decodeSimulationStartTime:fromCoder:`
+				returns it. An effect without an input starts at the effect's own first frame.
+*/
+@property (nonatomic, assign) BOOL simulationStartsAtInput;
+
+/*! The seconds simulated before the input's first frame, so that snow already falls in it. Defaults to 0.
+	Applies with `simulationStartsAtInput`. */
+@property (nonatomic, assign) NSTimeInterval simulationPreroll;
+
+/*!
+	@method     decodeSimulationStartTime:fromCoder:
+	@abstract   The time the frame's simulation starts from, in seconds.
+	@discussion Introduced in FxGrip 0.1.0. Returns NO and leaves `startTime` unchanged when
+				`simulationStartsAtInput` was off at the capture or the host stated no start.
+*/
+- (BOOL)decodeSimulationStartTime:(NSTimeInterval *)startTime fromCoder:(NSCoder *)coder;
+
+/*!
+	@method     simulationSignatureFromCoder:layerSize:
+	@abstract   A plugin hook that names the simulation a frame belongs to.
+	@discussion Introduced in FxGrip 0.1.0. Return a string made of every value the simulation depends
+				on, such as gravity, read from the captured state. `layerSize` is the size of the source
+				picture that the layer hook of the engine gets, or zero for a frame that calls no layer hook; include
+				it when the simulation is built from it. The session
+				cache and the bake keep the steps of each string apart, so a step simulated with other
+				settings is never shown, and two renders with different settings keep both. Leave out a
+				value that only changes the look. Format numbers with `%a` for their exact value. The
+				default returns nil: the steps are then shared by every frame, and the effect calls
+				the backend's `resetSimulationCache` when a setting changes.
+*/
+- (nullable NSString *)simulationSignatureFromCoder:(NSCoder *)coder layerSize:(CGSize)layerSize;
+
+/*!
 	@method     installPhysicsSimulationStore:
 	@abstract   An engine hook that backs the render engine's deterministic simulation with a store.
 	@discussion Introduced in FxGrip 0.1.0. The base returns NO, because it owns no render engine. An
@@ -199,7 +248,8 @@ NS_ASSUME_NONNULL_BEGIN
 	@abstract   The host layer's model-to-world transform.
 	@discussion Returns NO and leaves `transform` unchanged when the coder holds no model matrix. The
 				result is in the simd column-vector convention. The source layer plane sits at this
-				transform.
+				transform. Motion's matrix for a layer of a 2D group has no depth axis. The result has
+				one that stands on the layer's plane.
 */
 - (BOOL)decodeLayerTransform:(simd_float4x4 *)transform fromCoder:(NSCoder *)coder;
 
@@ -272,6 +322,16 @@ NS_ASSUME_NONNULL_BEGIN
 				`layerMeshForSourceTile:fromCoder:` and can be larger than the clip.
 */
 - (CGRect)layerRectForSourceTile:(FxImageTile *)sourceTile;
+
+/*!
+	@method     pictureRectForSourceTile:fromCoder:
+	@abstract   The rectangle the picture covers in the host layer's own units.
+	@discussion Introduced in FxGrip 0.1.0. Motion can hand over a tile that covers the whole canvas around a
+				smaller layer. `layerRectForSourceTile:` is the rectangle of that tile, and this is the
+				rectangle of the layer inside it. Content placed by the picture takes its size and center
+				from here.
+*/
+- (CGRect)pictureRectForSourceTile:(FxImageTile *)sourceTile fromCoder:(nullable NSCoder *)coder;
 
 /*! An `FxGripPlugErrorDomain` error with the `kFxGripError_SpaceRenderFailure` code and `reason`
 	as its localized description. */

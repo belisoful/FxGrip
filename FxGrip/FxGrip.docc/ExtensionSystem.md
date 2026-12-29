@@ -27,6 +27,8 @@ self.extensionSystem = [[FxGripExtensionSystem alloc] initWithHost:self];
 [self.extensionSystem dispatchInit];
 ```
 
+The host owns the system, and the system holds its host weakly.
+
 `loadExtension:` binds an extension to the host and records it when it loads, returning the
 extension's own load result. `extensions` lists the loaded extensions in load order, and
 `extensionForClass:` returns the first of a class. `dispatchInit` announces the host to the

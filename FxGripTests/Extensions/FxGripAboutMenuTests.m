@@ -377,6 +377,25 @@ static CMTime FxGripAboutLinkTestZeroTime(void)
 	XCTAssertEqualObjects([self liveItems], (@[@"Main", @"-", @"Plain", @"Warn"]));
 }
 
+/*! @abstract A dialog entry shows its own text, and one without a text shows the menu's. */
+- (void)testADialogEntryShowsItsOwnText
+{
+	self.effect.aboutMenuConfiguration = @{FxGripAboutMenuWarningDialogTextKey: @"Shared",
+										   FxGripAboutMenuItemsKey: @[
+											   @{FxGripAboutEntryLabelKey: @"Credits",
+												 FxGripAboutEntryKindKey: FxGripAboutEntryKindDialog,
+												 FxGripAboutEntryDialogTextKey: @"By many"},
+											   @{FxGripAboutEntryLabelKey: @"Warn",
+												 FxGripAboutEntryKindKey: FxGripAboutEntryKindDialog}]};
+	NSUInteger first = [[self liveItems] indexOfObject:@"Credits"];
+	self.effect.apiManager.paramGetAPIv6.intReadSucceeds = YES;
+	for (NSUInteger row = first; row < first + 2; row++) {
+		self.effect.apiManager.paramGetAPIv6.intValue = (int)row;
+		XCTAssertTrue([self.extension manageAboutMenu:kFxParameterId_AboutMenu atTime:FxGripAboutLinkTestZeroTime() error:NULL]);
+	}
+	XCTAssertEqualObjects([self.extension.presentedAlerts valueForKey:@"informativeText"], (@[@"By many", @"Shared"]));
+}
+
 /*! @abstract An agreement gate that is not a parameter ID, or whose read fails, is treated as accepted. */
 - (void)testAnUnreadableAgreementGateIsTreatedAsAccepted
 {

@@ -14,6 +14,11 @@
 */
 
 #import "FxGripMLImageEffect.h"
+#import "FxGripMLImageEffectInternal.h"
+#import "FxGripShaderPasses.h"
+#import "FxGripShaderGeometry.h"
+#import "FxGripRect.h"
+#import "FxTileImage+FxGrip.h"
 #import <IOSurface/IOSurfaceObjC.h>
 #import "FxGripInferenceBridge.h"
 #import "FxGripPassthroughBackend.h"
@@ -40,7 +45,7 @@ static NSString *FxGripMLHexDigest(NSData *data)
 
 /*! Appends a value so that two values with different content or type never read the same. Each text states
 	its length, because a description leaves out where one text ends and shortens long data. */
-static void FxGripMLAppendSignature(NSMutableString *signature, id value)
+void FxGripMLAppendSignature(NSMutableString *signature, id value)
 {
 	if ([value isKindOfClass:NSString.class]) {
 		[signature appendFormat:@"s%lu:%@", (unsigned long)[(NSString *)value length], value];
@@ -86,6 +91,59 @@ static void FxGripMLAppendSignature(NSMutableString *signature, id value)
 		[signature appendFormat:@"o%@:%lu:%@", NSStringFromClass([value class]), (unsigned long)content.length, content];
 	}
 }
+
+/*! True for the values a plug-in state carries: property-list values, URLs, and nulls. */
+static BOOL FxGripMLIsPlainValue(id value)
+{
+	if ([value isKindOfClass:NSArray.class]) {
+		for (id entry in (NSArray *)value) {
+			if (!FxGripMLIsPlainValue(entry)) {
+				return NO;
+			}
+		}
+		return YES;
+	}
+	if ([value isKindOfClass:NSDictionary.class]) {
+		for (id key in (NSDictionary *)value) {
+			if (!FxGripMLIsPlainValue(key) || !FxGripMLIsPlainValue(((NSDictionary *)value)[key])) {
+				return NO;
+			}
+		}
+		return YES;
+	}
+	return [value isKindOfClass:NSString.class] || [value isKindOfClass:NSNumber.class] || [value isKindOfClass:NSData.class]
+		|| [value isKindOfClass:NSDate.class] || [value isKindOfClass:NSURL.class] || [value isKindOfClass:NSNull.class];
+}
+
+void FxGripMLEncodeDictionary(NSCoder *coder, NSDictionary<NSString *, id> *dictionary, NSString *key)
+{
+	NSDictionary<NSString *, id> *carried = dictionary ?: @{};
+	if (FxGripMLIsPlainValue(carried)) {
+		[coder encodeObject:carried forKey:key];
+	}
+}
+
+NSDictionary<NSString *, id> *FxGripMLDecodeDictionary(NSCoder *coder, NSString *key)
+{
+	NSSet<Class> *classes = [NSSet setWithObjects:NSDictionary.class, NSArray.class, NSString.class, NSNumber.class, NSData.class,
+							 NSDate.class, NSURL.class, NSNull.class, nil];
+	id decoded = [coder containsValueForKey:key] ? [coder decodeObjectOfClasses:classes forKey:key] : nil;
+	return [decoded isKindOfClass:NSDictionary.class] ? decoded : nil;
+}
+
+@implementation FxGripMLRenderContext
+
+- (void)dealloc
+{
+	NARC_RELEASE(_pluginCoder);
+	NARC_RELEASE(_sourceTile);
+	NARC_RELEASE(_destinationTile);
+	NARC_RELEASE(_parameters);
+	NARC_RELEASE(_generatorInputs);
+	SUPER_DEALLOC();
+}
+
+@end
 
 static NSString * const FxGripMLCacheSignatureKey = @"__mlCacheSignature";
 static NSString * const FxGripMLCacheSourceKeyPrefix = @"__mlCacheSource.";
@@ -224,6 +282,33 @@ static uint64_t FxGripMLFingerprintRows(uint64_t head, const uint8_t *base, size
 	return @{};
 }
 
+- (BOOL)fitsOutput
+{
+	return NO;
+}
+
+- (double)inputMarginForParameters:(NSDictionary<NSString *, id> *)parameters
+{
+	return 0.0;
+}
+
+#pragma mark Render state
+
+- (NSString *)fxg_renderContextKey
+{
+	return [NSString stringWithFormat:@"FxGripMLRenderContext.%p", self];
+}
+
+- (nullable FxGripMLRenderContext *)fxg_renderContext
+{
+	return NSThread.currentThread.threadDictionary[self.fxg_renderContextKey];
+}
+
+- (NSDictionary<NSString *, id> *)fxg_renderParametersAtTime:(CMTime)time
+{
+	return self.fxg_renderContext.parameters ?: [self inferenceParametersAtTime:time] ?: @{};
+}
+
 #pragma mark Orchestration
 
 /*!
@@ -240,8 +325,13 @@ static uint64_t FxGripMLFingerprintRows(uint64_t head, const uint8_t *base, size
 		return nil;
 	}
 	NSDictionary<NSString *, id> *inputs = @{ self.inputImageName: imageInput };
-	NSDictionary<NSString *, id> *parameters = [self inferenceParametersAtTime:time] ?: @{};
-	FxGripInferenceRequest *request = [FxGripInferenceRequest requestWithInputs:inputs parameters:parameters];
+	NSDictionary<NSString *, id> *parameters = [self fxg_renderParametersAtTime:time];
+	id<MTLDevice> device = [self renderDeviceForTile:self.fxg_renderContext.destinationTile imageInput:imageInput];
+	FxImageTile *sourceTile = self.fxg_renderContext.sourceTile;
+	FxGripInferenceRequest *request = [FxGripInferenceRequest requestWithInputs:inputs
+																	 parameters:parameters
+																		 device:device
+																	 pixelScale:sourceTile != nil ? sourceTile.pixelScale : (simd_float2){ 1.0f, 1.0f }];
 	return [backend runInferenceForRequest:request error:outError];
 }
 
@@ -300,7 +390,7 @@ static uint64_t FxGripMLFingerprintRows(uint64_t head, const uint8_t *base, size
 }
 
 /*! The device a cached output is reconstructed for: the tile's device, else the input texture's. */
-- (nullable id<MTLDevice>)renderDeviceForTile:(nullable FxImageTile *)tile imageInput:(id)imageInput
+- (nullable id<MTLDevice>)renderDeviceForTile:(nullable FxImageTile *)tile imageInput:(nullable id)imageInput
 {
 	if (tile != nil && tile.device != nil) {
 		return tile.device;
@@ -327,7 +417,7 @@ static uint64_t FxGripMLFingerprintRows(uint64_t head, const uint8_t *base, size
 	value, and data and coded objects count by a digest of their content. */
 - (NSString *)cacheSignatureForParametersAtTime:(CMTime)time
 {
-	NSDictionary<NSString *, id> *parameters = [self inferenceParametersAtTime:time] ?: @{};
+	NSDictionary<NSString *, id> *parameters = [self fxg_renderParametersAtTime:time];
 	NSMutableString *signature = [NSMutableString stringWithFormat:@"%@|", self.inferenceBackend.backendIdentifier];
 	FxGripMLAppendSignature(signature, parameters);
 	return signature;
@@ -446,12 +536,13 @@ static uint64_t FxGripMLFingerprintRows(uint64_t head, const uint8_t *base, size
 
 #pragma mark Coder state
 
-/*! The ML pass encodes no state of its own. */
+/*! Encodes the inference parameters, because the render can read no parameter. */
 - (BOOL)pluginCoder:(NSCoder * _Nonnull)coder
 			 atTime:(CMTime)renderTime
 			quality:(FxQuality)qualityLevel
 			  error:(NSError * _Nullable *)outError
 {
+	FxGripMLEncodeDictionary(coder, [self inferenceParametersAtTime:renderTime], kFxGripMLParametersCoderKey);
 	return YES;
 }
 
@@ -466,7 +557,7 @@ static uint64_t FxGripMLFingerprintRows(uint64_t head, const uint8_t *base, size
 	return YES;
 }
 
-/*! Keeps the base's region, which matches the destination tile. */
+/*! Keeps the base's region, which matches the destination tile, and adds the margin the model reads around it. */
 - (BOOL)sourceTileRect:(FxRect *)sourceTileRect
 	  sourceImageIndex:(NSUInteger)sourceImageIndex
 		  sourceImages:(NSArray<FxImageTile *> *)sourceImages
@@ -476,6 +567,11 @@ static uint64_t FxGripMLFingerprintRows(uint64_t head, const uint8_t *base, size
 				atTime:(CMTime)renderTime
 				 error:(NSError * _Nullable *)outError
 {
+	double margin = [self inputMarginForParameters:FxGripMLDecodeDictionary(pluginCoder, kFxGripMLParametersCoderKey) ?: @{}];
+	if (margin > 0.0 && sourceImageIndex < sourceImages.count) {
+		FxImageTile *source = sourceImages[sourceImageIndex];
+		*sourceTileRect = FxGripRectIntersection(FxGripShaderRectWithMargin(*sourceTileRect, margin, source), source.imagePixelBounds);
+	}
 	return YES;
 }
 
@@ -486,10 +582,24 @@ static uint64_t FxGripMLFingerprintRows(uint64_t head, const uint8_t *base, size
 						atTime:(CMTime)renderTime
 						 error:(NSError * _Nullable *)outError
 {
-	return [self renderMLFromSourceTile:sourceImages.firstObject
-					 toDestinationTile:destinationImage
-								atTime:renderTime
-								 error:outError];
+	FxGripMLRenderContext *context = NARC_AUTORELEASE([FxGripMLRenderContext new]);
+	context.pluginCoder = pluginCoder;
+	context.sourceTile = sourceImages.firstObject;
+	context.destinationTile = destinationImage;
+	context.parameters = FxGripMLDecodeDictionary(pluginCoder, kFxGripMLParametersCoderKey);
+	context.generatorInputs = FxGripMLDecodeDictionary(pluginCoder, kFxGripMLGeneratorInputsCoderKey);
+
+	NSMutableDictionary *threadDictionary = NSThread.currentThread.threadDictionary;
+	NSString *key = self.fxg_renderContextKey;
+	threadDictionary[key] = context;
+	@try {
+		return [self renderMLFromSourceTile:sourceImages.firstObject
+						 toDestinationTile:destinationImage
+									atTime:renderTime
+									 error:outError];
+	} @finally {
+		[threadDictionary removeObjectForKey:key];
+	}
 }
 
 #pragma mark Metal pre/post seams
@@ -513,8 +623,9 @@ static uint64_t FxGripMLFingerprintRows(uint64_t head, const uint8_t *base, size
 
 /*!
 	@method		writeImageOutput:toDestinationTile:atTime:error:
-	@abstract	Blits the output Metal texture into the destination tile's texture.
-	@discussion	Introduced in FxGrip 0.1.0. Returns NO with an error when the output is not a Metal
+	@abstract	Writes the output Metal texture into the destination tile's texture.
+	@discussion	Introduced in FxGrip 0.1.0. An output that fits its region is drawn there with bilinear
+				filtering. Any other output is copied texel for texel from the corner. Returns NO with an error when the output is not a Metal
 				texture, the destination tile is missing, or no command queue is available. When the
 				output and destination textures are the same, the write is a no-op. */
 - (BOOL)writeImageOutput:(id)output
@@ -538,6 +649,10 @@ static uint64_t FxGripMLFingerprintRows(uint64_t head, const uint8_t *base, size
 	}
 	if (outputTexture == destinationTexture) {
 		return YES;
+	}
+	FxGripMLRenderContext *context = self.fxg_renderContext;
+	if (context != nil && (self.fitsOutput || [self inputMarginForParameters:context.parameters ?: @{}] > 0.0)) {
+		return FxGripShaderDrawTexture(outputTexture, context.sourceTile, destinationTile, outError);
 	}
 
 	FxGripMTLDeviceCache *deviceCache = FxGripMTLDeviceCache.deviceCache;

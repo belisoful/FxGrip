@@ -154,6 +154,43 @@ private final class StoredPropertyEffect: FxGripRealityKitEffect {
 	var boxed: NSNumber = NSNumber(value: 7)
 }
 
+/// Turns the bake on in its initializer, as a plug-in does.
+private final class BakingEffect: FxGripRealityKitEffect {
+	required init?(apiManager: (any PROAPIAccessing)?) {
+		super.init(apiManager: apiManager)
+		physicsBakeEnabled = true
+	}
+}
+
+/// States a start and a signature, and carries one particle system.
+private final class SimulatingEffect: FxGripRealityKitEffect {
+	let system = FxGripRealityKitParticleSystem()
+
+	override var physicsBakeEnabled: Bool {
+		get { return true }
+		set { }
+	}
+
+	override func inputStartTime() -> CMTime {
+		return CMTime(value: 7200, timescale: 1)
+	}
+
+	override func simulationSignature(from coder: NSCoder, layerSize: CGSize) -> String? {
+		return "gravity 2"
+	}
+
+	override func updateSceneContents(_ renderer: RealityRenderer,
+									  root: Entity,
+									  camera: Entity,
+									  from coder: NSCoder,
+									  at renderTime: CMTime,
+									  cameraMotion: FxGripCameraMotion) {
+		let carrier = Entity()
+		carrier.components.set(FxGripRealityKitParticleComponent(system: system))
+		root.addChild(carrier)
+	}
+}
+
 // MARK: - Tests
 
 final class FxGripRealityKitEffectTests: XCTestCase {
@@ -508,5 +545,37 @@ final class FxGripRealityKitEffectTests: XCTestCase {
 
 		let pixel = centerPixel(of: texture)
 		XCTAssertGreaterThan(pixel[0], 200, "the authored template should reach the tile: \(pixel)")
+	}
+
+	// MARK: What a frame states about its simulation
+
+	/// The bake flag set in an initializer loads the extension that holds the frames.
+	func testTheBakeFlagSetInAnInitializerLoadsTheExtension() throws {
+		let effect = try XCTUnwrap(BakingEffect(apiManager: nil))
+		XCTAssertTrue(effect.hasPhysicsBake)
+		XCTAssertEqual(effect.realityBackend.backendIdentifier, "realitykit-metal-physics")
+	}
+
+	/// The input's start and the signature travel with the frame to the driver and the particles.
+	func testAFrameCarriesItsStartAndItsSignature() throws {
+		let device = try metalDevice()
+		let effect = try XCTUnwrap(SimulatingEffect(apiManager: nil))
+		effect.simulationStartsAtInput = true
+		effect.simulationPreroll = 4.0
+
+		let archiver = NSKeyedArchiver(requiringSecureCoding: false)
+		try effect.pluginCoder(archiver, at: CMTime(value: 7201, timescale: 1), quality: UInt(kFxQuality_HIGH))
+		archiver.finishEncoding()
+		let decoder = try NSKeyedUnarchiver(forReadingFrom: archiver.encodedData)
+		decoder.requiresSecureCoding = false
+
+		try renderOffMain(effect, coder: decoder, into: try makeTexture(device), at: CMTime(value: 7196, timescale: 1))
+
+		let physics = try XCTUnwrap(effect.realityBackend as? FxGripRealityKitPhysicsBackend)
+		onMainActorSync {
+			XCTAssertEqual(physics.frameStartTime, 7196.0)
+			XCTAssertEqual(physics.frameSignature, "gravity 2")
+		}
+		XCTAssertEqual(effect.system.simulationStartTime, 7196.0)
 	}
 }

@@ -96,14 +96,15 @@ static const FxParameterId kCustomTestParameter = 51;
 	XCTAssertTrue([self.call[@"default"] isKindOfClass:NSMutableDictionary.class]);
 }
 
-/*! The custom creation ignores any declared default, so the host always sees the empty record. */
-- (void)testCustomIgnoresADeclaredDefault
+/*! @abstract A declared default reaches the host as a mutable copy. */
+- (void)testCustomTakesADeclaredDefault
 {
 	NSDictionary *extra = @{kFxParameterProperty_Default: @{@"seed": @7}};
 
 	XCTAssertTrue([self add:FxGripCustomParameter.class type:kFxParameterType_Custom extra:extra]);
 
-	XCTAssertEqualObjects(self.call[@"default"], NSMutableDictionary.new);
+	XCTAssertEqualObjects(self.call[@"default"], @{@"seed": @7});
+	XCTAssertTrue([self.call[@"default"] isKindOfClass:NSMutableDictionary.class]);
 }
 
 /*! @abstract The base class names no default of its own. */
@@ -200,6 +201,20 @@ static const FxParameterId kCustomTestParameter = 51;
 							 @"id": @(kCustomTestParameter),
 							 @"value": @"stored",
 							 @"timevalue": @5}));
+}
+
+/*! @abstract A host without the version-six setting API gets the write through version five. */
+- (void)testSettingTheCustomValueUsesVersionFiveWithoutVersionSix
+{
+	FxGripCustomParameter *parameter = [self makeCustomParameter];
+	self.effect.apiManager.paramSetAPIv5 = FxGripParamClassTestSettingAPI.new;
+	self.effect.apiManager.paramSetAPIv5.succeeds = YES;
+	self.effect.apiManager.paramSetAPIv6 = nil;
+
+	[parameter setValue:@"stored" atTime:FxGripParamClassTestTime(5, 30)];
+
+	XCTAssertEqualObjects(self.effect.apiManager.paramSetAPIv5.lastWrite[@"value"], @"stored");
+	XCTAssertNil(parameter.error);
 }
 
 /*! @abstract The value setter writes at the zero time. */

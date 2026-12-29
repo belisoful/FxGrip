@@ -152,12 +152,16 @@
 		}
 		return NO;
 	}
+	FxGripShaderValues *values = [self shaderRenderValuesInCoder:pluginCoder destinationImage:destinationImage sourceImages:sourceImages atTime:renderTime error:outError];
+	if (values == nil) {
+		return NO;
+	}
 	FxColorPrimaries hostPrimaries = (FxColorPrimaries)[pluginCoder decodeIntegerForKey:kFxGripShaderHostPrimariesCoderKey];
 	FxImageColorInfo colorInfo = (FxImageColorInfo)[pluginCoder decodeIntegerForKey:kFxGripShaderColorInfoCoderKey];
 	return [pipeline renderDestinationImage:destinationImage
 							   sourceImages:sourceImages
 							  keyedTextures:[self shaderGradientTexturesInCoder:pluginCoder destinationImage:destinationImage]
-									 values:[self shaderValuesInCoder:pluginCoder]
+									 values:values
 							  hostPrimaries:hostPrimaries
 								  colorInfo:colorInfo
 									  error:outError];

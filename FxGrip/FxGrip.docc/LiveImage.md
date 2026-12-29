@@ -28,6 +28,7 @@ The value carries the keys from `FxGripLiveImage.h`:
 | `kFxGripLiveImageKey_ShowInfo` | Shows each frame's dimensions and pixel format in the caption |
 | `kFxGripLiveImageKey_Checkerboard` | Draws a checkerboard behind an aspect-fit frame |
 | `kFxGripLiveImageKey_Flip` | Flips a source whose bottom row is stored first |
+| `kFxGripLiveImageKey_Smooth` | Smooths an enlarged image (default YES). `NO` shows the pixels as squares |
 | `kFxGripLiveImageKey_SnapshotSize` | The longest side, in pixels, of the read-back snapshot (default `kFxGripLiveImageDefaultSnapshotSize`, 640) |
 
 ```objc
@@ -130,6 +131,7 @@ its pixels, so it outlives the texture or image it was read from.
 - ``kFxGripLiveImageKey_Labels``
 - ``kFxGripLiveImageKey_ShowInfo``
 - ``kFxGripLiveImageKey_Slots``
+- ``kFxGripLiveImageKey_Smooth``
 - ``kFxGripLiveImageKey_SnapshotSize``
 
 ### Defaults

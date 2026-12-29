@@ -12,6 +12,8 @@
 */
 
 #import "FxGripMLImageGenerator.h"
+#import "FxTileImage+FxGrip.h"
+#import "FxGripMLImageEffectInternal.h"
 #import "FxGripInferenceRequest.h"
 #import "FxGripInferenceResult.h"
 #import "FxGripErrors.h"
@@ -52,6 +54,16 @@
 	return YES;
 }
 
+/*! Encodes the generator inputs beside the inherited inference parameters. */
+- (BOOL)pluginCoder:(NSCoder * _Nonnull)coder
+			 atTime:(CMTime)renderTime
+			quality:(FxQuality)qualityLevel
+			  error:(NSError * _Nullable *)outError
+{
+	FxGripMLEncodeDictionary(coder, [self generatorInputsAtTime:renderTime], kFxGripMLGeneratorInputsCoderKey);
+	return [super pluginCoder:coder atTime:renderTime quality:qualityLevel error:outError];
+}
+
 #pragma mark Declarations
 
 - (NSDictionary<NSString *, id> *)generatorInputsAtTime:(CMTime)time
@@ -68,6 +80,25 @@
 
 #pragma mark Render
 
+- (NSDictionary<NSString *, id> *)fxg_renderGeneratorInputsAtTime:(CMTime)time
+{
+	return self.fxg_renderContext.generatorInputs ?: [self generatorInputsAtTime:time] ?: @{};
+}
+
+/*! The inherited signature with the generator inputs, because the output depends on them. No inputs add
+	nothing, so a cache saved without any stays valid. */
+- (NSString *)cacheSignatureForParametersAtTime:(CMTime)time
+{
+	NSString *inherited = [super cacheSignatureForParametersAtTime:time];
+	NSDictionary<NSString *, id> *inputs = [self fxg_renderGeneratorInputsAtTime:time];
+	if (inputs.count == 0) {
+		return inherited;
+	}
+	NSMutableString *signature = [NSMutableString stringWithFormat:@"%@|", inherited];
+	FxGripMLAppendSignature(signature, inputs);
+	return signature;
+}
+
 /*! The effect's orchestration without a source: cache, then the backend over the generator
 	inputs, then the output write; the placeholder covers not-ready and nothing else. */
 - (BOOL)renderMLFromSourceTile:(nullable FxImageTile *)sourceTile
@@ -75,6 +106,7 @@
 						atTime:(CMTime)time
 						 error:(NSError * _Nullable *)outError
 {
+	self.fxg_renderContext.sourceTile = nil;
 	NSInteger frameIndex = 0;
 	if (self.cacheEnabled) {
 		frameIndex = [self cacheFrameIndexForTime:time];
@@ -91,8 +123,10 @@
 	}
 
 	FxGripInferenceRequest *request =
-		[FxGripInferenceRequest requestWithInputs:[self generatorInputsAtTime:time]
-									   parameters:[self inferenceParametersAtTime:time]];
+		[FxGripInferenceRequest requestWithInputs:[self fxg_renderGeneratorInputsAtTime:time]
+									   parameters:[self fxg_renderParametersAtTime:time]
+										   device:[self renderDeviceForTile:destinationTile imageInput:nil]
+									   pixelScale:destinationTile != nil ? destinationTile.pixelScale : (simd_float2){ 1.0f, 1.0f }];
 	FxGripInferenceResult *result = [self.inferenceBackend runInferenceForRequest:request error:outError];
 	if (result == nil) {
 		return NO;

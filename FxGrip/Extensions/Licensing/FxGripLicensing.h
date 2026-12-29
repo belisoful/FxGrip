@@ -297,6 +297,15 @@ extern NSString *const _Nonnull FxGripLicensingErrorKey;
 - (void)deactivateLicense;
 /*! Shows the provider's support form. NO when the provider has none. */
 - (BOOL)showSupportFormWithSubject:(nullable NSString *)subject message:(nullable NSString *)message;
+/*!
+	@method		setDebugStatus:
+	@abstract	Holds a license status in place of the provider's, to try what the plug-in does with it.
+	@param		status	An `FxGripLicenseStatus`, or nil for the provider's own status.
+	@return		YES in a DEBUG build of FxGrip. A release build does nothing and returns NO.
+	@discussion	Introduced in FxGrip 0.1.0. The debug menu has a row for each status. The status lasts as
+				long as the instance. */
+- (BOOL)setDebugStatus:(nullable NSNumber *)status;
+
 /*! Checks for updates without forcing, reporting through the effect hook and the notification. */
 - (void)checkForUpdates;
 /*!

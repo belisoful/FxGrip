@@ -9,6 +9,7 @@
 */
 
 #import <XCTest/XCTest.h>
+#import <FxGrip/FxGripParticleSystem.h>
 #import <Metal/Metal.h>
 #import <SceneKit/SceneKit.h>
 #import <simd/simd.h>
@@ -143,6 +144,161 @@
 	// An earlier step was memoized during the first render, so it is a hit too.
 	[self ballHeightAfterSimulatingTo:0.25 withBackend:backend];
 	XCTAssertEqual(backend.totalSimulationSteps, afterFirst, @"an earlier memoized step also hits");
+}
+
+#pragma mark Replayed frames
+
+- (NSData *)pixelsOfScene:(SCNScene *)scene pointOfView:(SCNNode *)pointOfView atTime:(CFTimeInterval)seconds withBackend:(FxGripSceneKitPhysicsBackend *)backend
+{
+	enum { kSize = 128 };
+	MTLTextureDescriptor *descriptor =
+		[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:kSize height:kSize mipmapped:NO];
+	descriptor.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+	descriptor.storageMode = MTLStorageModeShared;
+	id<MTLTexture> texture = [self.device newTextureWithDescriptor:descriptor];
+	NSError *error = nil;
+	XCTAssertTrue([backend renderScene:scene pointOfView:pointOfView toTexture:texture atTime:seconds error:&error], @"%@", error);
+	NSMutableData *pixels = [NSMutableData dataWithLength:kSize * kSize * 4];
+	[texture getBytes:pixels.mutableBytes bytesPerRow:kSize * 4 fromRegion:MTLRegionMake2D(0, 0, kSize, kSize) mipmapLevel:0];
+	return pixels;
+}
+
+- (NSData *)fallingBallPixelsAtTime:(CFTimeInterval)seconds withBackend:(FxGripSceneKitPhysicsBackend *)backend configure:(void (^)(SCNScene *scene, SCNNode *ball))configure
+{
+	SCNNode *ball = nil, *pointOfView = nil;
+	SCNScene *scene = [self fallingSceneWithBall:&ball pointOfView:&pointOfView];
+	ball.geometry.firstMaterial.lightingModelName = SCNLightingModelConstant;
+	ball.geometry.firstMaterial.diffuse.contents = NSColor.whiteColor;
+	pointOfView.position = SCNVector3Make(0.0, 5.0, 12.0);
+	if (configure != nil) {
+		configure(scene, ball);
+	}
+	return [self pixelsOfScene:scene pointOfView:pointOfView atTime:seconds withBackend:backend];
+}
+
+- (FxGripSceneKitPhysicsBackend *)cachingBackend
+{
+	FxGripSceneKitPhysicsBackend *backend = [FxGripSceneKitPhysicsBackend backend];
+	backend.simulationMode = FxGripPhysicsSimulationModeSessionCache;
+	backend.clearColor = MTLClearColorMake(0.0, 0.0, 0.0, 1.0);
+	return backend;
+}
+
+/*! @abstract A frame drawn from the cache has the pixels of the frame that simulated, also between two steps. */
+- (void)testAReplayedFrameHasThePixelsOfTheSimulatedOne
+{
+	XCTSkipIf(self.device == nil, @"No Metal device available");
+	FxGripSceneKitPhysicsBackend *backend = [self cachingBackend];
+	for (NSNumber *time in @[ @0.8, @(0.8 + 0.4 / 60.0) ]) {
+		[backend resetSimulationCache];
+		NSData *simulated = [self fallingBallPixelsAtTime:time.doubleValue withBackend:backend configure:nil];
+		const NSUInteger steps = backend.totalSimulationSteps;
+		NSData *replayed = [self fallingBallPixelsAtTime:time.doubleValue withBackend:backend configure:nil];
+		XCTAssertEqual(backend.totalSimulationSteps, steps);
+		XCTAssertEqualObjects(simulated, replayed, @"time %@", time);
+
+		FxGripSceneKitPhysicsBackend *still = [self cachingBackend];
+		XCTAssertNotEqualObjects(replayed, [self fallingBallPixelsAtTime:0.0 withBackend:still configure:nil], @"the ball has left its start");
+	}
+}
+
+/*! @abstract A draw gives the scene's bodies and world back as it found them. */
+- (void)testADrawLeavesTheBodyTypeAndTheWorldSpeed
+{
+	XCTSkipIf(self.device == nil, @"No Metal device available");
+	FxGripSceneKitPhysicsBackend *backend = [self cachingBackend];
+	for (int pass = 0; pass < 2; pass++) {
+		__block SCNScene *drawn = nil;
+		__block SCNNode *body = nil;
+		[self fallingBallPixelsAtTime:0.3 withBackend:backend configure:^(SCNScene *scene, SCNNode *ball) {
+			drawn = scene;
+			body = ball;
+		}];
+		XCTAssertEqual(drawn.physicsWorld.speed, 1.0);
+		XCTAssertEqual(body.physicsBody.type, SCNPhysicsBodyTypeDynamic);
+	}
+}
+
+/*! @abstract A dynamic body without a name of its own has no stored pose, so its scene simulates every time. */
+- (void)testABodyWithoutItsOwnNameIsSimulatedEveryTime
+{
+	XCTSkipIf(self.device == nil, @"No Metal device available");
+	for (NSString *name in @[ @"", @"ball" ]) {
+		FxGripSceneKitPhysicsBackend *backend = [self cachingBackend];
+		void (^addSecond)(SCNScene *, SCNNode *) = ^(SCNScene *scene, SCNNode *ball) {
+			SCNNode *second = [ball copy];
+			second.physicsBody = [SCNPhysicsBody bodyWithType:SCNPhysicsBodyTypeDynamic shape:nil];
+			second.name = name;
+			second.position = SCNVector3Make(3.0, 10.0, 0.0);
+			[scene.rootNode addChildNode:second];
+		};
+		NSData *first = [self fallingBallPixelsAtTime:0.5 withBackend:backend configure:addSecond];
+		const NSUInteger steps = backend.totalSimulationSteps;
+		XCTAssertEqualObjects(first, [self fallingBallPixelsAtTime:0.5 withBackend:backend configure:addSecond]);
+		XCTAssertEqual(backend.totalSimulationSteps, steps * 2, @"name '%@'", name);
+	}
+}
+
+/*! @abstract The cache holds no particles, so a scene with a particle system draws them on every render. */
+- (void)testParticlesShowInEveryFrameWithTheCacheOn
+{
+	XCTSkipIf(self.device == nil, @"No Metal device available");
+	FxGripSceneKitPhysicsBackend *backend = [self cachingBackend];
+	void (^addParticles)(SCNScene *, SCNNode *) = ^(SCNScene *scene, SCNNode *ball) {
+		FxGripParticleSystem *particles = [FxGripParticleSystem.alloc init];
+		particles.birthRate = 200.0;
+		particles.loops = YES;
+		particles.particleLifeSpan = 2.0;
+		particles.particleSize = 0.3;
+		particles.particleVelocity = 4.0;
+		particles.emittingDirection = SCNVector3Make(-1.0, 0.0, 0.0);
+		SCNNode *emitter = [SCNNode node];
+		emitter.position = SCNVector3Make(0.0, 5.0, 0.0);
+		[emitter addParticleSystem:particles];
+		[scene.rootNode addChildNode:emitter];
+	};
+	NSData *first = [self fallingBallPixelsAtTime:0.5 withBackend:backend configure:addParticles];
+	NSData *second = [self fallingBallPixelsAtTime:0.5 withBackend:backend configure:addParticles];
+	XCTAssertEqualObjects(first, second);
+	XCTAssertNotEqualObjects(first, [self fallingBallPixelsAtTime:0.5 withBackend:backend configure:nil]);
+}
+
+#pragma mark What the scene states
+
+/*! @abstract A simulation that starts hours in takes the steps of its own length and gives the pose of one from zero. */
+- (void)testTheScenesStartGoesBeforeTheBackends
+{
+	XCTSkipIf(self.device == nil, @"No Metal device available");
+	FxGripSceneKitPhysicsBackend *backend = [FxGripSceneKitPhysicsBackend backend];
+	const float fromZero = [self ballHeightAfterSimulatingTo:0.5 withBackend:backend];
+	const NSUInteger steps = backend.totalSimulationSteps;
+
+	SCNNode *ball = nil, *pointOfView = nil;
+	SCNScene *scene = [self fallingSceneWithBall:&ball pointOfView:&pointOfView];
+	scene.fxg_simulationStartTime = @7200.0;
+	XCTAssertTrue([backend renderScene:scene pointOfView:pointOfView toTexture:[self tinyTarget] atTime:7200.5 error:NULL]);
+	XCTAssertEqual(backend.totalSimulationSteps, steps * 2);
+	// SceneKit takes the first update at time zero as no time at all, which is worth one step.
+	XCTAssertEqualWithAccuracy(ball.presentationNode.simdWorldPosition.y, fromZero, 0.09f);
+}
+
+/*! @abstract Frames with different signatures keep their own steps, and going back to the first simulates nothing. */
+- (void)testEachSignatureKeepsItsSteps
+{
+	XCTSkipIf(self.device == nil, @"No Metal device available");
+	FxGripSceneKitPhysicsBackend *backend = [self cachingBackend];
+	NSData *(^render)(double) = ^(double gravity) {
+		return [self fallingBallPixelsAtTime:0.8 withBackend:backend configure:^(SCNScene *scene, SCNNode *ball) {
+			scene.physicsWorld.gravity = SCNVector3Make(0.0, -gravity, 0.0);
+			scene.fxg_simulationSignature = [NSString stringWithFormat:@"%a", gravity];
+		}];
+	};
+	NSData *weak = render(3.0), *strong = render(12.0);
+	const NSUInteger steps = backend.totalSimulationSteps;
+	XCTAssertNotEqualObjects(weak, strong);
+	XCTAssertEqualObjects(render(3.0), weak);
+	XCTAssertEqualObjects(render(12.0), strong);
+	XCTAssertEqual(backend.totalSimulationSteps, steps);
 }
 
 @end

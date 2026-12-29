@@ -46,6 +46,15 @@
 	@param		value	The integer value to set.
 	@param		time	The time to set the value at. */
 - (void)setValue:(int)value atTime:(CMTime)time;
+/*!
+	@method		setValue:atTime:addingKey:
+	@abstract	Writes the integer value at a time, on a keyframe there.
+	@param		value	The integer value to set.
+	@param		time	The time to set the integer value at.
+	@param		addingKey	YES adds a linear keyframe at the time where the parameter has none, so the value holds
+						there and the values at other times stay.
+	@discussion	Introduced in FxGrip 0.1.0. A host without a keyframe API takes the value alone. */
+- (void)setValue:(int)value atTime:(CMTime)time addingKey:(BOOL)addingKey;
 /*! @abstract Encodes the value into the plugin-state coder. */
 - (void)encodeWithCoder:(NSCoder *_Nonnull)coder;
 

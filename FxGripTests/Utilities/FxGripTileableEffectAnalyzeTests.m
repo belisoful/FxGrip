@@ -128,6 +128,7 @@ static CMTime FxGripAnalyzeTestTime(int64_t value, int32_t timescale)
 /*! Carries the analysis API the drivers reach for. */
 @interface FxGripAnalyzeTestAPIManager : FxGripParamClassTestAPIManager
 @property (nonatomic, strong, nullable) FxGripAnalyzeTestAnalysisAPI *analysisAPIv2;
+@property (nonatomic, strong, nullable) id projectAPIv1;
 @end
 
 @implementation FxGripAnalyzeTestAPIManager
@@ -139,6 +140,20 @@ static CMTime FxGripAnalyzeTestTime(int64_t value, int32_t timescale)
 @end
 
 @implementation FxGripAnalyzeTestDriverEffect
+
+- (id<FxGripAPIAccessing>)apiManager
+{
+	return (id<FxGripAPIAccessing>)_stubAPIManager;
+}
+
+@end
+
+/*! An analyzing effect with a staged API manager. */
+@interface FxGripAnalyzeTestTrackingEffect : FxGripAnalyzeTestEffect
+@property (nonatomic, strong) FxGripParamClassTestAPIManager *stubAPIManager;
+@end
+
+@implementation FxGripAnalyzeTestTrackingEffect
 
 - (id<FxGripAPIAccessing>)apiManager
 {
@@ -459,6 +474,71 @@ static CMTime FxGripAnalyzeTestTime(int64_t value, int32_t timescale)
 	XCTAssertTrue([effect cleanupAnalysis:NULL]);
 
 	XCTAssertEqualObjects([effect analysisRecordAtTime:FxGripAnalyzeTestTime(0, 30)], @0);
+}
+
+/*! A dark tile with a patterned square whose lower left corner is at x, y of the upright picture. */
+- (FxImageTile *)tileWithOrigin:(FxImageOrigin)origin squareAtX:(int)x y:(int)y
+{
+	enum { kWidth = 480, kHeight = 270, kSide = 72 };
+	FxImageTile *tile = [FxImageTile stubTileWithPixelBounds:(FxRect){ 0, 0, kWidth, kHeight }
+												 pixelFormat:kCVPixelFormatType_32BGRA
+													  device:self.device];
+	tile.imageOrigin = origin;
+	NSMutableData *bytes = [NSMutableData dataWithLength:kWidth * kHeight * 4];
+	uint8_t *pixels = bytes.mutableBytes;
+	for (int row = 0; row < kHeight; row++) {
+		const int height = origin == kFxImageOrigin_TOP_LEFT ? kHeight - 1 - row : row;
+		for (int column = 0; column < kWidth; column++) {
+			uint8_t *pixel = pixels + (row * kWidth + column) * 4;
+			const int u = column - x, v = height - y;
+			const BOOL inside = u >= 0 && u < kSide && v >= 0 && v < kSide;
+			const BOOL core = u >= 20 && u < 52 && v >= 20 && v < 52;
+			pixel[0] = !inside ? 25 : (core ? 230 : 25);
+			pixel[1] = !inside ? 20 : (core ? 50 : (u > v ? 25 : 217));
+			pixel[2] = !inside ? 20 : (core ? 25 : 242);
+			pixel[3] = 255;
+		}
+	}
+	[tile.metalTexture replaceRegion:MTLRegionMake2D(0, 0, kWidth, kHeight) mipmapLevel:0 withBytes:pixels bytesPerRow:kWidth * 4];
+	return tile;
+}
+
+/*! @abstract The trackers see the frame upright: an object low in the picture is followed for each row order. */
+- (void)testTheTrackersFollowAnObjectForEachImageOrigin
+{
+	XCTSkipIf(self.device == nil, @"No Metal device.");
+	for (NSNumber *origin in @[ @(kFxImageOrigin_BOTTOM_LEFT), @(kFxImageOrigin_TOP_LEFT) ]) {
+		FxGripAnalyzeTestTrackingEffect *effect = [FxGripAnalyzeTestTrackingEffect.alloc initWithAPIManager:(id _Nonnull)nil];
+		self.effect = effect;
+		effect.stubAPIManager = [FxGripAnalyzeTestAPIManager.alloc init];
+		FxGripObjectTrackerData *data = [FxGripObjectTrackerData.alloc init];
+		data.enabled = YES;
+		data.initialBox = CGRectMake(60.0 / 480.0, 20.0 / 270.0, 72.0 / 480.0, 72.0 / 270.0);
+		effect.stubAPIManager.paramGetAPIv6.succeeds = YES;
+		effect.stubAPIManager.paramGetAPIv6.customValue = data;
+		[effect.notifier postNotificationName:FxGripNotifyAPI_ParameterAddName
+									   object:effect
+									 userInfo:FxGripParamClassTestConfig(kAnalyzeTestTracker, kFxParameterType_ObjectTracker, @"Tracker", nil)];
+
+		CMTimeRange range = { .start = FxGripAnalyzeTestTime(0, 1), .duration = FxGripAnalyzeTestTime(9, 30) };
+		[effect setupAnalysisForTimeRange:range frameDuration:FxGripAnalyzeTestTime(1, 30) error:NULL];
+		for (int frame = 0; frame < 9; frame++) {
+			FxImageTile *tile = [self tileWithOrigin:origin.unsignedIntegerValue squareAtX:60 + 24 * frame y:20];
+			XCTAssertTrue([effect analyzeFrame:tile atTime:FxGripAnalyzeTestTime(frame, 30) error:NULL]);
+		}
+		[effect cleanupAnalysis:NULL];
+
+		FxGripObjectTrackerData *result = nil;
+		for (NSDictionary *write in effect.stubAPIManager.paramSetAPIv6.writes) {
+			if ([write[@"id"] isEqual:@(kAnalyzeTestTracker)]) {
+				result = write[@"value"];
+			}
+		}
+		FxGripObjectTrackerSample *last = [result sampleAtFrame:8];
+		XCTAssertNotNil(last, @"origin %@", origin);
+		XCTAssertEqualWithAccuracy(last.center.x, (60.0 + 24.0 * 8.0 + 36.0) / 480.0, 0.12, @"origin %@", origin);
+		XCTAssertEqualWithAccuracy(last.center.y, 56.0 / 270.0, 0.12, @"origin %@", origin);
+	}
 }
 
 /*! @abstract A frame with no readable surface leaves the object trackers untouched. */

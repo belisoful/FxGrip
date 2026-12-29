@@ -55,10 +55,10 @@
 // In a float, at 8388608, a 1 bit change in mantissa results in ~1.0f change in the number.
 // In a double, at 4503599627370496, a 1 bit change in mantissa results in ~1.0f change in the number.
 /*! Floors a value, rounding up when its fractional part is within epsilon of the next integer. */
-inline long long floorWithError(double value, double epsilon);
+FOUNDATION_EXPORT long long floorWithError(double value, double epsilon);
 
 /*! floorWithError with a fixed epsilon of 1e-4. */
-inline long long floorWithNearest(double value);
+FOUNDATION_EXPORT long long floorWithNearest(double value);
 
 
 
@@ -158,7 +158,7 @@ inline long long floorWithNearest(double value);
 
 /*! The time frames away from time, at the given frame duration. A negative frame count moves
 	earlier. Pure arithmetic; the category methods supply the effect's frame duration. */
-CMTime FxGripTimeByOffsettingFrames(CMTime time, NSInteger frames, CMTime frameDuration);
+FOUNDATION_EXPORT CMTime FxGripTimeByOffsettingFrames(CMTime time, NSInteger frames, CMTime frameDuration);
 
 /*! time moved by frames at the effect's frame duration; a negative count moves earlier. */
 - (CMTime)timeByOffsettingTime:(CMTime)time byFrames:(NSInteger)frames;

@@ -32,6 +32,7 @@ static CMTime FxGripPointOSCTestTime(void)
 #pragma mark - API stubs
 
 @interface FxGripPointOSCTestOSCAPI : NSObject
+@property (nonatomic, assign) double backingScaleFactor;
 @property (nonatomic, assign) NSRect stagedInputBounds;
 @end
 
@@ -917,6 +918,26 @@ static CMTime FxGripPointOSCTestTime(void)
 	[self drawPart:label inPass:shownPass selected:NO];
 	XCTAssertGreaterThan([shownPass colorAtCanvasPoint:CGPointMake(24.0, 56.0)].w, 0.5f,
 						 @"the hovered label draws its panel");
+}
+
+/*! @abstract The larger text of a Retina display starts higher, so it stays beside the upper edge of its handle. */
+- (void)testALabelStartsHigherOnARetinaDisplay
+{
+	[self stagePoint:NSMakePoint(0.2, 0.2)];
+	FxGripOSCPointLabelPart *label = [[FxGripOSCPointLabelPart alloc] initWithPartID:1];
+	label.text = @"Center";
+	label.anchorParameterID = kPointOSCParameter;
+	[self.control addPart:label];
+
+	FxGripPointBeginPass(plainPass, CGSizeMake(80.0, 80.0));
+	[self drawPart:label inPass:plainPass selected:NO];
+	XCTAssertEqualWithAccuracy([plainPass colorAtCanvasPoint:CGPointMake(24.0, 26.0)].w, 0.0f, 0.01);
+
+	self.manager.onScreenControlAPIv4.backingScaleFactor = 2.0;
+	FxGripPointBeginPass(retinaPass, CGSizeMake(80.0, 80.0));
+	[self drawPart:label inPass:retinaPass selected:NO];
+	XCTAssertGreaterThan([retinaPass colorAtCanvasPoint:CGPointMake(24.0, 26.0)].w, 0.5f);
+	XCTAssertEqualWithAccuracy([retinaPass colorAtCanvasPoint:CGPointMake(24.0, 36.0)].w, 0.0f, 0.01);
 }
 
 #pragma mark Constraint edges

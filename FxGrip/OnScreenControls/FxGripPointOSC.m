@@ -16,15 +16,6 @@
 #import "FxGrip_ARC.h"
 #import <MetalKit/MetalKit.h>
 
-// The stock handle drawing, implemented on FxGripOSCPart.
-@interface FxGripOSCPart (FxGripHandleDrawing)
-- (void)fxDrawHandleAtCanvasPoint:(CGPoint)center
-						 halfSide:(double)halfSide
-						 selected:(BOOL)selected
-					   canvasSize:(CGSize)canvasSize
-				   commandEncoder:(nonnull id<MTLRenderCommandEncoder>)commandEncoder;
-@end
-
 static const double kFxGripPointThickDividerHalfWidth = 2.0;
 
 /*! The input size when usable; (1, 1) otherwise, so pixel math degrades to object units. */
@@ -218,12 +209,13 @@ static CGPoint FxGripPointConstrain(FxGripPointOptions *options, CGPoint anchor,
 	if (self.options.displayAsPin) {
 		CGPoint offset = [self pinOffset];
 		CGPoint stem[2] = { CGPointMake(handle.x - offset.x, handle.y - offset.y), handle };
-		[self.control strokeCanvasPoints:stem count:2 closed:NO color:kFxGripOSCOutlineColor
+		[self.control strokeCanvasPoints:stem count:2 closed:NO width:self.strokeWidth dash:self.strokeDash
+							   color:kFxGripOSCOutlineColor
 							  withShadow:YES canvasSize:canvasSize commandEncoder:commandEncoder];
 	}
 	double halfSide = [self effectiveHandleRadius];
 	if (self.options.controlColor == nil) {
-		[self fxDrawHandleAtCanvasPoint:handle halfSide:halfSide selected:selected
+		[self drawHandleAtCanvasPoint:handle halfSide:halfSide selected:selected
 							 canvasSize:canvasSize commandEncoder:commandEncoder];
 		return;
 	}
@@ -306,7 +298,8 @@ static CGPoint FxGripPointConstrain(FxGripPointOptions *options, CGPoint anchor,
 							canvasSize:canvasSize commandEncoder:commandEncoder];
 	}
 	CGPoint line[2] = { start, end };
-	[self.control strokeCanvasPoints:line count:2 closed:NO color:color
+	[self.control strokeCanvasPoints:line count:2 closed:NO width:self.strokeWidth dash:self.strokeDash
+							   color:color
 						  withShadow:YES canvasSize:canvasSize commandEncoder:commandEncoder];
 }
 
@@ -412,7 +405,24 @@ static CGPoint FxGripPointConstrain(FxGripPointOptions *options, CGPoint anchor,
 	@discussion	Introduced in FxGrip 0.1.0. A HUD readout anchored to the point. When nameOnlyWhenAbove
 				is set the label draws only while the tracked handle is hovered.
 */
+@interface FxGripOSCHUDPart (FxGripAnchor)
+- (BOOL)resolveAnchorCanvasPoint:(nonnull CGPoint *)outPoint atTime:(CMTime)time;
+@end
+
 @implementation FxGripOSCPointLabelPart
+
+/*! The offset holds one height of the text in pixels, and a Retina display draws more of them. */
+- (BOOL)resolveAnchorCanvasPoint:(nonnull CGPoint *)outPoint atTime:(CMTime)time
+{
+	if (![super resolveAnchorCanvasPoint:outPoint atTime:time]) {
+		return NO;
+	}
+	double scale = self.control.apiManager.onScreenControlAPIv4.backingScaleFactor;
+	if (scale > 1.0) {
+		outPoint->y += self.fontSize * (scale - 1.0);
+	}
+	return YES;
+}
 
 - (BOOL)visible
 {

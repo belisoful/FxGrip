@@ -15,6 +15,8 @@
 #import "FxGripTileableEffect+Parameters.h"
 #import "FxGripAllParameters.h"
 #import "FxGripObjectTrackerParameter.h"
+#import "FxGripPathDataParameter.h"
+#import "FxGripCurveSetParameter.h"
 #import "NSDictionary+FxGripTileableEffect.h"
 
 #pragma mark -
@@ -60,7 +62,8 @@ static NSArray<NSString*> *offLangs = @[@"off", @"af", @"عن", @"বন্ধ",
 		}
 		return nil;
 	}
-	Class parameterClass = [self parameterClassWithTypeString:data[kFxParameterProperty_Type]];
+	id type = data[kFxParameterProperty_Type];
+	Class parameterClass = [self fxg_parameterClassForType:type];
 	
 	// the type must have a root type class even if a customClass or instance.
 	if (!parameterClass) {
@@ -140,6 +143,8 @@ static NSArray<NSString*> *offLangs = @[@"off", @"af", @"عن", @"বন্ধ",
 	[self registerParameterType:FxGripTrackingOpacityParameter.class];
 	[self registerParameterType:FxGripAnalyzerParameter.class];
 	[self registerParameterType:FxGripObjectTrackerParameter.class];
+	[self registerParameterType:FxGripPathDataParameter.class];
+	[self registerParameterType:FxGripCurveSetParameter.class];
 }
 
 
@@ -176,12 +181,33 @@ static NSArray<NSString*> *offLangs = @[@"off", @"af", @"عن", @"বন্ধ",
 }
 
 
+/*! The parameter class for a record's type, which is a name or a number. */
+- (nullable Class)fxg_parameterClassForType:(nullable id)type
+{
+	return [type isKindOfClass:NSNumber.class]
+		? [self parameterClassWithType:((NSNumber *)type).intValue]
+		: [self parameterClassWithTypeString:type];
+}
+
+/*! The parameter class for a type, falling back to the class a loaded extension backs the type with. */
 - (nullable Class)parameterClassWithType:(FxParameterType)type
 {
 	if (type == FxParameterType_None) {
 		return nil;
 	}
-	return __typeToClassMap[@(type)];
+	Class parameterClass = __typeToClassMap[@(type)];
+	if (parameterClass) {
+		return parameterClass;
+	}
+	for (id<FxGripExtension> ext in [self extensionsForProtocol:@protocol(FxGripExtension)]) {
+		if ([ext respondsToSelector:@selector(extParameterClassForType:)]) {
+			Class extClass = [ext extParameterClassForType:type];
+			if (extClass) {
+				return extClass;
+			}
+		}
+	}
+	return nil;
 }
 
 

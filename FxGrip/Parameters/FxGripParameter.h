@@ -71,8 +71,9 @@
 
 /*! The error from the most recent failed host call, or nil. */
 @property (readonly, retain) NSError *_Nullable error;
-/*! The effect that owns the parameter. */
-@property (readonly, nonnull) id<FxGripEffectHost> effect;
+/*! The effect that owns the parameter. The effect holds its parameters, so the reference is weak, and
+	nil once the effect is gone. */
+@property (weak, readonly, nullable) id<FxGripEffectHost> effect;
 /*! The parameter's host ID. */
 @property (readonly) FxParameterId parameterID;
 /*! The parameter's type, as an `FxParameterType`. */
@@ -590,6 +591,27 @@
 				reach its view for data pushes; nil detaches.
 */
 - (void)attachCustomView:(NSView *_Nullable)view;
+
+/*!
+	@method     viewShowsStoredValue
+	@abstract   Whether a new view shows the value the project holds. Defaults to YES.
+	@discussion Introduced in FxGrip 0.1.0. NO suits a control whose value is its configuration, such as a
+				section title or a web page: its new view shows what the plug-in declares today, not what
+				an older version stored in the project. The view still shows each value that is set later.
+*/
++ (BOOL)viewShowsStoredValue;
+
+/*!
+	@method		addKeyframeAtTime:
+	@abstract	Adds a linear keyframe at a time to each of the parameter's channels that has none there.
+	@param		time	The time of the keyframe.
+	@return		YES when every channel has a keyframe at the time; NO when the host offers no keyframe API or
+				refuses the keyframe.
+	@discussion	Introduced in FxGrip 0.1.0. A keyframe carries no value. Set the value at the same time after it.
+				`setValue:atTime:addingKey:` of a float, angle, integer, toggle, point, or color parameter does both.
+				Call it where the host accepts parameter changes.
+*/
+- (BOOL)addKeyframeAtTime:(CMTime)time;
 
 /*!
 	@method     customValueClasses

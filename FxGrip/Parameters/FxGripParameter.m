@@ -94,6 +94,8 @@
 }
 - (void)dealloc
 {
+	// The effect is often gone by now, and its center with it. The center drops the registrations of
+	// an observer that is gone.
 	[self removeObservers];
 	SUPER_DEALLOC();
 }
@@ -157,6 +159,28 @@
 
 
 
+BOOL FxGripParameterAddKeyframe(id<FxGripEffectHost> effect, FxParameterId parameterID, CMTime time)
+{
+	id<FxKeyframeAPI_v3> keyframeAPI = effect.apiManager.keyframeAPIv3;
+	NSUInteger channels = 0;
+	if (keyframeAPI == nil || [keyframeAPI channelCount:&channels forParameter:parameterID] != nil) {
+		return NO;
+	}
+	BOOL added = channels > 0;
+	for (NSUInteger channel = 0; channel < channels; channel++) {
+		BOOL present = NO;
+		if ([keyframeAPI parameter:parameterID channel:channel hasKeyframe:&present atTime:time] == nil && present) {
+			continue;
+		}
+		FxKeyframe keyframe;
+		FxInitKeyframe(keyframe, kFxKeyframe_V3);
+		keyframe.time = time;
+		keyframe.segmentStyle = kFxKeyframeSegmentStyle_Linear;
+		added = [keyframeAPI addKeyframe:&keyframe toParameter:parameterID andChannel:channel] == nil && added;
+	}
+	return added;
+}
+
 /*!
 	@abstract	The concrete root of a leaf parameter that carries a value and an optional view.
 	@discussion	Introduced in FxGrip 0.1.0. The base returns no view and no custom value classes;
@@ -166,6 +190,19 @@
 @implementation FxGripParameter
 
 @synthesize customView;
+
+- (void)dealloc
+{
+	// The host may drop the effect on any thread, and AppKit takes a view apart on the main thread.
+	if (customView != nil && !NSThread.isMainThread) {
+		CFTypeRef view = CFBridgingRetain(customView);
+		dispatch_async(dispatch_get_main_queue(), ^{
+			CFRelease(view);
+		});
+	}
+	NARC_RELEASE(customView);
+	SUPER_DEALLOC();
+}
 
 - (NSView *_Nullable)newParameterView
 {
@@ -177,9 +214,19 @@
 	customView = view;
 }
 
++ (BOOL)viewShowsStoredValue
+{
+	return YES;
+}
+
 + (NSSet<Class> *_Nullable)customValueClasses
 {
 	return nil;
+}
+
+- (BOOL)addKeyframeAtTime:(CMTime)time
+{
+	return FxGripParameterAddKeyframe(self.effect, self.parameterID, time);
 }
 
 #include "FxGripParameterLibrary.m"

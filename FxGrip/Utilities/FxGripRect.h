@@ -26,63 +26,63 @@
 NS_ASSUME_NONNULL_BEGIN
 
 /*! A rectangle from its four edges. */
-FxRect FxGripRectMake(SInt32 left, SInt32 bottom, SInt32 right, SInt32 top);
+FOUNDATION_EXPORT FxRect FxGripRectMake(SInt32 left, SInt32 bottom, SInt32 right, SInt32 top);
 
 /*! The canonical empty rectangle, `{ 0, 0, 0, 0 }`. */
-FxRect FxGripRectZero(void);
+FOUNDATION_EXPORT FxRect FxGripRectZero(void);
 
 /*! right minus left, clamped to zero. */
-SInt32 FxGripRectWidth(FxRect rect);
+FOUNDATION_EXPORT SInt32 FxGripRectWidth(FxRect rect);
 
 /*! top minus bottom, clamped to zero. */
-SInt32 FxGripRectHeight(FxRect rect);
+FOUNDATION_EXPORT SInt32 FxGripRectHeight(FxRect rect);
 
 /*! YES when the rectangle has no positive area. */
-BOOL FxGripRectIsEmpty(FxRect rect);
+FOUNDATION_EXPORT BOOL FxGripRectIsEmpty(FxRect rect);
 
 /*! Field-by-field equality. */
-BOOL FxGripRectEqualToRect(FxRect a, FxRect b);
+FOUNDATION_EXPORT BOOL FxGripRectEqualToRect(FxRect a, FxRect b);
 
 /*! A rectangle with left ≤ right and bottom ≤ top, swapping inverted edges. */
-FxRect FxGripRectStandardize(FxRect rect);
+FOUNDATION_EXPORT FxRect FxGripRectStandardize(FxRect rect);
 
 /*! YES when (x, y) is inside, with the left and bottom edges inclusive and the right and top
 	edges exclusive. */
-BOOL FxGripRectContainsPoint(FxRect rect, SInt32 x, SInt32 y);
+FOUNDATION_EXPORT BOOL FxGripRectContainsPoint(FxRect rect, SInt32 x, SInt32 y);
 
 /*! YES when inner lies within outer. An empty inner is contained by any rectangle. */
-BOOL FxGripRectContainsRect(FxRect outer, FxRect inner);
+FOUNDATION_EXPORT BOOL FxGripRectContainsRect(FxRect outer, FxRect inner);
 
 /*! YES when the two rectangles share positive area. */
-BOOL FxGripRectIntersectsRect(FxRect a, FxRect b);
+FOUNDATION_EXPORT BOOL FxGripRectIntersectsRect(FxRect a, FxRect b);
 
 /*! The overlap of the two rectangles, or the empty rectangle when they do not overlap. */
-FxRect FxGripRectIntersection(FxRect a, FxRect b);
+FOUNDATION_EXPORT FxRect FxGripRectIntersection(FxRect a, FxRect b);
 
 /*! The smallest rectangle containing both. An empty operand is treated as absent. */
-FxRect FxGripRectUnion(FxRect a, FxRect b);
+FOUNDATION_EXPORT FxRect FxGripRectUnion(FxRect a, FxRect b);
 
 /*! The rectangle translated by (dx, dy). */
-FxRect FxGripRectOffset(FxRect rect, SInt32 dx, SInt32 dy);
+FOUNDATION_EXPORT FxRect FxGripRectOffset(FxRect rect, SInt32 dx, SInt32 dy);
 
 /*! The rectangle inset by dx on the left and right and dy on the bottom and top; negative values
 	grow it. An inset past empty returns the empty rectangle. */
-FxRect FxGripRectInset(FxRect rect, SInt32 dx, SInt32 dy);
+FOUNDATION_EXPORT FxRect FxGripRectInset(FxRect rect, SInt32 dx, SInt32 dy);
 
 /*! The rectangle as a CGRect, with left/bottom as the origin. */
-CGRect FxGripRectToCGRect(FxRect rect);
+FOUNDATION_EXPORT CGRect FxGripRectToCGRect(FxRect rect);
 
 /*! A rectangle from a CGRect, rounding the origin down and the far edges up so the result covers
 	the CGRect. */
-FxRect FxGripRectFromCGRect(CGRect rect);
+FOUNDATION_EXPORT FxRect FxGripRectFromCGRect(CGRect rect);
 
 /*! Writes the four corners of rect into corners, in lower-left, lower-right, upper-right,
 	upper-left order. */
-void FxGripCGRectGetCorners(CGRect rect, CGPoint corners[_Nonnull 4]);
+FOUNDATION_EXPORT void FxGripCGRectGetCorners(CGRect rect, CGPoint corners[_Nonnull 4]);
 
 /*! The smallest CGRect containing every point, or CGRectZero when count is 0. Useful for the
 	bounding box of a set of transformed corners. */
-CGRect FxGripCGRectBoundingPoints(const CGPoint *_Nullable points, NSUInteger count);
+FOUNDATION_EXPORT CGRect FxGripCGRectBoundingPoints(const CGPoint *_Nullable points, NSUInteger count);
 
 NS_ASSUME_NONNULL_END
 

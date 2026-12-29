@@ -55,6 +55,15 @@ private final class SquareEffect: FxGripRealityKitEffect {
 	}
 }
 
+/// Records what the layer hook receives.
+private final class LayerContentsEffect: FxGripRealityKitEffect {
+	var received: (position: SIMD3<Float>, size: CGSize)?
+
+	override func updateLayerContents(_ layer: Entity, size: CGSize, from coder: NSCoder, at renderTime: CMTime) {
+		received = (layer.position(relativeTo: nil), size)
+	}
+}
+
 final class FxGripRealityKitLayerPlaneTests: XCTestCase {
 
 	// MARK: - Helpers
@@ -130,6 +139,24 @@ final class FxGripRealityKitLayerPlaneTests: XCTestCase {
 
 	private func layerPlane(in root: Entity?) -> Entity? {
 		root?.children.first { $0.name == FxGripRealityKitEntityName.layerPlane }
+	}
+
+	// MARK: - Contents placed by the picture
+
+	/// The layer hook gets an entity at the picture's center, with the layer's scale, and the
+	/// picture's size. Without a source it does not run.
+	func testTheLayerHookGetsThePicturesCenterAndSize() throws {
+		let device = try metalDevice()
+		let effect = try XCTUnwrap(LayerContentsEffect(apiManager: nil))
+
+		try renderOffMain(effect, coder: try decoderCarryingLayerTransform(), into: try makeTexture(device))
+		XCTAssertNil(effect.received)
+
+		try renderOffMain(effect, coder: try decoderCarryingLayerTransform(), sourceTile: try makeSourceTile(device), into: try makeTexture(device))
+		let received = try XCTUnwrap(effect.received)
+		XCTAssertEqual(received.size, CGSize(width: 32.0, height: 32.0))
+		XCTAssertEqual(received.position.x, 5.0 + 2.0 * 16.0, accuracy: 1e-4)
+		XCTAssertEqual(received.position.y, 7.0 + 3.0 * 16.0, accuracy: 1e-4)
 	}
 
 	// MARK: - The frame's layer plane

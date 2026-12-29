@@ -211,13 +211,36 @@ NSString * _Nullable FxGripConnectedHostBundleIdentifier(void)
 }
 
 
+static NSArray<NSDictionary<NSString*, id>*> *gTestRegistrations = nil;
+
++ (nullable NSArray<NSDictionary<NSString*, id>*> *)testRegistrations
+{
+	@synchronized (FxGripPluginInfo.class) {
+		return gTestRegistrations;
+	}
+}
+
++ (void)setTestRegistrations:(nullable NSArray<NSDictionary<NSString*, id>*> *)testRegistrations
+{
+	@synchronized (FxGripPluginInfo.class) {
+		gTestRegistrations = [testRegistrations copy];
+	}
+}
+
++ (nullable NSArray *)plugIns
+{
+	NSArray *testRegistrations = self.testRegistrations;
+	NSArray *registered = [self fxg_registeredPlugIns];
+	return testRegistrations.count > 0 ? [testRegistrations arrayByAddingObjectsFromArray:registered ?: @[]] : registered;
+}
+
 /*!
-	@method		plugIns
-	@abstract	The registered plug-in list.
+	@method		fxg_registeredPlugIns
+	@abstract	The plug-in list of the bundle.
 	@discussion	Introduced in FxGrip 0.1.0. Static registration reads the list from the
 				Info.plist. Dynamic registration instantiates the principal class and queries it,
 				returning nil when the class is missing, non-conforming, or yields no plug-ins. */
-+ (nullable NSArray *) plugIns
++ (nullable NSArray *)fxg_registeredPlugIns
 {
 	if (!self.isDynamicRegistration) {
 		return [self localizeObject:[self propertyForKey:kProPlugPlugInList_Property]];

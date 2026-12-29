@@ -110,19 +110,19 @@ typedef NS_ENUM(NSInteger, FxGripCompression) {
 };
 
 /*! Channels per pixel: 1 (Gray), 2 (GrayAlpha), 3 (RGB), 4 (RGBA); 0 when invalid. */
-NSUInteger FxGripPixelFormatComponents(FxGripPixelFormat format);
+FOUNDATION_EXPORT NSUInteger FxGripPixelFormatComponents(FxGripPixelFormat format);
 /*! The component storage type; Invalid when the format is malformed. */
-FxGripComponentType FxGripPixelFormatComponentType(FxGripPixelFormat format);
+FOUNDATION_EXPORT FxGripComponentType FxGripPixelFormatComponentType(FxGripPixelFormat format);
 /*! Bytes per component: 1 (8U), 2 (16U/16F), 4 (32U/32F); 0 when invalid. */
-NSUInteger FxGripPixelFormatBytesPerComponent(FxGripPixelFormat format);
+FOUNDATION_EXPORT NSUInteger FxGripPixelFormatBytesPerComponent(FxGripPixelFormat format);
 /*! Bytes per pixel: channels times component size. */
-NSUInteger FxGripPixelFormatBytesPerPixel(FxGripPixelFormat format);
+FOUNDATION_EXPORT NSUInteger FxGripPixelFormatBytesPerPixel(FxGripPixelFormat format);
 /*! YES for the 2- and 4-channel formats, whose last channel is alpha. */
-BOOL FxGripPixelFormatHasAlpha(FxGripPixelFormat format);
-BOOL FxGripPixelFormatIsFloat(FxGripPixelFormat format);
+FOUNDATION_EXPORT BOOL FxGripPixelFormatHasAlpha(FxGripPixelFormat format);
+FOUNDATION_EXPORT BOOL FxGripPixelFormatIsFloat(FxGripPixelFormat format);
 
 /*! YES for the image codecs whose encode discards information (JPEG, HEIC, AVIF). */
-BOOL FxGripCompressionIsLossy(FxGripCompression compression);
+FOUNDATION_EXPORT BOOL FxGripCompressionIsLossy(FxGripCompression compression);
 
 /*!
 	@function   FxGripCompressionTypeIdentifier
@@ -130,7 +130,7 @@ BOOL FxGripCompressionIsLossy(FxGripCompression compression);
 	@discussion Introduced in FxGrip 0.1.0. Nil for the buffer codecs, which have no
 				container type.
 */
-NSString *_Nullable FxGripCompressionTypeIdentifier(FxGripCompression compression);
+FOUNDATION_EXPORT NSString *_Nullable FxGripCompressionTypeIdentifier(FxGripCompression compression);
 
 /*!
 	@function   FxGripCompressionIsAvailable
@@ -142,7 +142,7 @@ NSString *_Nullable FxGripCompressionTypeIdentifier(FxGripCompression compressio
 				buffer stores raw, so this is advisory for choosing a codec, not a
 				required guard.
 */
-BOOL FxGripCompressionIsAvailable(FxGripCompression compression);
+FOUNDATION_EXPORT BOOL FxGripCompressionIsAvailable(FxGripCompression compression);
 
 /*!
 	@function   FxGripCompressedData
@@ -152,7 +152,7 @@ BOOL FxGripCompressionIsAvailable(FxGripCompression compression);
 				FxGripImageBuffer), and when the codec does not shrink the data; the
 				caller keeps the original in those cases.
 */
-NSData *_Nullable FxGripCompressedData(NSData *_Nonnull data, FxGripCompression compression);
+FOUNDATION_EXPORT NSData *_Nullable FxGripCompressedData(NSData *_Nonnull data, FxGripCompression compression);
 
 /*!
 	@function   FxGripDecompressedData
@@ -160,7 +160,7 @@ NSData *_Nullable FxGripCompressedData(NSData *_Nonnull data, FxGripCompression 
 	@discussion `uncompressedLength` is the exact original length; a mismatch returns nil.
 				FxGripCompressionNone returns the data unchanged.
 */
-NSData *_Nullable FxGripDecompressedData(NSData *_Nonnull data, FxGripCompression compression, NSUInteger uncompressedLength);
+FOUNDATION_EXPORT NSData *_Nullable FxGripDecompressedData(NSData *_Nonnull data, FxGripCompression compression, NSUInteger uncompressedLength);
 
 /*! The error domain for a malformed FxGrip compression envelope. */
 extern NSString *_Nonnull const FxGripCompressionErrorDomain;
@@ -189,7 +189,7 @@ extern const NSUInteger FxGripCompressionEnvelopeThresholdDefault;
 				consumer that never compresses stays byte-identical to its input, so an
 				uncompressed payload matches a pre-envelope one on the wire.
 */
-NSData *_Nonnull FxGripEnvelopeCompressedData(NSData *_Nonnull data, FxGripCompression compression, NSUInteger minimumLength);
+FOUNDATION_EXPORT NSData *_Nonnull FxGripEnvelopeCompressedData(NSData *_Nonnull data, FxGripCompression compression, NSUInteger minimumLength);
 
 /*!
 	@function   FxGripEnvelopeDecompressedData
@@ -200,6 +200,6 @@ NSData *_Nonnull FxGripEnvelopeCompressedData(NSData *_Nonnull data, FxGripCompr
 				passes through. A truncated or corrupt envelope returns nil and sets `error`
 				in FxGripCompressionErrorDomain.
 */
-NSData *_Nullable FxGripEnvelopeDecompressedData(NSData *_Nonnull data, NSError *_Nullable *_Nullable error);
+FOUNDATION_EXPORT NSData *_Nullable FxGripEnvelopeDecompressedData(NSData *_Nonnull data, NSError *_Nullable *_Nullable error);
 
 #endif /* FxGripImageCompression_h */

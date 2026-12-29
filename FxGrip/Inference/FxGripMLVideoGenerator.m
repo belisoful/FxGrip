@@ -12,6 +12,7 @@
 */
 
 #import "FxGripMLVideoGenerator.h"
+#import "FxGripMLImageEffectInternal.h"
 #import "FxGrip_ARC.h"
 
 /*!
@@ -71,10 +72,18 @@
 	if (self.generationState == FxGripMLVideoStateReady && clipURL != nil) {
 		NSError *frameError = nil;
 		if ([self renderFrameFromGeneratedClip:clipURL
+									sourceTile:nil
 							 toDestinationTile:destinationTile
+								   pluginCoder:self.fxg_renderContext.pluginCoder
 										atTime:time
 										 error:&frameError]) {
 			return YES;
+		}
+		if (frameError != nil) {
+			if (outError != NULL) {
+				*outError = frameError;
+			}
+			return NO;
 		}
 	}
 	return [self writePlaceholderToDestinationTile:destinationTile atTime:time error:outError];

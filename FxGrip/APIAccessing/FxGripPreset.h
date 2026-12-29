@@ -63,6 +63,7 @@
 #define kFxGripPresetKey_Category		@"FxGripPresetCategory"
 #define kFxGripPresetKey_Thumbnail		@"FxGripPresetThumbnail"
 #define kFxGripPresetKey_Preview		@"FxGripPresetPreview"
+#define kFxGripPresetKey_ReplacesValues	@"FxGripPresetReplacesValues"
 
 /*! The framework names of the siblings whose files hold angles in degrees and points in pixels. */
 #define kFxGripPresetFramework_AEGrip	@"AEGrip"
@@ -132,12 +133,22 @@
 	/*! The preview movie, as a path relative to the media folder. */
 	@property (copy, nullable) NSString *previewPath;
 
+	/*! YES when a custom value of the preset takes the place of the parameter's. NO, the
+		default, merges it, so the preset may carry a part of the value. A preset made by
+		generatePreset:fromLabel: holds whole values and replaces. */
+	@property (assign) BOOL replacesCustomValues;
+
 	/*! The file the preset was read from, or nil for a preset built in memory. The file
 		form does not carry it. */
 	@property (copy, nullable) NSURL *fileURL;
 	/*! The folder that holds the preset's media. Defaults to the folder of `fileURL`. The
 		file form does not carry it. */
 	@property (copy, nullable, nonatomic) NSURL *mediaDirectoryURL;
+
+	/*! Where the pictures are looked for next, by their file names alone. A preset of the plug-in's
+		record names the bundle's Resources folder here, because an Xcode project may copy resources
+		without their folders. */
+	@property (copy, nullable, nonatomic) NSURL *flatMediaDirectoryURL;
 
 /*! The file extensions a thumbnail image may carry, in lookup order. */
 + (nonnull NSArray<NSString*>*)thumbnailFileExtensions;
@@ -228,12 +239,32 @@
 
 	Encodings: RGBA and RGB are dictionaries of `red`/`green`/`blue` with an
 	optional `alpha`; Point is `x`/`y`; String and FontMenu are strings;
-	Toggle, Int, and Menu are numbers; Custom is a dictionary that merges
-	recursively into the parameter's current value so a preset may carry a
-	subset; every other type takes a number as a float.
+	Toggle, Int, and Menu are numbers; every other type takes a number as a float.
+	A parameter of an FxGrip control or of the plug-in's own class takes the
+	encoding of its host control, so a presets menu is a Menu, and each subclass
+	of FxGripCustomParameter is a Custom.
+
+	A Custom value is a dictionary that merges recursively into the parameter's
+	current value, so a preset may carry a subset. The merged value keeps the class
+	of the current one. Any other value replaces the current one, and passes
+	`customValueWithPropertyList:` of the parameter's class first.
 	@result     YES when the value is written.
 */
 + (BOOL)setParameterValue:(nonnull id)value toParameter:(FxParameterId)parameterID atTime:(CMTime)time withAPI:(nonnull id<FxParameterSettingAPI_v5>)setterAPI;
+
+/*!
+	@method     setParameterValue:toParameter:atTime:replacing:withAPI:
+	@abstract   Writes one encoded preset value, merging or replacing a custom value.
+	@param      value       The encoded value.
+	@param      parameterID The parameter to write.
+	@param      time        The time to write at.
+	@param      replacing   YES puts a dictionary in place of the custom value that is there. NO merges it.
+	@param      setterAPI   The FxGrip setting wrapper.
+	@discussion Introduced in FxGrip 0.1.0. See setParameterValue:toParameter:atTime:withAPI: for
+				the encodings.
+	@result     YES when the value is written.
+*/
++ (BOOL)setParameterValue:(nonnull id)value toParameter:(FxParameterId)parameterID atTime:(CMTime)time replacing:(BOOL)replacing withAPI:(nonnull id<FxParameterSettingAPI_v5>)setterAPI;
 
 /*!
 	@method     getParameterValue:toParameter:atTime:withAPI:

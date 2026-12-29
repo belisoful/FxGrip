@@ -31,6 +31,8 @@ typedef NS_ENUM(NSUInteger, FxGripBlendMode) {
 	FxGripBlendModeStraightOver,
 	/*! Adds a premultiplied fragment's color to the target. The alpha combines as in source-over, so it stays within 1. */
 	FxGripBlendModeAdd,
+	/*! Keeps the greater of the fragment and the target in each component, for a silhouette that several draws build up. */
+	FxGripBlendModeMaximum,
 };
 
 /*!

@@ -22,8 +22,8 @@
 @synthesize addedToEffect = _addedToEffect;
 @synthesize parameterCurrentFlags = _parameterCurrentFlags;
 
-// The center holds selector observers weakly; the effect's parameters dictionary keeps
-// the parameter alive, and dealloc removes the registrations.
+// The center holds selector observers weakly, and the effect's parameters dictionary keeps
+// the parameter alive.
 - (void)installNotifications
 {
 	[self.effect.notifier addObserver:self selector:@selector(notifyGetFlagsPre:) name:FxGripNotifyAPI_ParameterGetFlagsPreName object:self.effect];

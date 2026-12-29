@@ -28,34 +28,34 @@
 NS_ASSUME_NONNULL_BEGIN
 
 /*! The Rec.709 or Rec.2020 luminance weights (the CIE Y row) for the primaries. */
-simd_float3 FxGripLuminanceWeights(FxColorPrimaries primaries);
+FOUNDATION_EXPORT simd_float3 FxGripLuminanceWeights(FxColorPrimaries primaries);
 
 /*! The RGB-to-CIE-XYZ matrix for the primaries, D65 white. */
-simd_float3x3 FxGripRGBToXYZMatrix(FxColorPrimaries primaries);
+FOUNDATION_EXPORT simd_float3x3 FxGripRGBToXYZMatrix(FxColorPrimaries primaries);
 
 /*! The CIE-XYZ-to-RGB matrix for the primaries, D65 white. */
-simd_float3x3 FxGripXYZToRGBMatrix(FxColorPrimaries primaries);
+FOUNDATION_EXPORT simd_float3x3 FxGripXYZToRGBMatrix(FxColorPrimaries primaries);
 
 /*! The matrix converting linear RGB in the `from` gamut to linear RGB in the `to` gamut. Equal
 	primaries give the identity. */
-simd_float3x3 FxGripGamutConversionMatrix(FxColorPrimaries from, FxColorPrimaries to);
+FOUNDATION_EXPORT simd_float3x3 FxGripGamutConversionMatrix(FxColorPrimaries from, FxColorPrimaries to);
 
 /*! A matrix from nine row-major components, returned in simd's column-major layout. */
-simd_float3x3 FxGripColorMatrixMakeRowMajor(float m00, float m01, float m02,
+FOUNDATION_EXPORT simd_float3x3 FxGripColorMatrixMakeRowMajor(float m00, float m01, float m02,
 											float m10, float m11, float m12,
 											float m20, float m21, float m22);
 
 /*! The sRGB electro-optical transfer: a gamma-encoded component to linear. */
-float FxGripSRGBToLinear(float encoded);
+FOUNDATION_EXPORT float FxGripSRGBToLinear(float encoded);
 
 /*! The sRGB opto-electronic transfer: a linear component to gamma-encoded. */
-float FxGripLinearToSRGB(float linear);
+FOUNDATION_EXPORT float FxGripLinearToSRGB(float linear);
 
 /*! Encodes a matrix as nine packed floats under key. */
-void FxGripEncodeColorMatrix(simd_float3x3 matrix, NSCoder *coder, NSString *key);
+FOUNDATION_EXPORT void FxGripEncodeColorMatrix(simd_float3x3 matrix, NSCoder *coder, NSString *key);
 
 /*! Decodes a matrix written by FxGripEncodeColorMatrix; the identity when the key is absent. */
-simd_float3x3 FxGripDecodeColorMatrix(NSCoder *coder, NSString *key);
+FOUNDATION_EXPORT simd_float3x3 FxGripDecodeColorMatrix(NSCoder *coder, NSString *key);
 
 NS_ASSUME_NONNULL_END
 

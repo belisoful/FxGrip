@@ -93,9 +93,38 @@ NS_ASSUME_NONNULL_BEGIN
 /*! The result output name the destination image is read from. Defaults to "image". */
 - (NSString *)outputImageName;
 
-/*! The scalar controls passed to the backend for a frame. Defaults to an empty dictionary;
-	a subclass reads its parameters and returns seed, strength, and similar. */
+/*!
+	@method     inferenceParametersAtTime:
+	@abstract   The scalar controls passed to the backend for a frame. Defaults to an empty dictionary.
+	@discussion Introduced in FxGrip 0.1.0. A subclass reads its parameters and returns seed, strength,
+				and similar. pluginCoder:atTime:quality:error: calls this while the parameters can be
+				read, and the plug-in state carries the result to the render. The state carries
+				strings, numbers, data, dates, URLs, nulls, and arrays and dictionaries of them. With
+				any other value, or when a subclass encodes its state without calling super, the
+				render calls this method itself, where no parameter can be read.
+*/
 - (NSDictionary<NSString *, id> *)inferenceParametersAtTime:(CMTime)time;
+
+/*!
+	@method     fitsOutput
+	@abstract   Whether the output is stretched over the region it was made for. Defaults to NO.
+	@discussion Introduced in FxGrip 0.1.0. A model often has an image size of its own. With YES the
+				default writeImageOutput:toDestinationTile:atTime:error: draws the output with
+				bilinear filtering over the source tile, or over the whole image in a generator, and
+				each destination tile shows its part. With NO it copies the output texel for texel
+				from the corner of the tile.
+*/
+- (BOOL)fitsOutput;
+
+/*!
+	@method     inputMarginForParameters:
+	@abstract   How far the model reads around the destination tile, in image-space units. Defaults to 0.
+	@param      parameters  The inference parameters the plug-in state carries.
+	@discussion Introduced in FxGrip 0.1.0. The source tile grows by the margin on each side and stays
+				inside the source image. The output covers that larger tile, at any size, and is drawn
+				over it as fitsOutput describes, so a blur meets no seam between tiles.
+*/
+- (double)inputMarginForParameters:(NSDictionary<NSString *, id> *)parameters;
 
 /*!
 	@method     imageInputForSourceTile:atTime:error:
@@ -110,8 +139,9 @@ NS_ASSUME_NONNULL_BEGIN
 /*!
 	@method     writeImageOutput:toDestinationTile:atTime:error:
 	@abstract   Writes the backend's image output into the destination tile; NO on failure.
-	@discussion The default expects an id<MTLTexture> and blits it into the destination tile's
-				texture. Override to accept the representation imageInputForSourceTile: produces.
+	@discussion The default expects an id<MTLTexture> and copies it into the destination tile's
+				texture, or draws it there when the output fits its region, see fitsOutput. Override to
+				accept the representation imageInputForSourceTile: produces.
 */
 - (BOOL)writeImageOutput:(id)output
 	   toDestinationTile:(nullable FxImageTile *)destinationTile

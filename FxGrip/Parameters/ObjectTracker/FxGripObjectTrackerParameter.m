@@ -13,6 +13,7 @@
 
 #import "FxGripObjectTrackerParameter.h"
 #import "FxGripObjectTrackerView.h"
+#import "FxGripParameter+Protected.h"
 #import "FxGripTileableEffect.h"
 #import "NSDictionary+FxGripTileableEffect.h"
 #import "FxGripObjectTracker.h"
@@ -141,7 +142,6 @@
 	FxGripObjectTrackerView *view = [[FxGripObjectTrackerView alloc] initWithFrame:NSMakeRect(0, 0, 240, 134)];
 	view.parameterEffect = self.effect;
 	view.parameterID = self.parameterID;
-	// The host pushes the live value after attaching; seed from the declared configuration.
 	[view updateFromCustomData:[self.class trackerDataFromDeclared:_data.parameterDefaultValue]];
 	return view;
 }
@@ -266,9 +266,15 @@
 	_analysisNeedsSeed = NO;
 }
 
-// Bakes the tracked center and anchor points as keyframes across the analyzed frames. The
-// corner points are the manual region and are left untouched. Requires a valid frame duration
-// to place the keyframes in time.
+/*!
+	@method		publishLinkedPoints
+	@abstract	Bakes the tracked center, angle, and anchor points as keyframes across the analyzed frames.
+	@discussion	Introduced in FxGrip 0.1.0. The corner points are the manual region and are left
+				untouched. The pass needs a valid frame duration to place the keyframes in time. Each
+				frame gets a keyframe through FxKeyframeAPI_v3, and the setting API writes its value,
+				because a keyframe carries none. A keyframe at another time stays. On a host without the
+				keyframe API the values alone are written. The whole edit is one undo step where the host
+				has an undo API. */
 - (void)publishLinkedPoints
 {
 	if (!CMTIME_IS_VALID(_analysisFrameDuration)) {
@@ -282,6 +288,8 @@
 	}
 	NSInteger seedFrame = _analysisWorkingData.seedFrame;
 	id<FxParameterSettingAPI_v5> setter = self.effect.apiManager.paramSetAPIv5;
+	id<FxUndoAPI> undoAPI = self.effect.apiManager.undoAPIv1;
+	BOOL grouped = [undoAPI startUndoGroup:@"Track Object"];
 
 	for (NSNumber *frameNumber in _analysisWorkingData.sampleFrameIndexes) {
 		NSInteger frame = frameNumber.integerValue;
@@ -290,12 +298,14 @@
 		if (angleID != 0) {
 			FxGripObjectTrackerTransform transform = {0};
 			if ([_analysisWorkingData transform:&transform atFrame:frame]) {
+				FxGripParameterAddKeyframe(self.effect, (FxParameterId)angleID, time);
 				[setter setFloatValue:transform.rotation * 180.0 / M_PI toParameter:(UInt32)angleID atTime:time];
 			}
 		}
 		if (centerID != 0) {
 			CGPoint center = CGPointZero;
 			if ([_analysisWorkingData cornerBoxAtFrame:frame lowerLeft:NULL upperRight:NULL center:&center]) {
+				FxGripParameterAddKeyframe(self.effect, (FxParameterId)centerID, time);
 				[setter setXValue:center.x YValue:center.y toParameter:(UInt32)centerID atTime:time];
 			}
 		}
@@ -310,9 +320,13 @@
 										  initialAnchor:CGPointMake(start.x, start.y)
 											  seedFrame:seedFrame
 											   outPoint:&out]) {
+				FxGripParameterAddKeyframe(self.effect, (FxParameterId)anchor.unsignedIntegerValue, time);
 				[setter setXValue:out.x YValue:out.y toParameter:(UInt32)anchor.integerValue atTime:time];
 			}
 		}
+	}
+	if (grouped) {
+		[undoAPI endUndoGroup];
 	}
 }
 

@@ -115,6 +115,23 @@ static NSString *const kClientTestPlugin = @"CCCCCCCC-1111-2222-3333-44444444444
 	XCTAssertNotNil(error);
 }
 
+/*! @abstract A preset goes to one instance or to every instance of a plug-in. */
+- (void)testSendingAPreset
+{
+	FxGripWorkflowInstanceRecord *instance = [self recordWithSession:7 age:0];
+	FxGripPreset *preset = [[FxGripPreset alloc] init];
+	preset.name = @"Warm";
+	preset.parameterValues = @{ @"2": @0.75 };
+	NSError *error = nil;
+	FxGripWorkflowMessage *addressed = [self.client sendPreset:preset toInstance:instance error:&error];
+	XCTAssertEqual(addressed.sessionID, (UInt64)7, @"%@", error);
+	XCTAssertEqualObjects(addressed.sender, @"com.example.ext");
+	XCTAssertEqualObjects(addressed.preset.name, @"Warm");
+	FxGripWorkflowMessage *broadcast = [self.client sendPreset:preset toPluginUUID:kClientTestPlugin error:&error];
+	XCTAssertEqual(broadcast.sessionID, (UInt64)0);
+	XCTAssertEqual([self.mailbox inboxMessagesForPluginUUID:kClientTestPlugin].count, (NSUInteger)2);
+}
+
 - (void)testExports
 {
 	[self.mailbox publishDocument:self.document fromPluginUUID:kClientTestPlugin sessionID:1 name:@"Capture" error:NULL];

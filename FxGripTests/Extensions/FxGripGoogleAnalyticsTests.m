@@ -22,8 +22,6 @@
 @interface FxGripGoogleAnalytics (FxGripGATestAccess)
 - (void)captureEvent:(nonnull NSNotification *)notification;
 - (void)logWithName:(nonnull NSString *)eventName parameters:(nullable NSDictionary *)parameters;
-- (nonnull NSPredicate *)addCaptureEvent:(nonnull NSNotificationName)name;
-- (nonnull NSPredicate *)addCaptureEvent:(nonnull NSNotificationName)name outcome:(BOOL)outcome;
 @end
 
 /*! A plugin dictionary the NSDictionary(FxGripTileableEffect) plugin accessors accept. */
@@ -102,6 +100,22 @@ static NSNotificationCenter *FxGripGATestMakePriorityCenter(void)
 @property (nonatomic, strong) NSNotificationCenter *notifier;
 @property (nonatomic, copy) NSString *pluginUUID;
 @property (nonatomic, copy) NSString *pluginDisplayName;
+@property (nonatomic, copy) NSString *gaIdentifier;
+@end
+
+/*! Keeps the events it is given. */
+@interface FxGripGATestSink : NSObject <FxGripTelemetrySink>
+@property (nonatomic, strong) NSMutableArray<NSDictionary *> *events;
+@end
+
+@implementation FxGripGATestSink
+
+- (void)logEvent:(NSString *)name parameters:(NSDictionary<NSString *, id> *)parameters
+{
+	self.events = self.events ?: [NSMutableArray array];
+	[self.events addObject:@{@"name": name, @"parameters": parameters}];
+}
+
 @end
 
 @implementation FxGripGATestStubEffect
@@ -111,6 +125,8 @@ static NSNotificationCenter *FxGripGATestMakePriorityCenter(void)
 	// The stub plays the full effect; rich reads route back to it, as the old cast did.
 	return self;
 }
+
+- (BOOL)isGoogleAnalyticsInstalled { return self.gaIdentifier.length > 0; }
 
 - (instancetype)init
 {
@@ -350,6 +366,20 @@ static NSNotificationCenter *FxGripGATestMakePriorityCenter(void)
 	XCTAssertEqualObjects(self.analytics.loggedEvents, (@[@"Allowed"]));
 }
 
+/*! @abstract The name rule with the lower priority value decides, whatever the order it was added in. */
+- (void)testTheLowerPriorityValueOfANameRuleDecides
+{
+	[self.analytics addCaptureEvent:@"Timed*" outcome:YES priority:5];
+	[self.analytics addCaptureEvent:@"-TimedOut" priority:1];
+	[self captureEventNamed:@"TimedOut"];
+	[self captureEventNamed:@"TimedIn"];
+	XCTAssertEqualObjects(self.analytics.loggedEvents, (@[@"TimedIn"]));
+
+	[self.analytics addCaptureEvent:@"+TimedOut" priority:-1];
+	[self captureEventNamed:@"TimedOut"];
+	XCTAssertEqualObjects(self.analytics.loggedEvents, (@[@"TimedIn", @"TimedOut"]));
+}
+
 #pragma mark The logger
 
 /*! @abstract The logger is inert without a measurement identifier and stays inert with one when Firebase is absent. */
@@ -365,6 +395,47 @@ static NSNotificationCenter *FxGripGATestMakePriorityCenter(void)
 	// FIRAnalytics is resolved by name; the test process links no Firebase, so the call is
 	// a no-op rather than a crash.
 	XCTAssertNoThrow([analytics logWithName:@"Event" parameters:@{@"a": @1}]);
+}
+
+/*! @abstract A sink receives the events the rules accept, with no Firebase and no identifier. */
+- (void)testASinkReceivesTheAcceptedEvents
+{
+	FxGripGoogleAnalytics *analytics = [FxGripGoogleAnalytics.alloc init];
+	self.effect.pluginUUID = nil;
+	[analytics extLoadWithEffect:(id)self.effect];
+	FxGripGATestSink *sink = [FxGripGATestSink.alloc init];
+	[analytics addSink:sink];
+	[analytics addSink:sink];
+	XCTAssertEqual(analytics.sinks.count, (NSUInteger)1);
+	analytics.eventLatchInterval = 0;
+	[analytics addCaptureRule:@"name LIKE %@" outcome:1, @"Allowed"];
+	NSDictionary *changed = @{FxGripTileableEffectParameterChangedIDKey: @7};
+	[analytics captureEvent:[NSNotification notificationWithName:@"Allowed" object:self.effect userInfo:changed]];
+	[analytics captureEvent:[NSNotification notificationWithName:@"Other" object:self.effect userInfo:nil]];
+	XCTAssertEqual(sink.events.count, (NSUInteger)1);
+	XCTAssertEqualObjects(sink.events.firstObject[@"name"], @"Allowed");
+	XCTAssertEqualObjects(sink.events.firstObject[@"parameters"][@"Parameter ID"], @7);
+	XCTAssertEqualObjects(sink.events.firstObject[@"parameters"][@"Plugin Name"], @"Test Plugin");
+	[analytics removeSink:sink];
+	[analytics captureEvent:[NSNotification notificationWithName:@"Allowed" object:self.effect userInfo:nil]];
+	XCTAssertEqual(sink.events.count, (NSUInteger)1);
+}
+
+/*! @abstract The identifier of the record reaches the extension, and one that is set in code stays. */
+- (void)testTheRecordsIdentifierReachesTheExtension
+{
+	self.effect.gaIdentifier = @"G-RECORD";
+	FxGripGoogleAnalytics *analytics = [FxGripGoogleAnalytics.alloc init];
+	[analytics extLoadWithEffect:(id)self.effect];
+	NSNotification *note = [NSNotification notificationWithName:FxGripTileableEffectInitName object:self.effect];
+	[analytics extInit:note];
+	XCTAssertEqualObjects(analytics.measurementID, @"G-RECORD");
+
+	analytics = [FxGripGoogleAnalytics.alloc init];
+	[analytics extLoadWithEffect:(id)self.effect];
+	analytics.measurementID = @"G-CODE";
+	[analytics extInit:note];
+	XCTAssertEqualObjects(analytics.measurementID, @"G-CODE");
 }
 
 #pragma mark The effect-side accessors

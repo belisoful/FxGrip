@@ -59,6 +59,9 @@ resolves against that layout. The commands are:
   match.
 - toggle all → hides both the activator control and the menu, leaving the activator as a
   Motion-riggable switch that still drives the menu's visibility.
+- license → holds a license status in place of the provider's: licensed, trial, expired, or unlicensed.
+  The first row gives the status back to the provider. The rows are there when the effect has the
+  <doc:Licensing> extension and FxGrip is a DEBUG build. The status lasts as long as the instance.
 - remove debug → leaves unhide mode, then removes the activator and the debug menu parameters.
 
 The activator reveals the menu directly in the parameter-changed handler, not through its

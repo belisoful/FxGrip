@@ -121,6 +121,15 @@
 	[self.effect.apiManager.paramSetAPIv5 setFloatValue:value toParameter:self.parameterID atTime:time];
 }
 
+/*! @abstract Adds a keyframe at the time when asked to, and writes the slider value there. */
+- (void)setValue:(double)value atTime:(CMTime)time addingKey:(BOOL)addingKey
+{
+	if (addingKey) {
+		[self addKeyframeAtTime:time];
+	}
+	[self setValue:value atTime:time];
+}
+
 
 /*!
 	@method		encodeWithCoder:

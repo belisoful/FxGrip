@@ -12,9 +12,12 @@
 #import "FxGripRegression.h"
 #import "FxGripTileableEffect.h"
 #import "FxGripTileableEffect+Extensions.h"
+#import "FxGripTileableEffect+Notifications.h"
 #import "NSDictionary+FxGripTileableEffect.h"
 
+#import "FxGripDynamicParameterAPI_v4.h"
 #import <BEFoundation/NSString+BExtension.h>
+#import <BEFoundation/NSNotification+MutableUserInfo.h>
 
 /*!
 	@abstract   Validates a plugin's plist properties at load time.
@@ -23,7 +26,8 @@
 				- the plist UUID string parses as a UUID and the effect's resolved pluginUUID
 				  is present;
 				- the version is an integer Number, warning when it is a digit String and
-				  reporting an error for any other value.
+				  reporting an error for any other value;
+				- the parameter records of the effect and its extensions.
 */
 @implementation FxGripRegression
 
@@ -44,6 +48,52 @@
 	[self validatePluginVersion:effect];
 
 	return YES;
+}
+
+/*! The records are checked after every other extension added its own. */
+- (NSInteger)ncPriority:(nullable NSNotificationName)aName
+{
+	NSInteger priority = [super ncPriority:aName];
+	return [aName isEqualToString:FxGripTileableEffectAddParametersName] ? priority + 1000 : priority;
+}
+
+- (void)extAddParameters:(nonnull NSNotification *)notification
+{
+	for (NSString *problem in [self.class problemsOfParameters:notification.userInfo.fxEffectParameters ?: @[]]) {
+		NSLog(@"🚨 Plugin UUID %@: %@", self.effect.pluginUUID, problem);
+	}
+}
+
++ (nonnull NSArray<NSString*> *)problemsOfParameters:(nonnull NSArray<NSDictionary*> *)parameters
+{
+	NSMutableArray<NSString*> *problems = [NSMutableArray array];
+	NSMutableDictionary<NSNumber*, NSDictionary*> *records = [NSMutableDictionary dictionaryWithCapacity:parameters.count];
+	for (NSDictionary *parameter in parameters) {
+		NSNumber *pid = parameter[kFxParameterProperty_Id];
+		NSString *name = [NSString stringWithFormat:@"parameter %@ \"%@\"", pid, parameter[kFxParameterProperty_Name]];
+		if (![pid isKindOfClass:NSNumber.class] || pid.longLongValue < 1 || pid.longLongValue > kFxParameterId_Maximum) {
+			[problems addObject:[name stringByAppendingFormat:@" has an ID outside 1 to %d.", kFxParameterId_Maximum]];
+			continue;
+		}
+		if (![parameter[kFxParameterProperty_Name] isKindOfClass:NSString.class]) {
+			[problems addObject:[name stringByAppendingString:@" has no name."]];
+		}
+		if (records[pid] != nil) {
+			[problems addObject:[name stringByAppendingFormat:@" has the ID of \"%@\", so only the later record counts.", records[pid][kFxParameterProperty_Name]]];
+		}
+		records[pid] = parameter;
+	}
+	for (NSDictionary *parameter in parameters) {
+		NSNumber *parent = parameter[kFxParameterProperty_ParentId];
+		if (![parent isKindOfClass:NSNumber.class] || parent.unsignedIntValue == kFxParameterId_TopLevelGroup) {
+			continue;
+		}
+		if (records[parent] == nil || records[parent].parameterType != FxParameterType_Group) {
+			[problems addObject:[NSString stringWithFormat:@"parameter %@ \"%@\" has the parent %@, which is no group. The parameter is not created.",
+								 parameter[kFxParameterProperty_Id], parameter[kFxParameterProperty_Name], parent]];
+		}
+	}
+	return problems;
 }
 
 /*! Reports when either the plist UUID string does not parse or the resolved pluginUUID is

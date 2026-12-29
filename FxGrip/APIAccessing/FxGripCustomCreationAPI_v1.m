@@ -34,14 +34,18 @@
 #import "FxGripLiveImage.h"
 #import "FxGrip_ARC.h"
 
+@protocol FxGripRecordAdding <NSObject>
+- (BOOL)fxg_addParameterRecord:(NSDictionary *)record ofClass:(Class)parameterClass;
+@end
+
 /*!
 	@abstract	Creates FxGrip's custom parameters in the style of Apple's creation APIs.
 	@discussion	Introduced in FxGrip 0.1.0. Registers each control through its parameter class on
-				the retained effect host. initWithEffect: returns nil when the effect is nil.
+				the effect host, which it holds weakly. initWithEffect: returns nil when the effect is nil.
 */
 @implementation FxGripCustomCreationAPI_v1
 {
-	id<FxGripEffectHost> _effect;
+	__weak id<FxGripEffectHost> _effect;
 }
 
 - (nullable instancetype)initWithEffect:(id<FxGripEffectHost>)effect
@@ -77,6 +81,10 @@
 	}];
 	if (defaultValue != nil) {
 		parameter[kFxParameterProperty_Default] = defaultValue;
+	}
+	// The effect builds the parameter object from what the host reports, which is a plain custom parameter.
+	if ([_effect respondsToSelector:@selector(fxg_addParameterRecord:ofClass:)]) {
+		return [(id<FxGripRecordAdding>)_effect fxg_addParameterRecord:parameter ofClass:parameterClass];
 	}
 	return [parameterClass addParameter:parameter toEffect:_effect];
 }

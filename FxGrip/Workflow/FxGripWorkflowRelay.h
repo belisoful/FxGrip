@@ -40,6 +40,11 @@ NS_ASSUME_NONNULL_BEGIN
 #define kFxGripWorkflowProperty_Keyframes			@"keyframes"
 /*! Number: seconds a broadcast stays in the inbox; 0 leaves removal to the sender. Default 60. */
 #define kFxGripWorkflowProperty_BroadcastLifetime	@"broadcastLifetime"
+/*! String: a mailbox folder in place of the App Group's, as ``FxGripWorkflowMailbox/initWithFolder:``
+	takes it. */
+#define kFxGripWorkflowProperty_Folder				@"folder"
+/*! Number: a Status parameter that shows the link's state. */
+#define kFxGripWorkflowProperty_StatusParameterID	@"statusParameterID"
 
 /*!
 	@enum       FxGripWorkflowLinkStatus
@@ -47,7 +52,7 @@ NS_ASSUME_NONNULL_BEGIN
 	@discussion Introduced in FxGrip 0.1.0.
 */
 typedef NS_ENUM(NSInteger, FxGripWorkflowLinkStatus) {
-	/*! The process has no App Group container, so there is no mailbox. */
+	/*! The process has no App Group container and the record names no folder, so there is no mailbox. */
 	FxGripWorkflowLinkStatusUnavailable = 0,
 	/*! The mailbox exists; no workflow extension has reported itself recently. */
 	FxGripWorkflowLinkStatusIdle,
@@ -57,7 +62,7 @@ typedef NS_ENUM(NSInteger, FxGripWorkflowLinkStatus) {
 
 /*! The extension key under which the effect stores the relay. */
 FOUNDATION_EXPORT NSString *const FxGripWorkflowRelayExtensionKey;
-/*! Posted on the effect's notifier after the relay applies a document. The userInfo carries the
+/*! Posted on the effect's notifier after the relay applies a document or a preset. The userInfo carries the
 	message identifier under `FxGripWorkflowRelayMessageIdentifierKey`. */
 FOUNDATION_EXPORT NSNotificationName const FxGripWorkflowRelayDidApplyDocumentName;
 /*! Posted on the effect's notifier when the link status changes. The userInfo carries the status
@@ -71,6 +76,10 @@ FOUNDATION_EXPORT NSString *const FxGripWorkflowRelayStatusKey;
 /*! Decides whether the relay applies an inbox document; NO leaves the message in place, and the
 	relay asks again at the next mailbox change. */
 typedef BOOL (^FxGripWorkflowDocumentHandler)(FxGripFCPXMLDocument *document, FxGripWorkflowMessage *message);
+
+/*! Decides whether the relay applies an inbox preset; NO leaves the message in place, and the
+	relay asks again at the next mailbox change. */
+typedef BOOL (^FxGripWorkflowPresetHandler)(FxGripPreset *preset, FxGripWorkflowMessage *message);
 
 /*!
 	@class      FxGripWorkflowRelay
@@ -107,6 +116,12 @@ typedef BOOL (^FxGripWorkflowDocumentHandler)(FxGripFCPXMLDocument *document, Fx
 @property (readwrite) NSTimeInterval broadcastLifetime;
 /*! A handler that vets each inbox document before it applies, or nil to apply every one. */
 @property (readwrite, copy, nullable) FxGripWorkflowDocumentHandler documentHandler;
+/*! A handler that vets each inbox preset before it applies, or nil to apply every one. */
+@property (readwrite, copy, nullable) FxGripWorkflowPresetHandler presetHandler;
+/*! A Status parameter the relay keeps at the link's state, or 0 for none. The dot is gray without a
+	mailbox, yellow while no extension is present, and green while one is. The relay writes it out
+	of band on the main queue, and only when it shows something else. The plugin property sets it. */
+@property (readwrite) FxParameterId statusParameterID;
 
 /*! Registers the instance, starts the heartbeat, and watches the inbox. */
 - (void)extAddedToDocument:(NSNotification *)notification;
@@ -115,8 +130,8 @@ typedef BOOL (^FxGripWorkflowDocumentHandler)(FxGripFCPXMLDocument *document, Fx
 
 /*!
 	@method     processInbox
-	@abstract   Applies the pending inbox documents for this instance.
-	@discussion Runs the apply out of band on the main thread; call it from the main thread. An
+	@abstract   Applies the pending inbox documents and presets for this instance.
+	@discussion A preset applies through the presets API, which refuses one of another plug-in. Runs the apply out of band on the main thread; call it from the main thread. An
 				addressed message is removed after its one attempt. A broadcast stays in the inbox
 				for the other instances, and this instance attempts it once. A broadcast that waits
 				in the inbox when the instance registers is for the instances already live, so this
@@ -152,7 +167,8 @@ typedef BOOL (^FxGripWorkflowDocumentHandler)(FxGripFCPXMLDocument *document, Fx
 @property (readonly, nullable, nonatomic) FxGripWorkflowRelay *workflowRelay;
 /*! YES when the plug-in opts into the relay through the `workflow` plugin property. */
 @property (readonly, nonatomic) BOOL isWorkflowEnabled;
-/*! Creates the relay for the loader to install. */
+/*! Creates the relay for the loader to install, over the folder the `workflow` property names or
+	else over the shared mailbox. */
 - (FxGripWorkflowRelay *)newWorkflowRelay;
 /*! The FCPXML API, vended by the API manager. */
 @property (readonly, nullable, nonatomic) id<FxGripFCPXMLAPI_v1> fcpxmlAPI;

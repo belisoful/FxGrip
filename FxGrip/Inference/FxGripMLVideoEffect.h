@@ -121,6 +121,34 @@ typedef NS_ENUM(NSInteger, FxGripMLVideoState) {
 							  atTime:(CMTime)time
 							   error:(NSError * _Nullable *)outError;
 
+/*!
+	@method     renderFrameFromGeneratedClip:sourceTile:toDestinationTile:pluginCoder:atTime:error:
+	@abstract   Writes one frame of the generated clip, with the source and the plug-in state at hand.
+	@param      clipURL          The generated movie file.
+	@param      sourceTile       The effect's source; nil in a generator.
+	@param      destinationTile  The tile to write.
+	@param      pluginCoder      The state pluginCoder:atTime:quality:error: encoded. The render can read
+								 no parameter, so a value the frame needs comes from here.
+	@param      time             The render time.
+	@param      outError         Receives the failure.
+	@discussion Introduced in FxGrip 0.1.0. A subclass overrides this in place of
+				renderFrameFromGeneratedClip:toDestinationTile:atTime:error: to blend the clip with
+				the source. The result decides the render as follows:
+
+	- YES → the tile is written.
+	- NO with an error → the render fails with the error.
+	- NO with no error → the source unchanged, or the placeholder in a generator.
+
+	The default calls renderFrameFromGeneratedClip:toDestinationTile:atTime:error: and leaves out
+	its error, so a frame that method refuses falls back.
+*/
+- (BOOL)renderFrameFromGeneratedClip:(NSURL *)clipURL
+						  sourceTile:(nullable FxImageTile *)sourceTile
+				   toDestinationTile:(nullable FxImageTile *)destinationTile
+						 pluginCoder:(nullable NSCoder *)pluginCoder
+							  atTime:(CMTime)time
+							   error:(NSError * _Nullable *)outError;
+
 @end
 
 NS_ASSUME_NONNULL_END

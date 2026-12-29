@@ -484,7 +484,7 @@ static Class FxGripCustomUITestRandomViewClass(void)
 	XCTAssertTrue([FxGripDividerParameter addParameter:config toEffect:(id)self.effect]);
 
 	XCTAssertEqualObjects(NSStringFromClass([self.call[@"default"] class]), @"FxGripDividerData");
-	XCTAssertEqualObjects([self.call[@"default"] valueForKey:@"percentWidth"], @(phi - 1.0));
+	XCTAssertEqualObjects([self.call[@"default"] valueForKey:@"percentWidth"], @(kFxGripPhi - 1.0));
 	XCTAssertEqualObjects([self.call[@"default"] valueForKey:@"marginTop"], @7);
 	XCTAssertEqualObjects([self.call[@"default"] valueForKey:@"marginBottom"], @12);
 }

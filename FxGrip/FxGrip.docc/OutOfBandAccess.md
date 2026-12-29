@@ -13,6 +13,7 @@ FxPlug limits parameter retrieval and setting to certain host callbacks. The par
 An out-of-band context is needed wherever the plug-in reads or writes a parameter from code the host did not call:
 
 - an interactive custom control writes the user's edit back. A switch toggle, a random field edit, and a curve point drag all write from an AppKit callback (see <doc:CustomControls>).
+- a color well in a custom view reports a color from the system's color panel. ``FxGripColorWell`` opens the context itself and groups a drag into one Undo step.
 - a push-button action reads a parameter to start work, or writes a status parameter to report it.
 - a generation or inference hook writes progress into a status or progress parameter from a background queue (see <doc:Inference>).
 
@@ -48,6 +49,11 @@ The accessor's `currentTime` reads the host's current time from the action API. 
 ```
 
 A parameter written under the context is written at that time, so the write lands on the frame the inspector is showing.
+
+## One Undo step
+
+Each access is a step of its own for the user's Undo. A view of an ``FxGripCustomParameter-class`` puts
+the accesses of a drag into one step with `-beginEditNamed:` and `-endEdit`; see <doc:CustomParameterData>.
 
 ## Flush on close
 

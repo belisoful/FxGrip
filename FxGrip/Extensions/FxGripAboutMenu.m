@@ -40,6 +40,7 @@ NSString* const _Nonnull FxGripAboutEntryKindKey = @"kind";
 NSString* const _Nonnull FxGripAboutEntryUrlKey = @"url";
 NSString* const _Nonnull FxGripAboutEntryFallbacksKey = @"fallbacks";
 NSString* const _Nonnull FxGripAboutEntryDisplayIdKey = @"displayId";
+NSString* const _Nonnull FxGripAboutEntryDialogTextKey = @"dialogText";
 
 NSString* const _Nonnull FxGripAboutEntryKindLink = @"link";
 NSString* const _Nonnull FxGripAboutEntryKindSeparator = @"separator";
@@ -58,6 +59,7 @@ typedef NS_ENUM(NSUInteger, FxGripAboutAction) {
 static NSString *const FxGripAboutLayoutLabelKey = @"label";
 static NSString *const FxGripAboutLayoutActionKey = @"action";
 static NSString *const FxGripAboutLayoutURLsKey = @"urls";
+static NSString *const FxGripAboutLayoutTextKey = @"text";
 
 static NSString *const FxGripAboutMenuDefaultName = @"FxGrip::AboutMenu::Name";
 
@@ -208,6 +210,12 @@ static NSString *const FxGripAboutMenuDefaultName = @"FxGrip::AboutMenu::Name";
 			addRow(label, FxGripAboutActionNone, nil);
 		} else if ([kind isEqualToString:FxGripAboutEntryKindDialog]) {
 			addRow(label, FxGripAboutActionDialog, nil);
+			NSString *text = item[FxGripAboutEntryDialogTextKey];
+			if ([text isKindOfClass:NSString.class]) {
+				NSMutableDictionary *entry = [layout.lastObject mutableCopy];
+				entry[FxGripAboutLayoutTextKey] = text;
+				layout[layout.count - 1] = entry.copy;
+			}
 		} else {
 			NSMutableArray<NSString*> *urls = [NSMutableArray array];
 			if ([item[FxGripAboutEntryUrlKey] isKindOfClass:NSString.class] && [item[FxGripAboutEntryUrlKey] length]) {
@@ -322,7 +330,7 @@ static NSString *const FxGripAboutMenuDefaultName = @"FxGrip::AboutMenu::Name";
 	@param		error	Out error for a failed value read.
 	@return		YES when the selection is handled or out of range; NO when the value read fails.
 	@discussion	Introduced in FxGrip 0.1.0. A link row opens its URL chain, a dialog row shows the
-				warning dialog, and a none row does nothing. */
+				entry's text or the warning, and a none row does nothing. */
 - (BOOL)manageAboutMenu:(FxParameterId)paramID
 				 atTime:(CMTime)time
 				  error:(NSError * _Nullable * _Nullable)error
@@ -345,7 +353,7 @@ static NSString *const FxGripAboutMenuDefaultName = @"FxGrip::AboutMenu::Name";
 			[self openAboutURLStrings:entry[FxGripAboutLayoutURLsKey]];
 			break;
 		case FxGripAboutActionDialog:
-			[self showAboutDialogWithText:self.aboutWarningDialogText];
+			[self showAboutDialogWithText:entry[FxGripAboutLayoutTextKey] ?: self.aboutWarningDialogText];
 			break;
 	}
 	return YES;

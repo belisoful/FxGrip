@@ -86,7 +86,13 @@ and drawing. `FxGripPathCubicSegments` resolves each vertex's `interpStyle` into
 control points, `FxGripPathSegmentCount` reports the segment count, and
 `FxGripCubicSegmentPoint` evaluates one `FxGripCubicSegment` at `t`. The
 `FxGripPathData (Geometry)` category converts a stored path directly with
-`copyCubicSegmentsToBuffer:capacity:`.
+`copyCubicSegmentsToBuffer:capacity:`. `flattenedPointsWithSteps:` turns it into a line through points, and
+`FxGripPathFillCoverage` fills that outline with a soft edge, for a mask texture.
+
+A record of the type `pathdata` makes a parameter with a path as its value, which the plug-in and its
+on-screen control own (``FxGripPathDataParameter``). The type `path` is the host's picker of a mask the
+user drew. Motion shows a custom parameter that has no view as a slider, so give such a record the flag
+`hidden`. The render reads both with `-[NSCoder decodePathAtIndex:]`; see <doc:PluginState>.
 
 ## Per-frame data
 
@@ -114,7 +120,9 @@ Files that are left behind go with the media folder.
 
 ## The default value
 
-``FxGripCustomParameter`` creates its parameter with an empty mutable dictionary. A subclass whose
+``FxGripCustomParameter-class`` creates its parameter with the `default` of the record, or with an empty
+mutable dictionary when the record has none. The value has to be of a class the host may decode, so a
+record of the type `custom` names a dictionary, an array, a string, or a number. A subclass whose
 value is an object of its own class returns the first value from
 ``FxGripCustomParameter/defaultCustomValueForParameter:``, and names the class in
 `+customValueClasses` so the host can decode it. The method receives the parameter's configuration,
@@ -136,14 +144,48 @@ so it can build the value from the declared `default`.
 @end
 ```
 
+## Writing and editing a value
+
+`-writeValue:atTime:` writes a value and returns whether the host took it. `-setValue:atTime:` leaves the
+reason in the parameter's `error`.
+
+A view edits a value outside of a host callback. `-beginEditNamed:` opens an Undo step, `-editValue:`
+writes at the host's current time as often as the user moves, and `-endEdit` closes the step. Each write
+is an out-of-band access of its own, so the host shows it at once, and one Undo takes back the whole drag:
+
+```objc
+- (void)mouseDown:(NSEvent *)event    { [self.parameter beginEditNamed:@"Move Box"]; }
+- (void)mouseDragged:(NSEvent *)event { [self.parameter editValue:[self boxForEvent:event]]; }
+- (void)mouseUp:(NSEvent *)event      { [self.parameter endEdit]; }
+```
+
+`editValue:` on its own writes one step. A view holds its parameter weakly, because the effect owns the
+parameter and the host may keep the view longer than the effect.
+
+## Values in presets and records
+
+A property list, as a record or a `.fxpreset` file holds it, has no objects of a plug-in's own class. A
+subclass converts both ways with `+customValueWithPropertyList:` and `+propertyListWithCustomValue:`. The
+defaults return what they are given.
+
 ## Connecting the value, view, and effect
 
 Four protocols connect a custom value to the objects that present it:
 
 - ``FxGripCustomDataClasses`` reports the secure-coding classes the host uses to unarchive the value, through `classesForParameter`.
 - ``FxGripCustomViewData`` keeps back references from a value to its `parameterView` and its owning `parameterEffect`, so the value reads host state while responding to view edits.
-- ``FxGripCustomViewDataDelegate`` is the protocol a custom parameter view adopts. The owner pushes a new value to the view through `updateFromCustomData:`, and the view redraws to match.
+- ``FxGripCustomViewDataDelegate`` is the protocol a custom parameter view adopts. FxGrip hands it a new value through `updateFromCustomData:`, and the view redraws to match.
 - ``FxGripCustomCommonDelegate`` is the shared base class for delegates that route a view's AppKit control callbacks back to the host parameter. A view receives those callbacks outside the host's managed plugin call stack, so the delegate writes through the out-of-band parameter access API.
+
+No host tells a view about a value. FxGrip calls `updateFromCustomData:` on the main thread at three
+moments:
+
+- The parameter changes, also through Undo → the value at the time of the change.
+- The effect sets the value through the setting API → the new value.
+- The host has created the view → the stored value. ``FxGripParameter-class/viewShowsStoredValue``
+  turns this off for a control whose value is its configuration. The section, divider, banner,
+  capsule, web view, video view, and live image controls turn it off, so a new version of a plug-in
+  shows its own titles and pages in an old project.
 
 ## Topics
 
@@ -152,6 +194,10 @@ Four protocols connect a custom value to the objects that present it:
 - ``FxGripDictionary``
 - ``FxGripInterpolatingDictionary``
 - ``FxGripPathData``
+- ``FxGripPathDataParameter``
+- ``FxGripPathFillCoverage``
+- ``kFxGripPathDataKey_Points``
+- ``kFxGripPathDataKey_IsClosed``
 - ``FxGripFrameData``
 
 ### Protocols

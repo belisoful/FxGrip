@@ -41,18 +41,63 @@ BOOL FxGripShaderImagePoint(FxGripShaderGeometry geometry, NSString *key, CGPoin
 
 /*!
 	The map from the image space of a placed image to where the output shows it; NO when the metadata
-	places no image for the tile. A scale of 0 or less, or a missing value, gives a map with no area.
+	places no image for the tile. A single scale of 0 or less, a scale of 0 along x or y, or a missing
+	value gives a map with no area.
 */
 BOOL FxGripShaderPlacementOfTile(FxGripShaderGeometry geometry, FxImageTile *tile, CGAffineTransform *placement);
 
-/*! The union of the sources, the placed images where the output shows them, and the draw areas, in destination pixels. */
+/*! The value of a length that is a number or the key of a float or integer, 0 or more, in image-space units. */
+double FxGripShaderLength(FxGripShaderGeometry geometry, NSString *property);
+
+/*! The rectangle with a margin in image-space units on each side, in the pixels of the tile. An empty rectangle stays empty. */
+FxRect FxGripShaderRectWithMargin(FxRect rect, double margin, FxImageTile *tile);
+
+/*! YES when the metadata declares a margin, in image-space units or in pixels. */
+BOOL FxGripShaderReadsBesidePixel(FxGripShaderMetadata *metadata);
+
+/*! The region of an image that is not placed for a tile rectangle in its pixels: with the declared margins, inside the image. */
+FxRect FxGripShaderReadTileRect(FxGripShaderGeometry geometry, FxImageTile *tile, FxRect tileRect);
+
+/*! The union of the sources, the placed images where the output shows them, and the draw areas, with the
+	border the metadata declares, in destination pixels. An image the metadata keeps from the output adds nothing. */
 FxRect FxGripShaderDestinationImageRect(FxGripShaderGeometry geometry);
 
-/*! The region of a placed image a destination tile shows, in the image's pixels, with a pixel around it for filtering. */
+/*! The region of a placed image a destination tile shows, in the image's pixels, with the declared margins and the
+	2 pixels the cubic filter reads beside a position. */
 FxRect FxGripShaderPlacedTileRect(FxGripShaderGeometry geometry, FxImageTile *tile, CGAffineTransform placement, FxRect destinationTileRect);
 
 /*! The bounds of every draw area in destination pixels; NO when the metadata declares none. */
 BOOL FxGripShaderDrawBounds(FxGripShaderGeometry geometry, FxRect *bounds);
+
+/*! A copy of the values with each value that describes an image set from the tile of that image. */
+FxGripShaderValues *FxGripShaderValuesWithImages(FxGripShaderGeometry geometry);
+
+/*! Fills each value with a `from` list that holds nothing yet from the parameters and values it names. */
+void FxGripShaderComposeValues(FxGripShaderMetadata *metadata, FxGripShaderValues *values);
+
+#pragma mark Frames
+
+/*! One input the frames of a render need: the effect's source clip, or an image parameter, some frames from the render time. */
+typedef struct {
+	NSInteger offset;
+	FxParameterId parameterID;
+} FxGripShaderInput;
+
+/*!
+	The inputs a render needs, as NSValue objects that hold an FxGripShaderInput: the clip at the render time
+	unless `current` is false, then those of each frame in metadata order. A frame with a number for its
+	offset and no image has an input of its own. Any other frame shares an equal input before it.
+*/
+NSArray<NSValue *> *FxGripShaderInputs(FxGripShaderMetadata *metadata, FxGripShaderValues *values);
+
+/*! YES when a frame takes its picture from the image parameter, which then has no other input. */
+BOOL FxGripShaderFramesUseParameter(FxGripShaderMetadata *metadata, FxParameterId parameterID);
+
+/*!
+	The tiles a texture key binds, one for each element: the tile of an image parameter or of each frame a
+	key declares. NSNull stands for a tile the host did not deliver. nil when the key names neither.
+*/
+NSArray *_Nullable FxGripShaderTilesForKey(FxGripShaderMetadata *metadata, FxGripShaderValues *values, NSString *key, NSArray<FxImageTile *> *_Nullable sourceImages);
 
 NS_ASSUME_NONNULL_END
 

@@ -19,13 +19,53 @@
 #import "FxGripOOBParameterAccess.h"
 #import "FxGrip_ARC.h"
 
-static NSMutableDictionary<NSString*, NSMutableArray<NSValue*>*>    *gEffectInstances  = nil;
+/*! One registered effect. The reference reads nil from the moment the effect starts to go, and the
+	address names it for the removal after that. */
+@interface FxGripTrackedInstance : NSObject
+{
+	@public
+	__weak FxGripTileableEffect *effect;
+	void *pointer;
+}
+@end
+
+@implementation FxGripTrackedInstance
+@end
+
+static NSMutableDictionary<NSString*, NSMutableArray<FxGripTrackedInstance*>*>    *gEffectInstances  = nil;
+
+/*! The position of an effect in its bucket, or NSNotFound. Callers hold the lock of the registry. */
+static NSUInteger FxGripInstanceTrackerIndex(NSArray<FxGripTrackedInstance*> *bucket, void *pointer)
+{
+	return [bucket indexOfObjectPassingTest:^BOOL(FxGripTrackedInstance *instance, NSUInteger index, BOOL *stop) {
+		return instance->pointer == pointer;
+	}];
+}
+
+/*! The live effects of a UUID, in the order they were added. The host is asked about them after the
+	lock is released. */
+static NSArray<FxGripTileableEffect*> *FxGripInstanceTrackerLive(NSString *uuid)
+{
+	NSMutableArray<FxGripTileableEffect*> *live = [NSMutableArray array];
+	if (uuid == nil) {
+		return live;
+	}
+	@synchronized (gEffectInstances) {
+		for (FxGripTrackedInstance *instance in gEffectInstances[uuid]) {
+			FxGripTileableEffect *effect = instance->effect;
+			if (effect != nil) {
+				[live addObject:effect];
+			}
+		}
+	}
+	return live;
+}
 
 
 
 /*!
 	@abstract	The extension that maintains the per-UUID registry of live plugin instances.
-	@discussion	Introduced in FxGrip 0.1.0. The registry holds non-retaining pointers and answers
+	@discussion	Introduced in FxGrip 0.1.0. The registry holds weak references and answers
 				sibling and timeline-neighbor queries.
 */
 @implementation FxGripInstanceTracker
@@ -58,11 +98,14 @@ static void FxGripInstanceTrackerRemove(NSString *uuid, void *pointer)
 		return;
 	}
 	@synchronized (gEffectInstances) {
-		NSMutableArray<NSValue*> *bucket = gEffectInstances[uuid];
+		NSMutableArray<FxGripTrackedInstance*> *bucket = gEffectInstances[uuid];
 		if (bucket == nil) {
 			return;
 		}
-		[bucket removeObject:[NSValue valueWithPointer:pointer]];
+		NSUInteger index = FxGripInstanceTrackerIndex(bucket, pointer);
+		if (index != NSNotFound) {
+			[bucket removeObjectAtIndex:index];
+		}
 		if (bucket.count == 0) {
 			[gEffectInstances removeObjectForKey:uuid];
 		}
@@ -89,19 +132,7 @@ static void FxGripInstanceTrackerRemove(NSString *uuid, void *pointer)
 //	and would cause circular references in garbage collection.
 - (NSArray<id<FxGripTileableEffect>> *)instances
 {
-	NSString *uuid = self.effect.pluginUUID;
-	if (uuid == nil) {
-		return @[];
-	}
-	NSMutableArray *instances = NSMutableArray.new;
-	@synchronized (gEffectInstances) {
-		for (NSValue* pluginValue in gEffectInstances[uuid])
-		{
-			id<FxGripTileableEffect> plugin  = (id<FxGripTileableEffect>)[pluginValue pointerValue];
-			[instances addObject:plugin];
-		}
-	}
-	return instances.copy;
+	return [FxGripInstanceTrackerLive(self.effect.pluginUUID) copy];
 }
 
 /*!
@@ -126,10 +157,11 @@ static void FxGripInstanceTrackerRemove(NSString *uuid, void *pointer)
 			gEffectInstances[effect.pluginUUID] = [NSMutableArray.alloc init];
 		}
 
-		// We don't want to retain the effect, so we make a pointer value out of it.
-		NSValue *instancePtr = [NSValue valueWithPointer:(void*)effect];
-		if (![gEffectInstances[effect.pluginUUID]  containsObject:instancePtr]) {
-			[gEffectInstances[effect.pluginUUID]  addObject:instancePtr];
+		if (FxGripInstanceTrackerIndex(gEffectInstances[effect.pluginUUID], (__bridge void*)effect) == NSNotFound) {
+			FxGripTrackedInstance *instance = [[FxGripTrackedInstance alloc] init];
+			instance->effect = (FxGripTileableEffect *)effect;
+			instance->pointer = (__bridge void*)effect;
+			[gEffectInstances[effect.pluginUUID] addObject:instance];
 		}
 	}
 
@@ -167,27 +199,24 @@ static void FxGripInstanceTrackerRemove(NSString *uuid, void *pointer)
 	CMTime  timelineEffectTime  = effect.effectStartTimeInTimeline;
 	CMTime  startTime   = kCMTimeInvalid;
 
-	@synchronized (gEffectInstances) {
-		CMTime  nextTimelineTime    = kCMTimePositiveInfinity;
-		for (NSValue* pluginValue in gEffectInstances[effect.pluginUUID])
+	CMTime  nextTimelineTime    = kCMTimePositiveInfinity;
+	for (id<FxGripTileableEffect> plugin in FxGripInstanceTrackerLive(effect.pluginUUID))
+	{
+		if (plugin != effect)
 		{
-			id<FxGripTileableEffect> plugin  = (id<FxGripTileableEffect>)[pluginValue pointerValue];
-			if (plugin != effect)
-			{
-				FxGripOOBParameterAccess *__attribute__((unused)) accessor = [plugin startContext];
+			FxGripOOBParameterAccess *__attribute__((unused)) accessor = [plugin startContext];
 
-				CMTime  pluginTimelineTime  = plugin.effectStartTimeInTimeline;
-				if (CMTimeCompare(timelineEffectTime, pluginTimelineTime) < 0) {
-					if (CMTimeCompare(pluginTimelineTime, nextTimelineTime) < 0) {
-						nextTimelineTime = pluginTimelineTime;
-					}
+			CMTime  pluginTimelineTime  = plugin.effectStartTimeInTimeline;
+			if (CMTimeCompare(timelineEffectTime, pluginTimelineTime) < 0) {
+				if (CMTimeCompare(pluginTimelineTime, nextTimelineTime) < 0) {
+					nextTimelineTime = pluginTimelineTime;
 				}
 			}
 		}
+	}
 
-		if (CMTimeCompare(nextTimelineTime, kCMTimePositiveInfinity) != 0) {
-			startTime = nextTimelineTime;
-		}
+	if (CMTimeCompare(nextTimelineTime, kCMTimePositiveInfinity) != 0) {
+		startTime = nextTimelineTime;
 	}
 	
 	return startTime;
@@ -203,26 +232,23 @@ static void FxGripInstanceTrackerRemove(NSString *uuid, void *pointer)
 	CMTime  timelineEffectTime  = effect.effectStartTimeInTimeline;
 	CMTime  startTime   = kCMTimeInvalid;
 
-	@synchronized (gEffectInstances) {
-		CMTime  prevTimelineTime    = kCMTimeNegativeInfinity;
-		for (NSValue* pluginValue in gEffectInstances[effect.pluginUUID])
+	CMTime  prevTimelineTime    = kCMTimeNegativeInfinity;
+	for (id<FxGripTileableEffect> plugin in FxGripInstanceTrackerLive(effect.pluginUUID))
+	{
+		if (plugin != effect)
 		{
-			id<FxGripTileableEffect> plugin = (id<FxGripTileableEffect>)[pluginValue pointerValue];
-			if (plugin != effect)
-			{
-				FxGripOOBParameterAccess *__attribute__((unused)) accessor = [plugin startContext];
-					
-				CMTime  pluginTimelineTime  = plugin.effectStartTimeInTimeline;
-				if (CMTimeCompare(timelineEffectTime, pluginTimelineTime) > 0) {
-					if (CMTimeCompare(pluginTimelineTime, prevTimelineTime) > 0) {
-						prevTimelineTime = pluginTimelineTime;
-					}
+			FxGripOOBParameterAccess *__attribute__((unused)) accessor = [plugin startContext];
+
+			CMTime  pluginTimelineTime  = plugin.effectStartTimeInTimeline;
+			if (CMTimeCompare(timelineEffectTime, pluginTimelineTime) > 0) {
+				if (CMTimeCompare(pluginTimelineTime, prevTimelineTime) > 0) {
+					prevTimelineTime = pluginTimelineTime;
 				}
 			}
 		}
-		if (CMTimeCompare(prevTimelineTime, kCMTimeNegativeInfinity) != 0) {
-			startTime = prevTimelineTime;
-		}
+	}
+	if (CMTimeCompare(prevTimelineTime, kCMTimeNegativeInfinity) != 0) {
+		startTime = prevTimelineTime;
 	}
 	
 	return startTime;
@@ -266,21 +292,14 @@ static void FxGripInstanceTrackerRemove(NSString *uuid, void *pointer)
 
 - (NSUInteger)instanceCount
 {
-	@synchronized (gEffectInstances) {
-		return gEffectInstances[self.pluginUUID].count;
-	}
+	return FxGripInstanceTrackerLive(self.pluginUUID).count;
 }
 
 
 - (nullable id<FxGripTileableEffect>)instanceAtIndex:(int)index
 {
-	@synchronized (gEffectInstances) {
-		NSArray<NSValue*> *bucket = gEffectInstances[self.pluginUUID];
-		if (index < 0 || (NSUInteger)index >= bucket.count) {
-			return NULL;
-		}
-		return bucket[index].pointerValue;
-	}
+	NSArray<FxGripTileableEffect*> *live = FxGripInstanceTrackerLive(self.pluginUUID);
+	return index >= 0 && (NSUInteger)index < live.count ? live[index] : nil;
 }
 
 @end

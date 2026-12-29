@@ -13,6 +13,10 @@ returns it from `createViewForParameterID:`, so one custom parameter carries the
 filter's whole curve set. See <doc:CustomControls> for how a custom parameter
 vends its view and for the shared gesture conventions.
 
+A record of the type `curves` needs no such class. ``FxGripCurveSetParameter`` shows a strip for each
+entry of the record's `channels`, starts with the curves of its `default`, and gives the render an
+``FxGripCurveSetData``.
+
 The editor evaluates a curve with the same Fritsch-Carlson monotone cubic
 builders the Metal Forge render uses (``FxGripCurveData/buildLUT:count:`` and the
 `FxGripCurveLUT.h` C functions), so the drawn curve equals the applied curve.
@@ -172,6 +176,17 @@ continuously during a drag, and `didCommitCurve:` fires on mouse-up and keyboard
 edits, the boundary the out-of-band write and the host's undo entry coalesce to.
 
 ## Topics
+
+### The parameter
+
+- ``FxGripCurveSetParameter``
+- ``kFxGripCurveSetKey_Channels``
+- ``kFxGripCurveSetKey_Key``
+- ``kFxGripCurveSetKey_Title``
+- ``kFxGripCurveSetKey_Role``
+- ``kFxGripCurveSetKey_Domain``
+- ``kFxGripCurveSetKey_Background``
+- ``kFxGripCurveSetKey_Points``
 
 ### Editors
 

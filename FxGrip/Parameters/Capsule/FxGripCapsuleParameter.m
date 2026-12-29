@@ -183,6 +183,12 @@ static const CGFloat kFxGripCapsulePaddingY = 3.0;
 									| kFxParameterFlag_NOSTATE];
 }
 
+/*! @abstract NO: the value is the control's configuration. */
++ (BOOL)viewShowsStoredValue
+{
+	return NO;
+}
+
 - (NSView *_Nullable)newParameterView
 {
 	FxGripCapsuleView *view = [FxGripCapsuleView.alloc initWithFrame:NSMakeRect(0, 0, 80, 18)];

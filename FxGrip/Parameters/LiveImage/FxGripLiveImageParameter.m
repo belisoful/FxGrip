@@ -85,6 +85,7 @@ static NSArray<NSString *> *FxGripLiveImageLabelsForConfiguration(NSDictionary *
 	BOOL _showInfo;
 	BOOL _checkerboard;
 	BOOL _flipped;
+	BOOL _smooth;
 }
 
 - (nonnull instancetype)initWithFrame:(NSRect)frameRect
@@ -97,6 +98,7 @@ static NSArray<NSString *> *FxGripLiveImageLabelsForConfiguration(NSDictionary *
 		_height = kFxGripLiveImageDefaultHeight;
 		_showInfo = YES;
 		_checkerboard = YES;
+		_smooth = YES;
 	}
 	return self;
 }
@@ -146,7 +148,7 @@ static NSArray<NSString *> *FxGripLiveImageLabelsForConfiguration(NSDictionary *
 	@abstract	Applies the slot labels, height, and display flags from the configuration.
 	@param		value	The parameter value; ignored when it is not a dictionary.
 	@discussion	Introduced in FxGrip 0.1.0. The label count sets the slot count. The height, info,
-				checkerboard, and flip flags style the strip. */
+				checkerboard, flip, and smooth flags style the strip. */
 - (void)updateFromCustomData:(NSObject<NSSecureCoding,NSCopying> * _Nullable)value
 {
 	if (![value isKindOfClass:NSDictionary.class]) {
@@ -172,6 +174,10 @@ static NSArray<NSString *> *FxGripLiveImageLabelsForConfiguration(NSDictionary *
 	flag = configuration[kFxGripLiveImageKey_Flip];
 	if ([flag isKindOfClass:NSNumber.class]) {
 		_flipped = flag.boolValue;
+	}
+	flag = configuration[kFxGripLiveImageKey_Smooth];
+	if ([flag isKindOfClass:NSNumber.class]) {
+		_smooth = flag.boolValue;
 	}
 	self.needsDisplay = YES;
 }
@@ -300,7 +306,7 @@ static NSArray<NSString *> *FxGripLiveImageLabelsForConfiguration(NSDictionary *
 	NSRect fit = [self fitRectForFrame:frame inRect:rect];
 	CGContextRef context = NSGraphicsContext.currentContext.CGContext;
 	CGContextSaveGState(context);
-	CGContextSetInterpolationQuality(context, kCGInterpolationMedium);
+	CGContextSetInterpolationQuality(context, _smooth ? kCGInterpolationMedium : kCGInterpolationNone);
 	// Row 0 of the pixels is the top row. The view is flipped, so the image draws
 	// through a flipped CTM; the configured flip cancels it for bottom-up sources.
 	if (!_flipped) {
@@ -485,6 +491,12 @@ static NSArray<NSString *> *FxGripLiveImageLabelsForConfiguration(NSDictionary *
 }
 
 #pragma mark Views
+
+/*! @abstract NO: the value is the control's configuration. */
++ (BOOL)viewShowsStoredValue
+{
+	return NO;
+}
 
 /*!
 	@method		newParameterView

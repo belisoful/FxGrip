@@ -16,6 +16,7 @@
 #import <XCTest/XCTest.h>
 #import "FxPlugStub.h"
 #import <FxGrip/FxGripTypes.h>
+#import <FxGrip/FxGripRect.h>
 #import <FxGrip/FxGripErrors.h>
 #import <FxGrip/FxGripShaderEffect.h>
 #import <FxGrip/FxGripTileableEffect+Parameters.h>
@@ -61,6 +62,8 @@ static NSString *FxGripShaderEffectTestSource(NSString *body)
 @property (nonatomic, strong, nullable) FxGripParamClassTestAPIManager *stubAPIManager;
 @property (nonatomic, assign) FxColorPrimaries stubColorPrimaries;
 @property (nonatomic, assign) CMTime stubFrameDuration;
+@property (nonatomic, assign) CMTime stubInputStart;
+@property (nonatomic, assign) CMTime stubInputDuration;
 @end
 
 @implementation FxGripShaderTestEffect
@@ -115,6 +118,16 @@ static NSString *FxGripShaderEffectTestSource(NSString *body)
 	return self.stubFrameDuration;
 }
 
+- (CMTime)inputStartTime
+{
+	return self.stubInputStart;
+}
+
+- (CMTime)inputDurationTime
+{
+	return self.stubInputDuration;
+}
+
 @end
 
 /*! Schedules the declared frames and one request of its own. */
@@ -132,6 +145,58 @@ static NSString *FxGripShaderEffectTestSource(NSString *body)
 														  includeFilters:NO parameterID:0];
 	*inputImageRequests = [[self shaderInputRequestsWithPluginCoder:pluginCoder atTime:renderTime] arrayByAddingObject:own];
 	return YES;
+}
+
+@end
+
+/*! Sets the offsets its frames take from a value. */
+@interface FxGripShaderOffsetsTestEffect : FxGripShaderTestEffect
+@property (nonatomic, copy) NSArray<NSNumber *> *stagedOffsets;
+@end
+
+@implementation FxGripShaderOffsetsTestEffect
+
+- (FxGripShaderValues *)shaderValuesAtTime:(CMTime)renderTime
+{
+	FxGripShaderValues *values = [super shaderValuesAtTime:renderTime];
+	[values setArrayComponents:self.stagedOffsets forKey:@"offsets"];
+	return values;
+}
+
+@end
+
+/*! Renders the function its staged source names `shade`. */
+@interface FxGripShaderIncludingTestEffect : FxGripShaderTestEffect
+@end
+
+@implementation FxGripShaderIncludingTestEffect
+
+- (NSString *)shaderFragmentFunctionName
+{
+	return @"shade";
+}
+
+@end
+
+/*! Sets the width of its source while it renders. */
+@interface FxGripShaderPreparingTestEffect : FxGripShaderTestEffect
+@property (nonatomic, strong, nullable) NSError *stagedFailure;
+@end
+
+@implementation FxGripShaderPreparingTestEffect
+
+- (BOOL)prepareShaderValues:(FxGripShaderValues *)values
+		   destinationImage:(FxImageTile *)destinationImage
+			   sourceImages:(NSArray<FxImageTile *> *)sourceImages
+				pluginCoder:(NSCoder *)pluginCoder
+					 atTime:(CMTime)renderTime
+					  error:(NSError * _Nullable *)outError
+{
+	[values setDouble:sourceImages.firstObject.tilePixelBounds.right forKey:@"width"];
+	if (self.stagedFailure != nil && outError != NULL) {
+		*outError = self.stagedFailure;
+	}
+	return self.stagedFailure == nil;
 }
 
 @end
@@ -733,6 +798,239 @@ static NSString *FxGripShaderEffectTestSource(NSString *body)
 	simd_float4 pixel = FxGripShaderTestPixel(destination, 0, 0);
 	XCTAssertEqualWithAccuracy(pixel.x, 0.25f, 1e-6f);
 	XCTAssertEqualWithAccuracy(pixel.z, 0.75f, 1e-6f);
+}
+
+#pragma mark Frames by value
+
+/*! @abstract Offsets from values give the two neighbors of a fractional offset, share equal requests, and leave the current frame out. */
+- (void)testFramesTakeTheirOffsetsFromValues
+{
+	FxGripShaderTestEffect *effect = [self effectWithSource:FxGripShaderEffectTestSource(
+		@"{ parameters: [ { id: 1, type: \"float\", name: \"Offset\", key: \"offset\" } ], current: false,"
+		@"  frames: [ { key: \"before\", offset: \"offset\", round: \"down\" }, { key: \"after\", offset: \"offset\", round: \"up\" }, { key: \"nearest\", offset: \"offset\" } ] }")];
+	effect.stubFrameDuration = FxGripParamClassTestTime(1, 24);
+	[self createShaderParametersOfEffect:effect];
+	FxGripParamClassTestRetrievalAPI *retrieval = [self stageRetrievalOnEffect:effect];
+	effect.stubInputStart = FxGripParamClassTestTime(0, 24);
+	effect.stubInputDuration = FxGripParamClassTestTime(100, 24);
+
+	retrieval.floatValue = -2.25;
+	XCTAssertEqualObjects([self wholeFramesOfRequests:[self requestsOfEffect:effect atFrame:10]], (@[ @7, @8 ]));
+	retrieval.floatValue = 3.0;
+	XCTAssertEqualObjects([self wholeFramesOfRequests:[self requestsOfEffect:effect atFrame:10]], (@[ @13 ]));
+}
+
+/*! @abstract A shutter requests the frame nearest to each of its samples, once, and an angle counts a turn as one frame. */
+- (void)testAShutterFillsTheOffsetsOfTheFrames
+{
+	const struct { NSString *__unsafe_unretained type; NSString *__unsafe_unretained shutter; double length; NSArray *__unsafe_unretained frames; } cases[] = {
+		{ @"float", @"samples: 4", 4.0, @[ @10, @9, @11, @12 ] },
+		{ @"float", @"samples: 4, phase: 1", 4.0, @[ @10, @11, @12, @13, @14 ] },
+		{ @"float", @"samples: 4, phase: 2", 4.0, @[ @10, @7, @8, @9 ] },
+		{ @"float", @"samples: 4, phase: 3, offset: -1", 4.0, @[ @10, @11, @12, @13 ] },
+		{ @"float", @"samples: 20", 2.0, @[ @10, @9, @11 ] },
+		{ @"float", @"phase: 1", 8.0, @[ @10, @11, @12, @13, @14, @15, @16, @17, @18 ] },
+		{ @"float", @"samples: 4", 0.0, @[ @10 ] },
+		{ @"angle", @"samples: 2, phase: 1", 4.0 * M_PI, @[ @10, @11, @12 ] },
+	};
+	for (size_t index = 0; index < sizeof(cases) / sizeof(cases[0]); index++) {
+		FxGripShaderTestEffect *effect = [self effectWithSource:FxGripShaderEffectTestSource(([NSString stringWithFormat:
+			@"{ parameters: [ { id: 1, type: \"%@\", name: \"Shutter\", key: \"open\" } ],"
+			@"  values: [ { key: \"times\", type: \"float\", count: 8, shutter: { length: \"open\", %@ } } ],"
+			@"  frames: [ { key: \"trail\", offset: \"times\" } ] }", cases[index].type, cases[index].shutter]))];
+		XCTAssertNil(effect.shaderMetadataError);
+		effect.stubFrameDuration = FxGripParamClassTestTime(1, 24);
+		[self createShaderParametersOfEffect:effect];
+		[self stageRetrievalOnEffect:effect].floatValue = cases[index].length;
+		XCTAssertEqualObjects([self wholeFramesOfRequests:[self requestsOfEffect:effect atFrame:10]], cases[index].frames, @"case %zu", index);
+	}
+}
+
+/*! @abstract With every frame outside the clip, the output keeps the clip's size from a request that loads no pixels. */
+- (void)testFramesOutsideTheClipKeepTheSizeOfTheOutput
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	FxGripShaderTestEffect *effect = [self effectWithSource:FxGripShaderTestSource(
+		@"{ parameters: [ { id: 1, type: \"float\", name: \"Offset\", key: \"offset\" } ], current: false,"
+		@"  frames: [ { key: \"before\", offset: \"offset\", round: \"down\" }, { key: \"after\", offset: \"offset\", round: \"up\" } ] }",
+		@"fragment float4 fxGripShaderFragment(texture2d<float> before [[texture(0)]]) { return before.read(uint2(0)) + float4(0.5); }\n")];
+	effect.stubFrameDuration = FxGripParamClassTestTime(1, 24);
+	effect.stubInputStart = FxGripParamClassTestTime(48, 24);
+	effect.stubInputDuration = FxGripParamClassTestTime(24, 24);
+	[self createShaderParametersOfEffect:effect];
+	FxGripParamClassTestRetrievalAPI *retrieval = [self stageRetrievalOnEffect:effect];
+
+	// The clip holds the frames 48 through 71.
+	const struct { double offset; NSArray *__unsafe_unretained frames; } cases[] = {
+		{ -1.5, @[ @48, @49 ] }, { -2.5, @[ @47, @48 ] }, { -3.5, @[ @46, @47, @50 ] }, { 21.0, @[ @71 ] }, { 22.0, @[ @72, @50 ] },
+	};
+	for (size_t index = 0; index < sizeof(cases) / sizeof(cases[0]); index++) {
+		retrieval.floatValue = cases[index].offset;
+		XCTAssertEqualObjects([self wholeFramesOfRequests:[self requestsOfEffect:effect atFrame:50]], cases[index].frames, @"offset %f", cases[index].offset);
+	}
+
+	retrieval.floatValue = -3.5;
+	NSData *state = nil;
+	NSError *error = nil;
+	CMTime time = FxGripParamClassTestTime(50, 24);
+	XCTAssertTrue([effect pluginState:&state atTime:time quality:kFxQuality_HIGH error:&error], @"%@", error);
+	FxRect bounds = { 0, 0, 6, 4 };
+	FxImageTile *absent = [FxImageTile stubTileWithPixelBounds:kFxRect_Empty];
+	absent.imagePixelBounds = kFxRect_Empty;
+	FxImageTile *clip = FxGripShaderTestFloatTile(bounds, simd_make_float4(9.0f, 9.0f, 9.0f, 9.0f));
+	FxImageTile *destination = FxGripShaderTestFloatTile(bounds, simd_make_float4(9.0f, 9.0f, 9.0f, 9.0f));
+	NSArray *sources = @[ absent, absent, clip ], *nothing = @[ absent, absent, absent ];
+	FxRect rect = kFxRect_Empty;
+	XCTAssertTrue([effect destinationImageRect:&rect sourceImages:sources destinationImage:destination pluginState:state atTime:time error:&error], @"%@", error);
+	XCTAssertTrue(FxGripRectEqualToRect(rect, bounds), @"%d %d %d %d", rect.left, rect.bottom, rect.right, rect.top);
+	XCTAssertTrue([effect sourceTileRect:&rect sourceImageIndex:2 sourceImages:sources destinationTileRect:bounds destinationImage:destination
+							 pluginState:state atTime:time error:&error], @"%@", error);
+	XCTAssertTrue(FxGripRectIsEmpty(rect), @"the frame is loaded for nothing");
+	XCTAssertTrue([effect renderDestinationImage:destination sourceImages:nothing pluginState:state atTime:time error:&error], @"%@", error);
+	XCTAssertEqual(FxGripShaderTestPixel(destination, 5, 3).x, 0.5f);
+
+	// A host that states no times for the clip gets the request too.
+	effect.stubInputDuration = kCMTimeInvalid;
+	retrieval.floatValue = -1.0;
+	XCTAssertEqualObjects([self wholeFramesOfRequests:[self requestsOfEffect:effect atFrame:50]], (@[ @49, @50 ]));
+}
+
+- (NSArray<NSNumber *> *)wholeFramesOfRequests:(NSArray<FxImageTileRequest *> *)requests
+{
+	NSMutableArray<NSNumber *> *frames = [NSMutableArray array];
+	for (NSNumber *frame in [self framesOfRequests:requests]) {
+		[frames addObject:@(lround(frame.doubleValue))];
+	}
+	return frames;
+}
+
+/*! @abstract The number of offsets a value holds is the number of frames requested, and each reaches its element of the texture array. */
+- (void)testAFrameCountComesFromAnArray
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	FxGripShaderOffsetsTestEffect *effect = [[FxGripShaderOffsetsTestEffect alloc] initWithAPIManager:(id _Nonnull)nil];
+	effect.stagedSource = FxGripShaderTestSource(
+		@"{ values: [ { key: \"offsets\", type: \"float\", count: 4 } ], frames: [ { key: \"trail\", offset: \"offsets\" } ] }",
+		@"fragment float4 fxGripShaderFragment(array<texture2d<float>, 4> trail [[texture(1)]])\n"
+		@"{ return float4(trail[0].read(uint2(0)).r, trail[1].read(uint2(0)).r, trail[2].read(uint2(0)).r, trail[3].read(uint2(0)).r); }\n");
+	XCTAssertNotNil(effect.shaderMetadata, @"%@", effect.shaderMetadataError);
+	effect.stubFrameDuration = FxGripParamClassTestTime(1, 24);
+	effect.stagedOffsets = @[ @-3, @0, @-1 ];
+
+	// The offset of 0 shares the request of the current frame.
+	XCTAssertEqualObjects([self wholeFramesOfRequests:[self requestsOfEffect:effect atFrame:10]], (@[ @10, @7, @9 ]));
+
+	FxRect bounds = { 0, 0, 1, 1 };
+	NSArray *sources = @[ FxGripShaderTestFloatTile(bounds, simd_make_float4(0.5f, 0.0f, 0.0f, 1.0f)),
+						  FxGripShaderTestFloatTile(bounds, simd_make_float4(0.25f, 0.0f, 0.0f, 1.0f)),
+						  FxGripShaderTestFloatTile(bounds, simd_make_float4(0.125f, 0.0f, 0.0f, 1.0f)) ];
+	FxImageTile *destination = FxGripShaderTestFloatTile(bounds, simd_make_float4(9.0f, 9.0f, 9.0f, 9.0f));
+	NSError *error = nil;
+	XCTAssertTrue([effect renderDestinationImage:destination sourceImages:sources pluginState:[self pluginStateOfEffect:effect]
+										  atTime:FxGripParamClassTestTime(0, 1) error:&error], @"%@", error);
+	XCTAssertTrue(simd_all(FxGripShaderTestPixel(destination, 0, 0) == simd_make_float4(0.25f, 0.5f, 0.125f, 0.0f)));
+
+	effect.stagedOffsets = @[];
+	XCTAssertEqualObjects([self wholeFramesOfRequests:[self requestsOfEffect:effect atFrame:10]], (@[ @10 ]));
+}
+
+/*! @abstract A frame of an image well replaces the well's request at the render time, in an effect and in a generator. */
+- (void)testAFrameOfAnImageWellReplacesItsRequest
+{
+	NSString *source = FxGripShaderEffectTestSource(
+		@"{ parameters: [ { id: 4, type: \"imageref\", name: \"Well\", key: \"well\" }, { id: 5, type: \"imageref\", name: \"Other\", key: \"other\" } ],"
+		@"  frames: [ { key: \"then\", offset: -2, image: \"well\" } ] }");
+	FxGripShaderTestEffect *effect = [self effectWithSource:source];
+	effect.stubFrameDuration = FxGripParamClassTestTime(1, 24);
+	[self createShaderParametersOfEffect:effect];
+	[self stageRetrievalOnEffect:effect];
+	NSArray<FxImageTileRequest *> *requests = [self requestsOfEffect:effect atFrame:10];
+	XCTAssertEqualObjects([self wholeFramesOfRequests:requests], (@[ @10, @8, @10 ]));
+	XCTAssertEqualObjects([requests valueForKey:@"parameterID"], (@[ @0, @4, @5 ]));
+
+	FxGripShaderMetadata *metadata = effect.shaderMetadata;
+	XCTAssertEqualObjects([metadata.frames.firstObject valueForKey:kFxGripShaderProperty_Image], @"well");
+}
+
+#pragma mark Values of a render
+
+/*! @abstract The hook sees the tiles, its values reach the shader, and its failure fails the render. */
+- (void)testPrepareShaderValuesRunsBeforeTheDraw
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	FxGripShaderPreparingTestEffect *effect = [[FxGripShaderPreparingTestEffect alloc] initWithAPIManager:(id _Nonnull)nil];
+	effect.stagedSource = FxGripShaderTestSource(
+		@"{ values: [ { key: \"width\", type: \"float\" }, { key: \"both\", type: \"point\", from: [ \"width\", \"width\" ] } ] }",
+		@"struct Uniforms { float width; float2 both; };\n"
+		@"fragment float4 fxGripShaderFragment(constant Uniforms &u [[buffer(0)]]) { return float4(u.width, u.both, 1.0); }\n");
+	FxImageTile *source = FxGripShaderTestFloatTile((FxRect){ 0, 0, 6, 2 }, simd_make_float4(0.5f, 0.0f, 0.0f, 1.0f));
+	FxImageTile *destination = FxGripShaderTestFloatTile((FxRect){ 0, 0, 1, 1 }, simd_make_float4(9.0f, 9.0f, 9.0f, 9.0f));
+	NSError *error = nil;
+	NSData *state = [self pluginStateOfEffect:effect];
+
+	XCTAssertTrue([effect renderDestinationImage:destination sourceImages:@[ source ] pluginState:state atTime:FxGripParamClassTestTime(0, 1) error:&error], @"%@", error);
+	XCTAssertEqual(FxGripShaderTestPixel(destination, 0, 0).x, 6.0f);
+
+	effect.stagedFailure = [NSError errorWithDomain:@"test" code:7 userInfo:nil];
+	XCTAssertFalse([effect renderDestinationImage:destination sourceImages:@[ source ] pluginState:state atTime:FxGripParamClassTestTime(0, 1) error:&error]);
+	XCTAssertEqual(error.code, (NSInteger)7);
+}
+
+/*! @abstract A value with a from list is composed in the plug-in state from the parameters it names. */
+- (void)testAValueIsComposedFromParameters
+{
+	FxGripShaderTestEffect *effect = [self effectWithSource:FxGripShaderEffectTestSource(
+		@"{ parameters: [ { id: 1, type: \"float\", name: \"X\", key: \"x\" }, { id: 2, type: \"float\", name: \"Y\", key: \"y\" } ],"
+		@"  values: [ { key: \"pair\", type: \"point\", from: [ \"x\", \"y\" ] }, { key: \"list\", type: \"float\", count: 2, from: [ \"x\", \"y\" ] } ] }")];
+	[self createShaderParametersOfEffect:effect];
+	[self stageRetrievalOnEffect:effect].floatValue = 3;
+	NSKeyedUnarchiver *coder = [[NSKeyedUnarchiver alloc] initForReadingFromData:[self pluginStateOfEffect:effect] error:NULL];
+	FxGripShaderValues *values = [coder decodeObjectOfClass:FxGripShaderValues.class forKey:kFxGripShaderValuesCoderKey];
+
+	XCTAssertEqualObjects([values componentsForKey:@"pair"], (@[ @3, @3 ]));
+	XCTAssertEqualObjects([values arrayComponentsForKey:@"list"], (@[ @3, @3 ]));
+}
+
+/*! @abstract A quoted include takes in a file of the bundle once, keeps the line numbers, and leaves a missing file to the compiler. */
+- (void)testAShaderIncludesAFileOfItsBundle
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	NSString *(^including)(NSString *, NSString *) = ^(NSString *lines, NSString *result) {
+		return [NSString stringWithFormat:@"/* FxGripShader\n{} */ /*\n#include \"ShaderTint.metal\"\n*/\n%@\nfragment float4 shade() { TintUniforms tint = { 0.5 }; return %@; }\n", lines, result];
+	};
+	FxGripShaderIncludingTestEffect *effect = [[FxGripShaderIncludingTestEffect alloc] initWithAPIManager:(id _Nonnull)nil];
+	effect.stagedSource = including(@"#include \"ShaderTint.metal\"\n  #  include \"ShaderTint.metal\"", @"tint.gain");
+	NSError *error = nil;
+	XCTAssertNotNil([effect.shaderPipeline libraryForDevice:FxGripShaderTestDevice() error:&error], @"%@", error);
+	XCTAssertEqual(effect.shaderMetadata.parameters.count, (NSUInteger)0);
+
+	FxGripShaderIncludingTestEffect *broken = [[FxGripShaderIncludingTestEffect alloc] initWithAPIManager:(id _Nonnull)nil];
+	broken.stagedSource = including(@"#include \"ShaderTint.metal\"", @"missing");
+	XCTAssertNil([broken.shaderPipeline libraryForDevice:FxGripShaderTestDevice() error:&error]);
+	XCTAssertTrue([error.localizedDescription containsString:@"program_source:6:"], @"%@", error);
+
+	FxGripShaderIncludingTestEffect *absent = [[FxGripShaderIncludingTestEffect alloc] initWithAPIManager:(id _Nonnull)nil];
+	absent.stagedSource = including(@"#include \"NoSuchFile.metal\"", @"0");
+	XCTAssertNil([absent.shaderPipeline libraryForDevice:FxGripShaderTestDevice() error:&error]);
+	XCTAssertTrue([error.localizedDescription containsString:@"NoSuchFile.metal"], @"%@", error);
+}
+
+/*! @abstract A histogram parameter binds ten vectors of levels that the prelude applies. */
+- (void)testAHistogramBindsItsLevels
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	FxGripShaderTestEffect *effect = [self effectWithSource:FxGripShaderTestSource(
+		@"{ parameters: [ { id: 1, type: \"histogram\", name: \"Levels\", key: \"levels\" } ] }",
+		@"struct Uniforms { float4 levels[10]; };\n"
+		@"fragment float4 fxGripShaderFragment(constant Uniforms &u [[buffer(0)]]) { return fxGripShaderLevels(float4(0.25, 0.5, 0.75, 1.0), u.levels); }\n")];
+	[self createShaderParametersOfEffect:effect];
+	FxImageTile *destination = FxGripShaderTestFloatTile((FxRect){ 0, 0, 1, 1 }, simd_make_float4(9.0f, 9.0f, 9.0f, 9.0f));
+	NSError *error = nil;
+
+	// No API answers, so every channel keeps its neutral levels.
+	XCTAssertTrue([effect renderDestinationImage:destination sourceImages:@[] pluginState:[self pluginStateOfEffect:effect] atTime:FxGripParamClassTestTime(0, 1) error:&error], @"%@", error);
+	simd_float4 pixel = FxGripShaderTestPixel(destination, 0, 0);
+	XCTAssertLessThan(simd_length(pixel - simd_make_float4(0.25f, 0.5f, 0.75f, 1.0f)), 1e-5f);
 }
 
 @end

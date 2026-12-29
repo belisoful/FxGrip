@@ -69,15 +69,18 @@ FOUNDATION_EXPORT NSUInteger FxGripShaderComponentCountForType(FxParameterType t
 /*!
 	@class		FxGripShaderValues
 	@abstract	The values of a shader's bound parameters at one render time, keyed by shader symbol.
-	@discussion	Introduced in FxGrip 0.1.0. Each key holds one to four components as doubles. The
+	@discussion	Introduced in FxGrip 0.1.0. Each key holds one to four components as doubles, or the
+				components of every element of an array. A key named under the metadata's `textures` holds a
+				texture, and one under `buffers` holds bytes. The
 				shader effect builds a snapshot during pluginState:atTime:quality:error: and encodes it
 				under kFxGripShaderValuesCoderKey, because the render thread cannot use the retrieval
 				API. The render side decodes the snapshot and packs it into the pipeline. The class
-				supports secure coding, and a copy holds the same keys and components.
+				supports secure coding, and a copy holds the same contents. A texture is not archived, so
+				prepareShaderValues:destinationImage:sourceImages:pluginCoder:atTime:error: sets it.
 */
 @interface FxGripShaderValues : NSObject <NSSecureCoding, NSCopying>
 
-/*! The keys that hold a value, sorted. */
+/*! The keys that hold components, sorted. */
 @property (readonly, copy) NSArray<NSString *> *keys;
 
 /*!
@@ -92,6 +95,30 @@ FOUNDATION_EXPORT NSUInteger FxGripShaderComponentCountForType(FxParameterType t
 
 /*! The value components for a key; nil when the key holds no value. */
 - (nullable NSArray<NSNumber *> *)componentsForKey:(NSString *)key;
+
+/*!
+	@method		setArrayComponents:forKey:
+	@abstract	Sets the components of an array value, element after element; an empty or nil array removes the key.
+	@discussion	Introduced in FxGrip 0.1.0. A value of type rgb with a `count` of 9 takes 27 numbers. Missing
+				elements are zero in the shader, and elements past the count are ignored. The number of
+				elements a frame's offsets hold is the number of frames the host delivers.
+*/
+- (void)setArrayComponents:(nullable NSArray<NSNumber *> *)components forKey:(NSString *)key;
+
+/*! The components of an array value, element after element; nil when the key holds no array. */
+- (nullable NSArray<NSNumber *> *)arrayComponentsForKey:(NSString *)key;
+
+/*! Sets the texture for a name under `textures`; nil removes it. The render binds it as it is, with no primaries conversion. */
+- (void)setTexture:(nullable id<MTLTexture>)texture forKey:(NSString *)key;
+
+/*! The texture for a name under `textures`; nil when the key holds none. */
+- (nullable id<MTLTexture>)textureForKey:(NSString *)key;
+
+/*! Sets the bytes for a name under `buffers`; nil removes them. The bytes have the layout of the shader's elements. */
+- (void)setData:(nullable NSData *)data forKey:(NSString *)key;
+
+/*! The bytes for a name under `buffers`; nil when the key holds none. */
+- (nullable NSData *)dataForKey:(NSString *)key;
 
 @end
 
@@ -122,8 +149,14 @@ FOUNDATION_EXPORT NSUInteger FxGripShaderComponentCountForType(FxParameterType t
 /*! The reflected byte offset of each bound uniform member, keyed by parameter key. */
 @property (readonly, copy) NSDictionary<NSString *, NSNumber *> *uniformOffsets;
 
-/*! The reflected texture index of each texture argument bound to an image or gradient parameter, keyed by parameter key. */
+/*! The reflected texture index of each texture argument bound by key. An array of textures has the index of its first element. */
 @property (readonly, copy) NSDictionary<NSString *, NSNumber *> *textureIndexes;
+
+/*! The reflected number of textures of each texture argument bound by key; 1 for an argument that is no array. */
+@property (readonly, copy) NSDictionary<NSString *, NSNumber *> *textureCounts;
+
+/*! The reflected buffer index of each buffer argument the metadata names under `buffers`. */
+@property (readonly, copy) NSDictionary<NSString *, NSNumber *> *bufferIndexes;
 
 /*!
 	@method		uniformDataForValues:
@@ -158,6 +191,9 @@ FOUNDATION_EXPORT NSUInteger FxGripShaderComponentCountForType(FxParameterType t
 	- A texture argument named by an image parameter's key → the source tile whose
 	  parameterID matches. A texture argument named by a gradient parameter's key → the
 	  gradient's texture. A keyed argument replaces the positional source at its index.
+	- A texture argument named by a frame's key → that frame. An `array<texture2d<float>, n>` takes the frames of an offset that is an array.
+	- A texture argument named under `textures`, or a buffer argument named under `buffers` → the texture or
+	  the bytes the values hold for the name. A name with none binds transparent black, or zeros.
 	- `[[buffer(0)]]` → the uniform struct, packed by reflection.
 	- `[[buffer(1)]]` FxGripShaderTile → the destination bounds, the image bounds, the pixel scale, and a
 	  coordinate map for each texture index below kFxGripShaderTextureMapLimit.
@@ -176,6 +212,9 @@ FOUNDATION_EXPORT NSUInteger FxGripShaderComponentCountForType(FxParameterType t
 	multiplies its value by `tile.pixelScale.x` before it builds the constant signature and
 	packs the uniforms.
 
+	Metadata with a `mask` renders the shader into an intermediate texture, and a last pass blends it over the
+	source clip in the host's color space. The pass is left out when the mask image is empty and the mix is 1.
+
 	A pipeline state is cached per device, destination pixel format, and constant signature.
 	The cache keeps kFxGripShaderPipelineStateCacheLimit states and evicts the least recently
 	built. A build runs outside the cache lock. A render that needs a state under
@@ -186,8 +225,8 @@ FOUNDATION_EXPORT NSUInteger FxGripShaderComponentCountForType(FxParameterType t
 	Primaries conversion runs when the metadata declares rec709 or rec2020 and the host's
 	working primaries differ. A conversion pass then converts each source texture into the
 	shader's primaries, the fragment function renders into an intermediate texture, and a
-	final pass converts that texture back into the destination. Every bound texture converts,
-	keyed images and gradients included. A gamma-encoded image is unpremultiplied, decoded
+	final pass converts that texture back into the destination. Every bound image and gradient
+	converts, and a texture under `textures` does not. A gamma-encoded image is unpremultiplied, decoded
 	with the sRGB transfer, converted, and encoded again.
 */
 @interface FxGripShaderPipeline : NSObject
@@ -254,10 +293,12 @@ FOUNDATION_EXPORT NSUInteger FxGripShaderComponentCountForType(FxParameterType t
 	  kFxGripError_ShaderBindingInvalid.
 	- A constant's type or component count does not match the shader's function constant →
 	  kFxGripError_ShaderBindingInvalid.
-	- Buffer 0 is not a struct, or a member bound by key is an array, a struct, or a vector of a
-	  different component count → kFxGripError_ShaderBindingInvalid.
+	- Buffer 0 is not a struct, or a member bound by key is a struct, a vector of a different
+	  component count, or an array of a length its record does not have → kFxGripError_ShaderBindingInvalid.
 	- A texture argument bound by key is not a texture2d, or its parameter is neither an image
 	  nor a gradient → kFxGripError_ShaderBindingInvalid.
+	- An array of textures is bound by a key other than that of a frame whose offset is an array of as many
+	  elements → kFxGripError_ShaderBindingInvalid.
 */
 - (nullable FxGripShaderPipelineState *)stateForDevice:(id<MTLDevice>)device
 										   pixelFormat:(MTLPixelFormat)pixelFormat

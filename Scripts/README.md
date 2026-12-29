@@ -39,6 +39,21 @@ Scripts/make-fcpxml-schema.py --dtd-dir /path/to/dtds --json /tmp/fcpxml-schema.
 Run it after a Final Cut Pro update adds a DTD version, then update the latest-version pin in
 `FxGripTests/FCPXML/FxGripFCPXMLSchemaTests.m`.
 
+## `import-adapter-files.py`
+
+Copies the host-free files of OfxGrip or AEGrip that an adapter compiles, at the commit the
+adapter's `import.json` names. The file lists each copy with its digest.
+
+```bash
+# Copy the files again, after a change to the commit or the list in import.json
+Scripts/import-adapter-files.py import FxGripOfxAdapter ../OfxGrip
+
+# Check that every copy is unedited, and that no other file is among them
+Scripts/import-adapter-files.py check FxGripOfxAdapter
+```
+
+`Information/Adapters Design.md` states which files an adapter may copy.
+
 ## `fxgrip-slang.sh`
 
 Compiles a Slang compute kernel written against `GripKernel.slang` into the Metal source and the
@@ -55,7 +70,8 @@ slangc -I <module dir> <kernel>.slang -target metal -entry fxGripKernel -stage c
 `FxGrip.framework/Resources` in `$BUILT_PRODUCTS_DIR`. The framework ships `GripKernel.slang` in its
 `Resources` folder, so a plug-in project that links FxGrip passes
 `-I "$BUILT_PRODUCTS_DIR/FxGrip.framework/Resources"`. The script compiles from the kernel's own
-directory, so the emitted `#line` directives name `<kernel>.slang` without a path.
+directory and removes the module directory from the emitted `#line` directives, so they name
+`<kernel>.slang` and `GripKernel.slang` without a path.
 
 ```bash
 # Write Blur.metal and Blur.json beside Blur.slang

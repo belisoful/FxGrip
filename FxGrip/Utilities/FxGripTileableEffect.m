@@ -30,6 +30,7 @@
 #import <BEFoundation/NSNotification+MutableUserInfo.h>
 #import "FxGripParameterData.h"
 #import "FxGripCustomExtension.h"
+#import "FxGripDictionary.h"
 
 #import "FxGripPluginInfo.h"
 #import "FxGripInstanceTracker.h"
@@ -57,6 +58,17 @@
 #import <objc/message.h>
 
 
+/*! The value display of FxGripTileableEffect+CustomUI.m. */
+@interface FxGripTileableEffect (CustomValueDisplay)
+- (void)fxg_showCustomValue:(nullable NSObject<NSSecureCoding, NSCopying> *)value ofParameter:(FxParameterId)parameterID;
+@end
+
+/*! The class lookup of FxGripTileableEffect+Parameters.m, by a record's type number or name. */
+@interface FxGripTileableEffect (ParameterClassLookup)
+- (nullable Class)fxg_parameterClassForType:(nullable id)type;
+@end
+
+
 /*!
 	@abstract	The concrete base class a FxGrip tileable effect plugin subclasses.
 	@discussion	Introduced in FxGrip 0.1.0. The class implements the FxPlug FxTileableEffect
@@ -71,6 +83,8 @@
 	NSMutableDictionary<NSNumber*, id<FxGripParameter>> *__parameters;
 	NSDictionary<NSNumber*, NSDictionary*> *__configParameters;
 	NSArray<NSNumber*> *__configParameterOrder;	// creation order; drives host add order
+	NSMutableDictionary<NSNumber*, NSDictionary*> *__addedRecords;	// records an API adds outside the configuration
+	NSString *_ownExtensionKey;	// the key of an effect that is an extension of itself
 	BOOL _instancePrepared;	// parameters added, or joined a document, or prepared as a duplicate
 	BOOL _loadedParameters;	// the parameter objects came from the configuration, not the host's add pass
 	id _notifierObservers[7];
@@ -210,6 +224,7 @@
 		_variesWhenParamsAreStatic = NO;
 		_changesOutputSize = YES;
 		_mayRemapTime = YES;
+		_appendsImageParameterRequests = YES;
 		_usesNonmatchingTextureLayout = NO;
 		_drawsInScreenSpace = NO;
 		_desiredProcessingColorInfo = kFxImageColorInfo_RGB_LINEAR;
@@ -223,6 +238,7 @@
 		
 		__configParameters = NSMutableDictionary.new;
 		__parameters = NSMutableDictionary.new;
+		__addedRecords = NSMutableDictionary.new;
 		_parameters = nil;
 		
 		// Parameter Capture
@@ -263,7 +279,13 @@
 		
 		//Initialize extensions
 		[self loadTypeToClassMap];
-		_extensions = [self initializeExtensions];
+		NSMutableDictionary<NSString*, id<FxGripExtension>> *extensions = [([self initializeExtensions] ?: @{}) mutableCopy];
+		for (NSString *key in [extensions allKeysForObject:(id)self]) {
+			// An effect that is its own extension does not hold itself.
+			_ownExtensionKey = [key copy];
+			[extensions removeObjectForKey:key];
+		}
+		_extensions = [extensions copy];
 		[self.notifier postNotificationName:FxGripTileableEffectInitName object:self userInfo:@{FxGripTileableEffectInitAPIManagerKey:_apiManager}];
     }
     return self;
@@ -292,9 +314,20 @@
 	NARC_RELEASE(_extensions);
 	NARC_RELEASE(__configParameters);
 	NARC_RELEASE(__configParameterOrder);
+	NARC_RELEASE(__addedRecords);
 	NARC_RELEASE(__typeToClassMap);
 	
 	SUPER_DEALLOC();
+}
+
+- (NSDictionary<NSString*, id<FxGripExtension>> *)extensions
+{
+	if (_ownExtensionKey == nil) {
+		return _extensions;
+	}
+	NSMutableDictionary<NSString*, id<FxGripExtension>> *extensions = [_extensions mutableCopy];
+	extensions[_ownExtensionKey] = (id<FxGripExtension>)self;
+	return extensions;
 }
 
 - (NSPriorityNotificationCenter *)notifier
@@ -382,6 +415,28 @@
 	return extensions;
 }
 
+- (BOOL)installExtension:(nonnull id<FxGripExtension>)extension
+{
+	if (_addedParameters) {
+		NSLog(@"%s Error: %@ must load before the effect adds its parameters.", __func__, extension.class);
+		return NO;
+	}
+	const NSInteger index = (NSInteger)[self extensionsForClass:extension.class].count;
+	if (![extension extLoadWithEffect:self index:index]) {
+		return NO;
+	}
+	NSMutableDictionary<NSString*, id<FxGripExtension>> *extensions = [_extensions mutableCopy] ?: NSMutableDictionary.new;
+	extensions[extension.extKey] = extension;
+	NARC_RELEASE(_extensions);
+	_extensions = extensions;
+	if ([extension respondsToSelector:@selector(extInit:)]) {
+		[extension extInit:[NSNotification notificationWithName:FxGripTileableEffectInitName
+														 object:self
+													   userInfo:@{FxGripTileableEffectInitAPIManagerKey:_apiManager}]];
+	}
+	return YES;
+}
+
 /*!
 	@method		parametersConfiguration
 	@abstract	Returns the parameter configuration records from the plugin's registration properties.
@@ -407,7 +462,8 @@
 	@return		YES when every parameter in the group is created; NO when the configuration is missing.
 	@discussion	Introduced in FxGrip 0.1.0. The method walks the configuration records in creation
 				order, skips records whose parent is not the group and records already created, and
-				delegates creation to the parameter class registered for each record's type. */
+				delegates creation to the parameter class registered for each record's type. A record
+				whose type has no class creates no parameter, and is logged once. */
 - (BOOL)addParametersWithGroupID:(FxParameterId)groupID error:(NSError*_Nonnull*_Nullable)error
 {
 	BOOL success = YES;
@@ -426,7 +482,17 @@
 			continue;
 		}
 		Class cls = [self parameterClassWithType:ptype];
-		success = [cls addParameter:parameter toEffect:self] && success;
+		if (cls == nil) {
+			[FxGripParameterUtility logOnce:[NSString stringWithFormat:@"parameter %u \"%@\" has the type \"%@\", which has no parameter class. The parameter is not created.",
+											 pid, parameter.parameterName, parameter[kFxParameterProperty_Type]]];
+		}
+		if (![cls addParameter:parameter toEffect:self]) {
+			success = NO;
+			if (cls != nil) {
+				[FxGripParameterUtility logOnce:[NSString stringWithFormat:@"parameter %u \"%@\" was refused. The effect has no such parameter.",
+												 pid, parameter.parameterName]];
+			}
+		}
 	}
 	
 	return success;
@@ -706,12 +772,22 @@
 	NSMutableArray<NSMutableDictionary*> *parameters = [self parametersConfiguration].mutableCopyRecursive;
 	
 	NSMutableDictionary *userInfo = @{FxGripTileableEffectParametersKey: parameters}.mutableCopy;
-	[self.notifier postNotificationName:FxGripTileableEffectAddParametersName object:self userInfo:userInfo postBlock:^(NSNotification * _Nonnull notification) {
-		[FxGripParameterUtility flattenDictionaryParameters:notification.userInfo.fxEffectParameters];
+	void (^prepare)(NSMutableArray *) = ^(NSMutableArray *records) {
+		[FxGripParameterUtility flattenDictionaryParameters:records];
+		[self fxg_resolveTypeNamesOfRecords:records];
 		// Runs on the flattened list so extension-added parameters participate.
-		[FxGripParameterUtility applyTargetPresetDefaults:notification.userInfo.fxEffectParameters
+		[FxGripParameterUtility applyTargetPresetDefaults:records
 											pluginPresets:self.pluginProperties.pluginPresets];
+	};
+	__block BOOL prepared = NO;
+	[self.notifier postNotificationName:FxGripTileableEffectAddParametersName object:self userInfo:userInfo postBlock:^(NSNotification * _Nonnull notification) {
+		prepare(notification.userInfo.fxEffectParameters);
+		prepared = YES;
 	}];
+	// The block runs after each observer, so an effect without extensions never reaches it.
+	if (!prepared) {
+		prepare(userInfo.fxEffectParameters);
+	}
 	
 	if ((*error = userInfo.fxError) && ![*error isKindOfClass:NSError.class]) {
 		NSLog (@"%s Error: Error returned from notification is not NSError class but %@.", __func__, (*error).className);
@@ -723,12 +799,35 @@
 	NSMutableArray<NSNumber*> *configOrder = NSMutableArray.new;
 	for (NSDictionary *parameter in parameters) {
 		NSNumber *pid = @(parameter.parameterID);
+		[FxGripParameterUtility logProblemsOfParameter:parameter];
 		if (!configParameters[pid]) {
 			[configOrder addObject:pid];
 		}
 		configParameters[pid] = parameter;
 	}
+	// FxPlug gives the end of a parameter group the ID 9998, and refuses a parameter of that ID added after it.
+	NSNumber *parameterData = @(kFxParameterId_ParameterData);
+	if (configParameters[parameterData]) {
+		[configOrder removeObject:parameterData];
+		[configOrder insertObject:parameterData atIndex:0];
+	}
 	[self fxg_setConfiguration:configParameters order:configOrder];
+}
+
+/*! Replaces a type name that only this effect knows, such as the name of a class registered with
+	registerParameterType:, by the type's number, which every reader of a record understands. */
+- (void)fxg_resolveTypeNamesOfRecords:(nullable NSMutableArray<NSMutableDictionary*> *)records
+{
+	for (NSMutableDictionary *record in records) {
+		NSString *name = record[kFxParameterProperty_Type];
+		if (![name isKindOfClass:NSString.class]) {
+			continue;
+		}
+		FxParameterType type = [self parameterTypeWithString:name];
+		if (type != FxParameterType_None && type != name.parameterType) {
+			record[kFxParameterProperty_Type] = @(type);
+		}
+	}
 }
 
 /*! The configuration records by parameter ID, with their creation order. A host thread that adds
@@ -825,6 +924,8 @@
  */
 - (void) pluginInstanceAddedToDocument
 {
+	// FxPlug can release its reference while an extension waits for the host (FXB-035).
+	CFAutorelease(CFBridgingRetain(self));
 	_finishedSetup = YES;
 	_addedToDocument = YES;
 	NSError *error = nil;
@@ -881,11 +982,14 @@
 	}
 	// The parameter class registered for the configured type declares its value classes.
 	NSDictionary *configuration = [self configurationForParameter:parameterID];
-	Class parameterClass = [self parameterClassWithTypeString:configuration[kFxParameterProperty_Type]];
-	if ([parameterClass respondsToSelector:@selector(customValueClasses)]) {
-		return [parameterClass customValueClasses];
+	Class parameterClass = [self fxg_parameterClassForType:configuration[kFxParameterProperty_Type]];
+	NSSet<Class> *classes = [parameterClass respondsToSelector:@selector(customValueClasses)]
+		? [parameterClass customValueClasses] : nil;
+	if (classes == nil && configuration[kFxParameterProperty_Default] != nil) {
+		// The declared default is a property list, and Final Cut Pro reads no class that is not named.
+		return FxGripDictionary.classesForParameter.set;
 	}
-	return nil;
+	return classes;
 }
 
 
@@ -989,6 +1093,12 @@ typedef BOOL (*FxGripManagedSelectorIMP)(id, SEL, FxParameterId, CMTime, NSError
 
 	if ([parameter respondsToSelector:@selector(endChangedTime:error:)] && ![parameter endChangedTime:time error:error]) {
 		return NO;
+	}
+
+	if ([parameter respondsToSelector:@selector(customView)] && [(FxGripParameter *)parameter customView] != nil) {
+		NSObject<NSSecureCoding, NSCopying> *value = nil;
+		[self.apiManager.paramGetAPIv6 getCustomParameterValue:&value fromParameter:paramID atTime:time];
+		[self fxg_showCustomValue:value ofParameter:paramID];
 	}
 
 	*error = [self extensionsFlush];
@@ -1312,6 +1422,8 @@ static void FxGripParameterClickTrampoline(id self, SEL _cmd)
 							error:error]) {
 			return NO;
 		}
+		// The signature lets an override return an array that nothing can be added to.
+		mutableInputImageRequests = [NSMutableArray arrayWithArray:mutableInputImageRequests ?: @[]];
 		scheduled = YES;
 	} else {
 		NSArray<FxImageTileRequest *> *classRequests = [self fxg_inputRequestsWithPluginCoder:state atTime:renderTime];
@@ -1332,14 +1444,14 @@ static void FxGripParameterClickTrampoline(id self, SEL _cmd)
 		return NO;
 	}
 
-	// An image-ref parameter delivers a tile only when it is requested. The requests
+	// An image-ref parameter delivers a tile only when it is requested, here or by the effect. The requests
 	// follow the scheduled inputs in ascending parameter-ID order, so the render side
 	// finds the main clip first and each image reference after it.
-	NSDictionary<NSNumber *, id<FxGripParameter>> *parameters = self.parameters;
+	NSDictionary<NSNumber *, id<FxGripParameter>> *parameters = self.appendsImageParameterRequests ? self.parameters : @{};
 	NSMutableArray<FxGripImageRefParameter *> *imageRefParameters = [NSMutableArray array];
 	for (NSNumber *parameterID in [parameters.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
 		id<FxGripParameter> parameter = parameters[parameterID];
-		if ([parameter isKindOfClass:FxGripImageRefParameter.class]) {
+		if ([parameter isKindOfClass:FxGripImageRefParameter.class] && ![self fxg_schedulesImageParameter:parameterID.unsignedIntValue]) {
 			[imageRefParameters addObject:(FxGripImageRefParameter *)parameter];
 		}
 	}
@@ -1374,6 +1486,12 @@ static void FxGripParameterClickTrampoline(id self, SEL _cmd)
 - (nullable NSArray<FxImageTileRequest *> *)fxg_inputRequestsWithPluginCoder:(NSCoder *)pluginCoder atTime:(CMTime)renderTime
 {
 	return nil;
+}
+
+/*! YES when the requests of an effect class already hold the image parameter, which then gets none at the render time. */
+- (BOOL)fxg_schedulesImageParameter:(FxParameterId)parameterID
+{
+	return NO;
 }
 
 //---------------------------------------------------------
@@ -1853,7 +1971,7 @@ static void FxGripParameterClickTrampoline(id self, SEL _cmd)
 		return [self objectAtIndexedSubscript:[key intValue]];
 	}
 	if ([key isKindOfClass:NSString.class]) {
-		return [_extensions objectForKey:key];
+		return [self.extensions objectForKey:key];
 	}
 	return nil;
 }
@@ -1896,6 +2014,12 @@ static void FxGripParameterClickTrampoline(id self, SEL _cmd)
 		return;
 	}
 	
+	NSDictionary *addedRecord = [self fxg_addedRecordForParameter:pid];
+	if (addedRecord != nil) {
+		// No configuration names this type, so the record itself carries it.
+		parameter[kFxParameterProperty_DeclaredType] = addedRecord[kFxParameterProperty_Type];
+	}
+
 	NSDictionary *initialParam = [self configurationForParameter:pid];
 	if (!initialParam) {
 		return;
@@ -1928,14 +2052,59 @@ static void FxGripParameterClickTrampoline(id self, SEL _cmd)
 	// The creation wrappers nest the record under the parameter key.
 	NSDictionary *record = notification.userInfo.fxParameter ?: notification.userInfo;
 
-	// The host creates every custom control as "custom"; the configuration names the class.
-	id declaredType = [self configurationForParameter:record.parameterID][kFxParameterProperty_Type];
-	if (record.parameterType == FxParameterType_Custom && declaredType != nil) {
-		NSMutableDictionary *declared = [NSMutableDictionary dictionaryWithDictionary:record];
-		declared[kFxParameterProperty_Type] = declaredType;
-		record = declared;
+	NSDictionary *declared = [self configurationForParameter:record.parameterID] ?: [self fxg_addedRecordForParameter:record.parameterID];
+	id declaredType = [self fxg_declaredTypeOfHostRecord:record declared:declared];
+	if (declaredType != nil) {
+		// The host's record knows nothing of the keys of the type, such as the tags of a presets menu.
+		NSMutableDictionary *merged = [NSMutableDictionary dictionaryWithDictionary:declared ?: @{}];
+		[merged removeObjectForKey:kFxParameterProperty_ClassName];
+		[merged addEntriesFromDictionary:record];
+		merged[kFxParameterProperty_Type] = declaredType;
+		record = merged;
 	}
 	[self constructParameter:record];
+}
+
+/*!
+	The type to build a parameter object from when the host's record has another one, or nil when the
+	host's type stands. FxPlug knows only its own controls, so a presets menu comes back as a menu, an
+	analyzer button as a push button, and a control with a view as a custom parameter. The type comes from
+	the configuration, or from the record itself for a parameter that was added outside it.
+*/
+- (nullable id)fxg_declaredTypeOfHostRecord:(NSDictionary *)record declared:(nullable NSDictionary *)declared
+{
+	id declaredType = declared[kFxParameterProperty_Type] ?: record[kFxParameterProperty_DeclaredType];
+	if (declaredType == nil) {
+		return nil;
+	}
+	if (record.parameterType == FxParameterType_Custom) {
+		return declaredType;
+	}
+	FxParameterType type = [declaredType parameterType];
+	BOOL isHostControl = type >= FxParameterType_None && type <= FxParameterType_Group;
+	return isHostControl ? nil : declaredType;
+}
+
+/*! Adds a parameter whose record is not in the configuration, and keeps the record's type through the
+	host's own creation call. */
+- (BOOL)fxg_addParameterRecord:(NSDictionary *)record ofClass:(Class)parameterClass
+{
+	NSNumber *pid = @(record.parameterID);
+	@synchronized (__parameters) {
+		__addedRecords[pid] = record;
+	}
+	BOOL added = [parameterClass addParameter:record toEffect:self];
+	@synchronized (__parameters) {
+		[__addedRecords removeObjectForKey:pid];
+	}
+	return added;
+}
+
+- (nullable NSDictionary *)fxg_addedRecordForParameter:(FxParameterId)parameterID
+{
+	@synchronized (__parameters) {
+		return NARC_RETAIN_AUTORELEASE(__addedRecords[@(parameterID)]);
+	}
 }
 
 /*! Builds the parameter objects of an instance that joins a document without an add-parameters pass.
@@ -1984,10 +2153,9 @@ static void FxGripParameterClickTrampoline(id self, SEL _cmd)
 	}
 	for (NSNumber *pid in order) {
 		NSMutableDictionary *record = [NSMutableDictionary dictionaryWithDictionary:declared[pid] ?: @{}];
-		id declaredType = record[kFxParameterProperty_Type];
 		[record addEntriesFromDictionary:stored[pid]];
-		// The host creates every custom control as "custom"; the configuration names the class.
-		if (declaredType != nil && ((NSDictionary *)stored[pid]).parameterType == FxParameterType_Custom) {
+		id declaredType = [self fxg_declaredTypeOfHostRecord:stored[pid] declared:declared[pid]];
+		if (declaredType != nil) {
 			record[kFxParameterProperty_Type] = declaredType;
 		}
 		merged[pid] = record;

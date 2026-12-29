@@ -36,8 +36,22 @@ adds the custom-UI and no-state flags.
 
 The integer value sets the dot's `BEDotState`. The string value sets the label
 text. A value that is not an ``FxGripDictionary`` is ignored. The declared
-default seeds the initial state and label; the host pushes the live value after
+default seeds the initial state and label; FxGrip shows the stored value after
 the view attaches.
+
+## Setting the text
+
+`-setText:state:` writes the label and the dot together, and nothing when the status shows them already:
+
+```objc
+FxGripStatusParameter *status = self[kMyStatusID];
+[status setText:@"Rendering" state:BEDotStateActive];
+```
+
+Call it in `parameterChanged:atTime:error:`, or inside an ``FxGripOOBParameterAccess``.
+
+The workflow relay keeps a status control at the state of its link when the `workflow` property
+names the parameter under `statusParameterID`; see <doc:WorkflowExtensions>.
 
 ## Example
 

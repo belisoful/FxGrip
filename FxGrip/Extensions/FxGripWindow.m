@@ -20,6 +20,35 @@
 
 NSString * const FxGripWindowExtensionKey = @"FxGripWindow";
 
+/*! An invisible view in the host's parent view that reports when it leaves the window. */
+@interface FxGripWindowWatcher : NSView
+@property (copy, nullable, nonatomic) void (^leftWindowHandler)(FxGripWindowWatcher *watcher);
+@end
+
+@implementation FxGripWindowWatcher
+{
+	BOOL _wasInWindow;
+}
+
+- (void)dealloc
+{
+	NARC_RELEASE(_leftWindowHandler);
+	SUPER_DEALLOC();
+}
+
+- (void)viewDidMoveToWindow
+{
+	[super viewDidMoveToWindow];
+	BOOL left = _wasInWindow && self.window == nil;
+	_wasInWindow = self.window != nil;
+	if (left && self.leftWindowHandler != nil) {
+		self.leftWindowHandler(self);
+	}
+}
+
+@end
+
+
 /*!
 	@abstract	The extension that manages the plug-in's one host window.
 	@discussion	Introduced in FxGrip 0.1.0. The extension owns the parent view, the content view, and
@@ -31,7 +60,10 @@ NSString * const FxGripWindowExtensionKey = @"FxGripWindow";
 	NSView *_contentView;
 	BOOL _windowPresented;
 	CGSize _fixedContentSize;	// zero in a resizable window
+	FxGripWindowWatcher *_watcher;
 }
+
+@synthesize closeHandler = _closeHandler;
 
 - (NSString *)extKey
 {
@@ -42,6 +74,8 @@ NSString * const FxGripWindowExtensionKey = @"FxGripWindow";
 {
 	NARC_RELEASE(_windowParentView);
 	NARC_RELEASE(_contentView);
+	NARC_RELEASE(_closeHandler);
+	NARC_RELEASE(_watcher);
 	SUPER_DEALLOC();
 }
 
@@ -95,6 +129,49 @@ NSString * const FxGripWindowExtensionKey = @"FxGripWindow";
 	}
 }
 
+#pragma mark The close of the window
+
+/*! Watches the parent view leave its window, which is all a plug-in sees when the user closes it. */
+- (void)watchParentView
+{
+	if (_watcher.superview == _windowParentView && _windowParentView != nil) {
+		return;
+	}
+	[self stopWatching];
+	if (_windowParentView == nil) {
+		return;
+	}
+	_watcher = [[FxGripWindowWatcher alloc] initWithFrame:NSZeroRect];
+	__weak typeof(self) weakSelf = self;
+	_watcher.leftWindowHandler = ^(FxGripWindowWatcher *watcher) {
+		// A host can move its view from one window to another, so the check waits until the move is over.
+		dispatch_async(dispatch_get_main_queue(), ^{
+			[weakSelf watcherDidLeaveWindow:watcher];
+		});
+	};
+	[_windowParentView addSubview:_watcher];
+}
+
+- (void)stopWatching
+{
+	_watcher.leftWindowHandler = nil;
+	[_watcher removeFromSuperview];
+	NARC_RELEASE(_watcher);
+	_watcher = nil;
+}
+
+- (void)watcherDidLeaveWindow:(FxGripWindowWatcher *)watcher
+{
+	// The host brought the view back, or the plug-in has a new window.
+	if (watcher.window != nil || (_watcher != nil && _watcher != watcher)) {
+		return;
+	}
+	[self noteWindowClosed];
+	if (_closeHandler != nil) {
+		_closeHandler();
+	}
+}
+
 #pragma mark Presentation
 
 /*! The host's window reply: records the parent and the fixed content size, installs the content, and runs the completion. */
@@ -108,6 +185,7 @@ NSString * const FxGripWindowExtensionKey = @"FxGripWindow";
 	_windowParentView = retained;
 	_windowPresented = (parentView != nil);
 	_fixedContentSize = fixedContentSize;
+	[self watchParentView];
 	if (_windowPresented) {
 		[self installContentView];
 	}
@@ -168,9 +246,10 @@ NSString * const FxGripWindowExtensionKey = @"FxGripWindow";
 	return YES;
 }
 
-/*! @abstract Removes the content view and clears the presented state after the user closes the window. */
+/*! @abstract Removes the content view and clears the presented state of a window that is closed. */
 - (void)noteWindowClosed
 {
+	[self stopWatching];
 	[_contentView removeFromSuperview];
 	NARC_RELEASE(_windowParentView);
 	_windowParentView = nil;

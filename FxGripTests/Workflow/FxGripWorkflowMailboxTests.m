@@ -174,6 +174,47 @@ static NSString *const kMailboxTestPlugin = @"aaaaaaaa-1111-2222-3333-4444444444
 	XCTAssertNil([self.mailbox publishDocument:self.document fromPluginUUID:@"" sessionID:0 name:nil error:&error]);
 }
 
+/*! @abstract A preset travels as a message of its own: it comes back whole, and it is no document. */
+- (void)testAPresetTravelsAsAMessage
+{
+	FxGripPreset *preset = [[FxGripPreset alloc] init];
+	preset.name = @"Warm";
+	preset.pluginUuid = kMailboxTestPlugin;
+	preset.parameterValues = @{ @"1": @{ @"red": @1.0, @"green": @0.5, @"blue": @0.25 }, @"2": @0.75 };
+	NSError *error = nil;
+	FxGripWorkflowMessage *sent = [self.mailbox enqueuePreset:preset forPluginUUID:kMailboxTestPlugin sessionID:7
+													   sender:@"com.example.tool" name:nil error:&error];
+	XCTAssertNotNil(sent, @"%@", error);
+
+	FxGripWorkflowMessage *message = [self.mailbox inboxMessagesForPluginUUID:kMailboxTestPlugin sessionID:7].firstObject;
+	XCTAssertEqualObjects(message.identifier, sent.identifier);
+	XCTAssertEqualObjects(message.kind, FxGripWorkflowMessageKindApply);
+	XCTAssertEqualObjects(message.name, @"Warm", @"the preset names the message");
+	XCTAssertEqualObjects(message.preset.name, @"Warm");
+	XCTAssertEqualObjects(message.preset.pluginUuid, kMailboxTestPlugin);
+	XCTAssertEqualObjects(message.preset.presetDictionary, preset.presetDictionary);
+	XCTAssertNil(message.document);
+	XCTAssertEqualObjects(message.XMLString, @"");
+
+	preset.parameterValues = @{ @"1": NSNull.null };
+	XCTAssertNil([self.mailbox enqueuePreset:preset forPluginUUID:kMailboxTestPlugin sessionID:0 sender:nil name:nil error:&error],
+				 @"a value that is no property-list type");
+	XCTAssertNotNil(error);
+	XCTAssertNil([self.mailbox enqueuePreset:(id _Nonnull)nil forPluginUUID:kMailboxTestPlugin sessionID:0 sender:nil name:nil error:&error]);
+}
+
+/*! @abstract A folder is absolute, under the home folder, or under the support folder. */
+- (void)testAMailboxInANamedFolder
+{
+	FxGripWorkflowMailbox *absolute = [[FxGripWorkflowMailbox alloc] initWithFolder:self.rootURL.path];
+	XCTAssertEqualObjects(absolute.rootURL.path, self.rootURL.path);
+	FxGripWorkflowMailbox *home = [[FxGripWorkflowMailbox alloc] initWithFolder:@"~/Grip Link"];
+	XCTAssertEqualObjects(home.rootURL.path, [NSHomeDirectory() stringByAppendingPathComponent:@"Grip Link"]);
+	NSString *support = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES).firstObject;
+	FxGripWorkflowMailbox *relative = [[FxGripWorkflowMailbox alloc] initWithFolder:@"Example/Link"];
+	XCTAssertEqualObjects(relative.rootURL.path, [support stringByAppendingPathComponent:@"Example/Link"]);
+}
+
 - (void)testMalformedMessageFilesAreSkipped
 {
 	[self.mailbox enqueueDocument:self.document forPluginUUID:kMailboxTestPlugin sessionID:0 sender:nil name:nil error:NULL];

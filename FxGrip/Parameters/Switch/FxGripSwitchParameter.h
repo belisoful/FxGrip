@@ -28,7 +28,7 @@
 @interface FxGripSwitchView : NSSwitch <FxGripCustomViewDataDelegate>
 
 /*! @abstract The effect host the toggle writes the boolean value back to. */
-@property (nonatomic, assign, nullable) id<FxGripEffectHost> parameterEffect;
+@property (nonatomic, weak, nullable) id<FxGripEffectHost> parameterEffect;
 
 /*! @abstract The identifier of the parameter the toggle updates. */
 @property (nonatomic, assign) FxParameterId parameterID;

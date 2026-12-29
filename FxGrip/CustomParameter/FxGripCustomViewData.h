@@ -31,9 +31,9 @@
 
 
 /*! The view that presents the custom parameter's data. */
-@property (assign) NSView*_Nullable parameterView;
+@property (weak) NSView*_Nullable parameterView;
 /*! The effect host that owns the custom parameter. */
-@property (assign) id<FxGripEffectHost>_Nullable parameterEffect;
+@property (weak) id<FxGripEffectHost>_Nullable parameterEffect;
 
 @end
 

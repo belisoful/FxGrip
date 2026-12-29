@@ -20,6 +20,24 @@ FxPlug's `pluginState` is an opaque `NSData`. FxGrip replaces it with an `NSCode
 
 `NSCoder (FxPlug)` in `NSCoder+FxPlug.h` adds the FxPlug value types to the coder. It encodes and decodes `FxPoint2D`, `FxSize`, `FxPoint3D`, `FxRect`, and the 4×4 double matrices as keyed bytes. A decode checks the stored size and returns a zero value on a mismatch, so a truncated or wrong-typed key does not read past its bytes.
 
+## Parameter values in the state
+
+The framework encodes the value of every parameter that carries state under the parameter's ID. The
+render reads a number with `decodeDoubleAtIndex:` and its siblings. A point, a color, a histogram, and a
+path have calls of their own, which return `NO` or nil when the state has no such value:
+
+```objc
+FxGripPoint center = { 0.5, 0.5 };
+[coder decodePoint:&center atIndex:kCenterID];
+FxGripColor tint = { 1, 1, 1, 1 };
+[coder decodeColor:&tint atIndex:kTintID];
+FxGripPathData *mask = [coder decodePathAtIndex:kMaskID];
+```
+
+A render cannot ask the host for a path. A `path` parameter therefore puts the vertices of the chosen
+path in the state beside its identifier. They are in pixels of the full-size image. A `pathdata`
+parameter gives the coordinates its record or on-screen control uses.
+
 ## The render time and quality on the coder
 
 The coder carries the render time and the quality level, so a callback reads them from the coder itself.

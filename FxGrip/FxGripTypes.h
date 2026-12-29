@@ -55,7 +55,7 @@ typedef UInt32	FxGripParameterPresetFlags;
 /*! A parameter's numeric identifier. */
 typedef UInt32	FxParameterId;
 
-#define phi (1.618033988749895)
+#define kFxGripPhi (1.618033988749895)
 
 #define kFxImageTileRequest_NoParameter 0
 #define kMotionProjectDocumentId		0
@@ -151,6 +151,8 @@ typedef UInt32	FxParameterId;
 #define kFxParameterProperty_ClassName	kProPlugPlugIn_ClassNameProperty
 #define kFxParameterProperty_Factory	@"_factory"
 #define kFxParameterProperty_ExtensionKey	@"_extKey"
+// The FxGrip type of a parameter added outside the configuration, beside the type of its host control.
+#define kFxParameterProperty_DeclaredType	@"_declaredType"
 
 #define kFxParameterProperty_Id			@"id"
 #define kFxParameterProperty_Type		@"type"
@@ -170,6 +172,8 @@ typedef UInt32	FxParameterId;
 #define kFxParameterProperty_TargetPresetTags	@"tags"
 #define kFxParameterProperty_TargetPresetValues	@"values"
 #define kFxParameterProperty_TargetPresetMeta	@"meta"
+// YES makes the custom values of a preset replace the ones that are there. Default NO: they merge.
+#define kFxParameterProperty_TargetPresetReplaces	@"replaces"
 
 /*! The longest side of a Metal texture FxGrip creates. Metal ends the process for a longer one. */
 #define kFxGripMaxTextureSide	16384
@@ -799,6 +803,8 @@ typedef NS_ENUM(NSInteger, FxParameterType) {
 	FxParameterType_TrackingOpacity = 132,	// read-only percent driven to 0% during analysis.
 	FxParameterType_Analyzer	= 133,	// button that starts the frame-analysis pass.
 	FxParameterType_ObjectTracker = 134,	// canvas object/point tracker state object.
+	FxParameterType_PathData	= 135,	// a path of the plug-in's own.
+	FxParameterType_Curves		= 136,	// a set of curves with their editor.
 	// https://developers.google.com/youtube/player_parameters
 	
 	//
@@ -883,6 +889,8 @@ typedef NS_ENUM(NSInteger, FxParameterType) {
 #define kFxParameterType_TrackingOpacity	@"trackingopacity"
 #define kFxParameterType_Analyzer	@"analyzer"
 #define kFxParameterType_ObjectTracker	@"objecttracker"
+#define kFxParameterType_PathData	@"pathdata"
+#define kFxParameterType_Curves		@"curves"
 
 
 

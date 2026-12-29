@@ -32,6 +32,12 @@ NS_ASSUME_NONNULL_BEGIN
 @property (readwrite, retain, nullable) NSError *error;
 @end
 
+/*!
+	Adds a linear keyframe at a time to each channel of a parameter that has none there. YES when every channel
+	has one; NO when the host has no keyframe API or refuses. A keyframe carries no value, so the caller sets one.
+*/
+BOOL FxGripParameterAddKeyframe(_Nullable id<FxGripEffectHost> effect, FxParameterId parameterID, CMTime time);
+
 NS_ASSUME_NONNULL_END
 
 #endif /* FxGripParameter_Protected_h */

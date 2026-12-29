@@ -48,8 +48,8 @@ NS_ASSUME_NONNULL_BEGIN
 /*! Creates a system that dispatches over the given host. */
 - (instancetype)initWithHost:(id<FxGripEffectHost>)host;
 
-/*! The host the loaded extensions observe. */
-@property (readonly, nonnull, assign) id<FxGripEffectHost> host;
+/*! The host the loaded extensions observe. The host owns the system, so the reference is weak. */
+@property (weak, readonly, nullable) id<FxGripEffectHost> host;
 
 /*! The loaded extensions, in load order. */
 @property (readonly, nonnull) NSArray<id<FxGripExtension>> *extensions;

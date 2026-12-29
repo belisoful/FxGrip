@@ -16,6 +16,10 @@
 #import "FxGripPreset.h"
 #import "FxGripParameterSettingAPI_v5.h"
 #import "FxGripParameterInfoAPI_v1.h"
+#import "FxGripCommonAPI.h"
+#import "FxGripEffectHost.h"
+#import "FxGripCustomParameter.h"
+#import "FxGripDictionary.h"
 #import <BEFoundation/BEMutable.h>
 #import <BEFoundation/NSDictionary+BExtension.h>
 #import "FxGrip_ARC.h"
@@ -107,6 +111,7 @@ static NSDictionary *FxGripStringKeyedDictionary(NSDictionary *dictionary)
 		self.category = FxGripPresetValueOfClass(dictionary, kFxGripPresetKey_Category, NSString.class);
 		self.thumbnailPath = FxGripPresetValueOfClass(dictionary, kFxGripPresetKey_Thumbnail, NSString.class);
 		self.previewPath = FxGripPresetValueOfClass(dictionary, kFxGripPresetKey_Preview, NSString.class);
+		self.replacesCustomValues = ((NSNumber*)FxGripPresetValueOfClass(dictionary, kFxGripPresetKey_ReplacesValues, NSNumber.class)).boolValue;
 	}
 	return self;
 }
@@ -142,6 +147,9 @@ static NSDictionary *FxGripStringKeyedDictionary(NSDictionary *dictionary)
 	dictionary[kFxGripPresetKey_Category] = self.category;
 	dictionary[kFxGripPresetKey_Thumbnail] = self.thumbnailPath;
 	dictionary[kFxGripPresetKey_Preview] = self.previewPath;
+	if (self.replacesCustomValues) {
+		dictionary[kFxGripPresetKey_ReplacesValues] = @YES;
+	}
 
 	return dictionary;
 }
@@ -180,6 +188,9 @@ static NSDictionary *FxGripStringKeyedDictionary(NSDictionary *dictionary)
 	sections[kFxParameterProperty_TargetPresetValues] = self.parameterValues;
 	sections[kFxParameterProperty_TargetPresetTags] = self.parameterTags;
 	sections[kFxParameterProperty_TargetPresetMeta] = self.parameterMeta;
+	if (self.replacesCustomValues) {
+		sections[kFxParameterProperty_TargetPresetReplaces] = @YES;
+	}
 	return sections;
 }
 
@@ -258,7 +269,7 @@ static NSDictionary *FxGripStringKeyedDictionary(NSDictionary *dictionary)
 /*! The first existing file among the explicit path and the sidecar names. */
 - (nullable NSURL*)mediaURLForPath:(nullable NSString*)path extensions:(NSArray<NSString*>*)extensions
 {
-	NSURL *directory = self.mediaDirectoryURL;
+	NSURL *directory = self.mediaDirectoryURL ?: self.flatMediaDirectoryURL;
 	if (directory == nil) {
 		return nil;
 	}
@@ -276,6 +287,15 @@ static NSDictionary *FxGripStringKeyedDictionary(NSDictionary *dictionary)
 		NSURL *url = [self.class existingFileURLForPath:candidate insideDirectory:directory];
 		if (url != nil) {
 			return url;
+		}
+	}
+	// A flat directory has the file without the folders of its path.
+	if (self.flatMediaDirectoryURL != nil) {
+		for (NSString *candidate in candidates) {
+			NSURL *url = [self.class existingFileURLForPath:candidate.lastPathComponent insideDirectory:self.flatMediaDirectoryURL];
+			if (url != nil) {
+				return url;
+			}
 		}
 	}
 	return nil;
@@ -315,7 +335,46 @@ static NSDictionary *FxGripStringKeyedDictionary(NSDictionary *dictionary)
 	if (!dynamicAPI) {
 		return FxParameterType_None;
 	}
-	return [dynamicAPI parameterType:parameterID];
+	FxParameterType type = [dynamicAPI parameterType:parameterID];
+	// The value of an FxGrip control, or of a class of the plug-in's own, belongs to its host control.
+	if (type > FxParameterType_Group && [setterAPI respondsToSelector:@selector(effect)]) {
+		return FxGripHostParameterControlType([(FxGripCommonAPI *)setterAPI effect], parameterID);
+	}
+	return type;
+}
+
+/*! The parameter's class, or Nil when the setting API names no effect. */
++ (nullable Class)parameterClassFor:(FxParameterId)parameterID withAPI:(id<FxParameterSettingAPI_v5>)setterAPI
+{
+	if (![setterAPI respondsToSelector:@selector(effect)]) {
+		return Nil;
+	}
+	return FxGripHostParameterClass([(FxGripCommonAPI *)setterAPI effect], parameterID);
+}
+
+/*!
+	Lays a preset's dictionary over a custom value, or puts it in the value's place. The result has the
+	class of the current value, or of the preset's when that alone is an FxGripDictionary, so a value
+	of an own class, such as a curve set, stays one.
+*/
++ (NSDictionary *)dictionary:(NSDictionary *)components overDictionary:(NSDictionary *)current replacing:(BOOL)replacing
+{
+	NSMutableDictionary *result = nil;
+	if (replacing) {
+		result = [NSMutableDictionary dictionaryWithDictionary:components];
+	} else {
+		result = [current mutableCopyRecursive];
+		// addEntries… overwrites at every level: the preset's entries win over
+		// the current value. mergeEntries… preserves existing keys, which would
+		// silently discard the preset.
+		[result addEntriesFromDictionaryRecursive:components];
+	}
+	for (NSDictionary *source in @[current, components]) {
+		if ([source isKindOfClass:FxGripDictionary.class]) {
+			return NARC_AUTORELEASE([[source.class alloc] initWithDictionary:result]);
+		}
+	}
+	return result;
 }
 
 /*!
@@ -444,10 +503,16 @@ static NSDictionary *FxGripStringKeyedDictionary(NSDictionary *dictionary)
 	@discussion	Introduced in FxGrip 0.1.0. Dispatches on the parameter's type, resolved through
 				the setting wrapper's dynamic API; when no type source is available the encoded
 				value's own shape selects the setter. A Custom value merges recursively into the
-				parameter's current value, so a preset may carry a subset.
+				parameter's current value, so a preset may carry a subset, and keeps its class.
 	@return		YES when the value is written.
 */
 + (BOOL)setParameterValue:(id)value toParameter:(FxParameterId)parameterID atTime:(CMTime)time withAPI:(id<FxParameterSettingAPI_v5>)setterAPI
+{
+	return [self setParameterValue:value toParameter:parameterID atTime:time replacing:NO withAPI:setterAPI];
+}
+
+/*! @abstract Writes one encoded preset value; `replacing` puts a custom value in place of the current one. */
++ (BOOL)setParameterValue:(id)value toParameter:(FxParameterId)parameterID atTime:(CMTime)time replacing:(BOOL)replacing withAPI:(id<FxParameterSettingAPI_v5>)setterAPI
 {
 	if (!value || value == NSNull.null || !setterAPI) {
 		return NO;
@@ -517,19 +582,16 @@ static NSDictionary *FxGripStringKeyedDictionary(NSDictionary *dictionary)
 			return [setterAPI setIntValue:((NSNumber*)value).intValue toParameter:parameterID atTime:time];
 		}
 		case FxParameterType_Custom: {
-			// Custom values merge into the existing data so a preset can carry a subset.
-			if (components && [setterAPI respondsToSelector:@selector(paramGetAPIv6)]) {
-				id<FxParameterRetrievalAPI_v6> getterAPI = [(id)setterAPI paramGetAPIv6];
-				NSObject<NSSecureCoding, NSCopying> *current = nil;
-				if (getterAPI && [getterAPI getCustomParameterValue:&current fromParameter:parameterID atTime:time]
-					&& [current isKindOfClass:NSDictionary.class]) {
-					NSMutableDictionary *merged = [(NSDictionary*)current mutableCopyRecursive];
-					// addEntries… overwrites at every level: the preset's entries win over
-					// the current value. mergeEntries… preserves existing keys, which would
-					// silently discard the preset.
-					[merged addEntriesFromDictionaryRecursive:components];
-					return [setterAPI setCustomParameterValue:merged toParameter:parameterID atTime:time];
-				}
+			Class parameterClass = [self parameterClassFor:parameterID withAPI:setterAPI];
+			NSObject<NSSecureCoding, NSCopying> *current = nil;
+			if (components != nil && [setterAPI respondsToSelector:@selector(paramGetAPIv6)]) {
+				[[(id)setterAPI paramGetAPIv6] getCustomParameterValue:&current fromParameter:parameterID atTime:time];
+			}
+			if ([parameterClass respondsToSelector:@selector(customValueWithPropertyList:)]) {
+				value = [parameterClass customValueWithPropertyList:value];
+			}
+			if ([value isKindOfClass:NSDictionary.class] && [current isKindOfClass:NSDictionary.class]) {
+				value = [self dictionary:(NSDictionary *)value overDictionary:(NSDictionary *)current replacing:replacing];
 			}
 			if (![value conformsToProtocol:@protocol(NSSecureCoding)] || ![value conformsToProtocol:@protocol(NSCopying)]) {
 				return NO;

@@ -92,6 +92,45 @@
 				warning names the parameter's ID and name and is logged once per process. */
 + (NSUInteger)logUnknownFlagsOfParameter:(nonnull NSDictionary *)parameter;
 
+/*!
+	@method		logOnce:
+	@abstract	Logs a warning the first time the process gives it.
+	@param		warning	The text, without a prefix.
+	@return		YES when the text was logged.
+	@discussion	Introduced in FxGrip 0.1.0. */
++ (BOOL)logOnce:(nonnull NSString *)warning;
+
+/*!
+	@method		problemsOfParameter:
+	@abstract	What a parameter's record says that FxGrip does not read.
+	@param		parameter	The parameter configuration dictionary.
+	@return		One sentence for each problem, in the order of the keys.
+	@discussion	Introduced in FxGrip 0.1.0. The checks:
+
+	- a key FxGrip does not read, with the right spelling when it differs in case alone
+	- a key of another type, such as `items` in a slider
+	- a color default in a shape that is no color
+
+	The keys are checked for the FxPlug types without options of their own. A custom parameter, a point,
+	an FxGrip control, and a record with a class of its own read keys that are not known here. */
++ (nonnull NSArray<NSString*> *)problemsOfParameter:(nonnull NSDictionary *)parameter;
+
+/*! Logs each problem problemsOfParameter: finds, once per process. */
++ (void)logProblemsOfParameter:(nonnull NSDictionary *)parameter;
+
+/*!
+	@method		colorDefaultOfParameter:
+	@abstract	The default of a color parameter's record, in any of the shapes a point takes too.
+	@param		parameter	The parameter configuration dictionary.
+	@return		The channels under `red`, `green`, `blue` and `alpha`, with the `colorspace`, or nil.
+	@discussion	Introduced in FxGrip 0.1.0. The shapes, in the order they are looked for:
+
+	- `default` as a dictionary of channels
+	- `default` as an array of three or four numbers
+	- `default` as a string of three or four numbers
+	- no `default`, and the channels in the record itself */
++ (nullable NSMutableDictionary *)colorDefaultOfParameter:(nonnull NSDictionary *)parameter;
+
 
 /*!
 	@method		flattenDictionaryParameters:

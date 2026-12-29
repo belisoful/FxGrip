@@ -283,6 +283,92 @@ static NSView *FxGripWindowTestView(void)
 	XCTAssertNil(self.window.windowParentView);
 }
 
+#pragma mark A close by the user
+
+/*! Runs the main queue until what it holds now is done. */
+- (void)drainTheMainQueue
+{
+	XCTestExpectation *drained = [self expectationWithDescription:@"the main queue"];
+	dispatch_async(dispatch_get_main_queue(), ^{
+		[drained fulfill];
+	});
+	[self waitForExpectations:@[ drained ] timeout:5.0];
+}
+
+/*! A window that is not on screen, with the host's parent view in it. */
+- (NSWindow *)hostWindowWithParent:(NSView *)parent
+{
+	NSWindow *hostWindow = [[NSClassFromString(@"NSWindow") alloc] initWithContentRect:NSMakeRect(0, 0, 320, 200) styleMask:NSWindowStyleMaskBorderless
+																				 backing:NSBackingStoreBuffered defer:YES];
+	hostWindow.releasedWhenClosed = NO;
+	[hostWindow.contentView addSubview:parent];
+	return hostWindow;
+}
+
+/*! @abstract When the host's view leaves its window, the state clears and the close handler runs once. */
+- (void)testAWindowTheUserClosesRunsTheCloseHandler
+{
+	NSView *parent = FxGripWindowTestView();
+	NSWindow *hostWindow = [self hostWindowWithParent:parent];
+	self.api.stagedParentView = parent;
+	NSView *content = FxGripWindowTestView();
+	self.window.contentView = content;
+	__block NSUInteger closed = 0;
+	__weak FxGripWindow *window = self.window;
+	self.window.closeHandler = ^{
+		XCTAssertFalse(window.isWindowPresented);
+		closed += 1;
+	};
+	[self.window presentWindowOfSize:CGSizeMake(320, 200) completion:nil];
+	[self.window presentWindowOfSize:CGSizeMake(320, 200) completion:nil];
+
+	[parent removeFromSuperview];
+	XCTAssertEqual(closed, (NSUInteger)0, @"the view may be on its way to another window");
+	[self drainTheMainQueue];
+	XCTAssertEqual(closed, (NSUInteger)1);
+	XCTAssertNil(self.window.windowParentView);
+	XCTAssertNil(content.superview);
+
+	// Presented again, and closed after its content already noted the close, as the preset browser does.
+	[hostWindow.contentView addSubview:parent];
+	[self.window presentWindowOfSize:CGSizeMake(320, 200) completion:nil];
+	XCTAssertTrue(self.window.isWindowPresented);
+	[parent removeFromSuperview];
+	[self.window noteWindowClosed];
+	[self drainTheMainQueue];
+	XCTAssertEqual(closed, (NSUInteger)2);
+}
+
+/*! @abstract A move to another window, a close by the plug-in, and a noted close do not run the close handler. */
+- (void)testOnlyTheUserRunsTheCloseHandler
+{
+	NSView *parent = FxGripWindowTestView();
+	NSWindow *hostWindow = [self hostWindowWithParent:parent];
+	NSWindow *otherWindow = [self hostWindowWithParent:FxGripWindowTestView()];
+	self.api.stagedParentView = parent;
+	self.effect.manager.vendsV3 = YES;
+	__block NSUInteger closed = 0;
+	self.window.closeHandler = ^{
+		closed += 1;
+	};
+
+	[self.window presentWindowOfSize:CGSizeMake(320, 200) completion:nil];
+	[parent removeFromSuperview];
+	[otherWindow.contentView addSubview:parent];
+	[self drainTheMainQueue];
+	XCTAssertTrue(self.window.isWindowPresented);
+
+	[self.window closeWindow];
+	[parent removeFromSuperview];
+	[self drainTheMainQueue];
+	[hostWindow.contentView addSubview:parent];
+	[self.window presentWindowOfSize:CGSizeMake(320, 200) completion:nil];
+	[self.window noteWindowClosed];
+	[parent removeFromSuperview];
+	[self drainTheMainQueue];
+	XCTAssertEqual(closed, (NSUInteger)0);
+}
+
 #pragma mark The content view
 
 /*! @abstract The content view reads back what was set and setting the same view again is a no-op. */
@@ -312,7 +398,7 @@ static NSView *FxGripWindowTestView(void)
 
 	XCTAssertNil(self.window.contentView);
 	XCTAssertNil(content.superview, @"the outgoing view leaves the host's parent view");
-	XCTAssertEqual(parent.subviews.count, (NSUInteger)0);
+	XCTAssertFalse([parent.subviews containsObject:content]);
 }
 
 #pragma mark The size of the content view

@@ -36,7 +36,7 @@
     self = [super init];
     if (self != nil)
     {
-		_percentWidth = phi - 1.0;
+		_percentWidth = kFxGripPhi - 1.0;
 		_marginTop = 7;
 		_marginBottom = 12;
 		_parameterHeight = _marginTop + kFxGripBoxDividerHeight + _marginBottom;

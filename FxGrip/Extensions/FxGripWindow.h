@@ -45,12 +45,16 @@ extern NSString * const FxGripWindowExtensionKey;
 /*! The host's parent view for the plug-in's window; nil when no window is presented. */
 @property (readonly, nullable, nonatomic) NSView *windowParentView;
 
-/*! YES between a successful presentation and closeWindow (or a failed present). */
+/*! YES from a successful presentation until the window closes, by closeWindow or by the user, or a present fails. */
 @property (readonly, nonatomic, getter=isWindowPresented) BOOL windowPresented;
 
 /*! The view installed into the window. Setting while presented swaps it in place. It has the requested size in a
 	fixed-size window and fills the host's parent view in a resizable one. */
 @property (readwrite, strong, nullable, nonatomic) NSView *contentView;
+
+/*! Runs on the main thread after the user closes the window. The extension has cleared its state by then, so a new
+	present request starts clean. closeWindow and noteWindowClosed do not run it. */
+@property (readwrite, copy, nullable, nonatomic) void (^closeHandler)(void);
 
 /*!
 	@method     presentWindowOfSize:completion:
@@ -87,10 +91,10 @@ extern NSString * const FxGripWindowExtensionKey;
 
 /*!
 	@method     noteWindowClosed
-	@abstract   Clears the presented state after the user closes the window.
-	@discussion The host does not notify the plug-in when the user closes the window. A plug-in
-				that detects the closure (its content view left the window) calls this so the next
-				present request starts clean. Calling it while presented only clears state.
+	@abstract   Clears the presented state of a window that is closed.
+	@discussion The host does not notify the plug-in when the user closes the window. The extension
+				sees its view leave the window, calls this method, and runs closeHandler. Calling it
+				while the window is presented only clears state.
 */
 - (void)noteWindowClosed;
 

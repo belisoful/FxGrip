@@ -18,6 +18,7 @@
 #import "FxGripAPIAccessing.h"
 #import "FxGripMTLDeviceCache.h"
 #import "FxGripObjectTrackerParameter.h"
+#import "FxTileImage+FxGrip.h"
 #import <CoreImage/CoreImage.h>
 
 /*! Declared for the host callbacks a category answers; FxGripTileableEffect.m implements it. */
@@ -283,18 +284,14 @@
 	}
 }
 
-/*! Runs each object-tracker parameter on the frame's Core Image at the frame index. */
+/*! Runs each object-tracker parameter on the frame's upright image at the frame index. */
 - (void)analyzeObjectTrackersWithTile:(FxImageTile *)tile atFrame:(NSInteger)frameIndex
 {
 	NSArray<FxGripObjectTrackerParameter *> *trackers = [self objectTrackerParameters];
 	if (trackers.count == 0) {
 		return;
 	}
-	IOSurfaceRef surface = (__bridge IOSurfaceRef)tile.ioSurface;
-	if (surface == NULL) {
-		return;
-	}
-	CIImage *image = [CIImage imageWithIOSurface:surface];
+	CIImage *image = tile.fxg_CIImage;
 	if (image == nil) {
 		return;
 	}

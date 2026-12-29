@@ -301,4 +301,152 @@
 	XCTAssertEqualWithAccuracy(pastPiPosition, nearPiPosition, 1e-3);
 }
 
+#pragma mark Sizes and colors of their own
+
+/*! @abstract The size and color variations each change the frame, and leave the first particle of a step in its place. */
+- (void)testSizeAndColorVaryFromParticleToParticle
+{
+	XCTSkipIf(self.device == nil, @"No Metal device available");
+	FxGripSceneKitPhysicsBackend *backend = [FxGripSceneKitPhysicsBackend backend];
+	backend.clearColor = MTLClearColorMake(0.0, 0.0, 0.0, 1.0);
+	NSData *(^render)(double, double) = ^(double size, double color) {
+		FxGripParticleSystem *particles = [self particleSystemWithSeed:3];
+		particles.particleSizeVariation = size;
+		particles.particleColorVariation = SCNVector4Make(color, color, color, 0.0);
+		return [self renderParticleSystem:particles withBackend:backend size:64];
+	};
+	NSData *plain = render(0.0, 0.0);
+	XCTAssertNotEqualObjects(plain, render(0.2, 0.0));
+	XCTAssertNotEqualObjects(plain, render(0.0, 0.5));
+
+	// A particle that rises stays on the axis, so nothing shows off it.
+	FxGripParticleSystem *column = [FxGripParticleSystem.alloc init];
+	column.birthRate = 120.0;
+	column.loops = YES;
+	column.particleLifeSpan = 2.0;
+	column.particleVelocity = 6.0;
+	column.emittingDirection = SCNVector3Make(0.0, 1.0, 0.0);
+	column.particleSize = 0.2;
+	column.particleColor = NSColor.whiteColor;
+	NSData *pixels = [self renderParticleSystem:column withBackend:backend size:64];
+	const uint8_t *bytes = pixels.bytes;
+	NSUInteger lit = 0, strays = 0;
+	for (NSInteger row = 0; row < 64; row++) {
+		for (NSInteger x = 0; x < 64; x++) {
+			if (bytes[(row * 64 + x) * 4] > 20) {
+				lit++;
+				strays += labs(x - 32) > 2;
+			}
+		}
+	}
+	XCTAssertGreaterThan(lit, 0u);
+	XCTAssertEqual(strays, 0u);
+}
+
+#pragma mark Birth places
+
+- (NSArray<SCNGeometry *> *)emitterShapes
+{
+	return @[ [SCNBox boxWithWidth:8.0 height:4.0 length:2.0 chamferRadius:0.0],
+			  [SCNSphere sphereWithRadius:3.0],
+			  [SCNPlane planeWithWidth:8.0 height:4.0] ];
+}
+
+/*! @abstract Births on, in, and at the corners of a shape, and births with a random direction, are the same on every render. */
+- (void)testBirthsInAnEmitterShapeRepeat
+{
+	XCTSkipIf(self.device == nil, @"No Metal device available");
+	FxGripSceneKitPhysicsBackend *backend = [FxGripSceneKitPhysicsBackend backend];
+	backend.clearColor = MTLClearColorMake(0.0, 0.0, 0.0, 1.0);
+	NSMutableArray<FxGripParticleSystem *(^)(uint32_t)> *cases = [NSMutableArray array];
+	for (SCNGeometry *shape in [self emitterShapes]) {
+		for (NSNumber *location in @[ @(SCNParticleBirthLocationSurface), @(SCNParticleBirthLocationVolume), @(SCNParticleBirthLocationVertex) ]) {
+			[cases addObject:^(uint32_t seed) {
+				FxGripParticleSystem *particles = [self particleSystemWithSeed:seed];
+				particles.emitterShape = shape;
+				particles.birthLocation = location.integerValue;
+				particles.birthDirection = SCNParticleBirthDirectionSurfaceNormal;
+				return particles;
+			}];
+		}
+	}
+	[cases addObject:^(uint32_t seed) {
+		FxGripParticleSystem *particles = [self particleSystemWithSeed:seed];
+		particles.birthDirection = SCNParticleBirthDirectionRandom;
+		return particles;
+	}];
+	for (FxGripParticleSystem *(^make)(uint32_t) in cases) {
+		NSData *first = [self renderParticleSystem:make(3) withBackend:backend size:64];
+		XCTAssertEqualObjects(first, [self renderParticleSystem:make(3) withBackend:backend size:64], @"case %lu", (unsigned long)[cases indexOfObject:make]);
+		XCTAssertNotEqualObjects(first, [self renderParticleSystem:make(4) withBackend:backend size:64], @"case %lu", (unsigned long)[cases indexOfObject:make]);
+	}
+}
+
+/*! @abstract The births fill the shape where its node puts it, with SceneKit's own bounds and mean. */
+- (void)testBirthsCoverTheShapeAtItsNode
+{
+	XCTSkipIf(self.device == nil, @"No Metal device available");
+	NSMutableArray<NSValue *> *spreads = [NSMutableArray array];
+	for (Class class in @[ SCNParticleSystem.class, FxGripParticleSystem.class ]) {
+		SCNParticleSystem *particles = [[class alloc] init];
+		particles.birthRate = 6000.0;
+		particles.loops = YES;
+		particles.particleLifeSpan = 1.0;
+		particles.particleVelocity = 0.0;
+		particles.particleSize = 0.05;
+		particles.emitterShape = [SCNBox boxWithWidth:4.0 height:2.0 length:0.5 chamferRadius:0.0];
+		particles.birthLocation = SCNParticleBirthLocationVolume;
+
+		SCNScene *scene = [SCNScene scene];
+		SCNNode *emitter = [SCNNode node];
+		emitter.position = SCNVector3Make(3.0, 1.0, 0.0);
+		emitter.eulerAngles = SCNVector3Make(0.0, 0.0, M_PI_2);
+		emitter.scale = SCNVector3Make(2.0, 1.0, 1.0);
+		[emitter addParticleSystem:particles];
+		[scene.rootNode addChildNode:emitter];
+		SCNNode *camera = [SCNNode node];
+		camera.camera = [SCNCamera camera];
+		camera.camera.usesOrthographicProjection = YES;
+		camera.camera.orthographicScale = 8.0;
+		camera.position = SCNVector3Make(0.0, 0.0, 20.0);
+		[scene.rootNode addChildNode:camera];
+
+		FxGripSceneKitPhysicsBackend *backend = [FxGripSceneKitPhysicsBackend backend];
+		backend.clearColor = MTLClearColorMake(0.0, 0.0, 0.0, 1.0);
+		const NSInteger size = 160;
+		id<MTLTexture> texture = [self renderTargetOfSize:size];
+		XCTAssertTrue([backend renderScene:scene pointOfView:camera toTexture:texture atTime:0.5 error:NULL]);
+		NSMutableData *pixels = [NSMutableData dataWithLength:size * size * 4];
+		[texture getBytes:pixels.mutableBytes bytesPerRow:size * 4 fromRegion:MTLRegionMake2D(0, 0, size, size) mipmapLevel:0];
+		const uint8_t *bytes = pixels.bytes;
+		CGRect lit = CGRectNull;
+		for (NSInteger row = 0; row < size; row++) {
+			for (NSInteger column = 0; column < size; column++) {
+				if (bytes[(row * size + column) * 4] > 60) {
+					lit = CGRectUnion(lit, CGRectMake(column, row, 1, 1));
+				}
+			}
+		}
+		[spreads addObject:[NSValue valueWithRect:lit]];
+	}
+	const CGRect stock = spreads[0].rectValue, seeded = spreads[1].rectValue;
+	XCTAssertFalse(CGRectIsNull(stock));
+	XCTAssertEqualWithAccuracy(CGRectGetMinX(seeded), CGRectGetMinX(stock), 3.0, @"%@ %@", NSStringFromRect(stock), NSStringFromRect(seeded));
+	XCTAssertEqualWithAccuracy(CGRectGetMaxX(seeded), CGRectGetMaxX(stock), 3.0);
+	XCTAssertEqualWithAccuracy(CGRectGetMinY(seeded), CGRectGetMinY(stock), 3.0);
+	XCTAssertEqualWithAccuracy(CGRectGetMaxY(seeded), CGRectGetMaxY(stock), 3.0);
+}
+
+/*! @abstract The soft image is white, opaque in the middle, and clear at its corners. */
+- (void)testTheSoftImageFadesOutToItsEdge
+{
+	NSBitmapImageRep *image = [NSBitmapImageRep.alloc initWithCGImage:(__bridge CGImageRef)FxGripParticleSystem.softParticleImage];
+	const NSInteger side = image.pixelsWide;
+	XCTAssertEqual(side, image.pixelsHigh);
+	XCTAssertGreaterThan([image colorAtX:side / 2 y:side / 2].alphaComponent, 0.95);
+	XCTAssertEqualWithAccuracy([image colorAtX:side / 4 y:side / 2].alphaComponent, 0.5, 0.05);
+	XCTAssertEqual([image colorAtX:0 y:0].alphaComponent, 0.0);
+	XCTAssertEqual(FxGripParticleSystem.softParticleImage, FxGripParticleSystem.softParticleImage);
+}
+
 @end

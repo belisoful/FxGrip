@@ -60,6 +60,23 @@ NS_ASSUME_NONNULL_BEGIN
 							count:(NSUInteger)count
 						   closed:(BOOL)closed;
 
+/*!
+	@method     pathWithID:api:atTime:error:
+	@abstract   A copy of a path the user drew in the host.
+	@param      pathID	The path, as a path parameter's value names it. NULL is no path.
+	@param      api		The host's path API.
+	@param      time	The time to read the path at.
+	@param      error	On return, the reason the host gave no path.
+	@return     The path, or nil for no path or a host error.
+	@discussion Introduced in FxGrip 0.1.0. The vertices are in pixels of the full-size image, as the
+				host gives them. A render has no path API, so an effect reads the path before it:
+				FxGripPathParameter puts it in the plug-in state, for `decodePathAtIndex:`.
+*/
++ (nullable instancetype)pathWithID:(nullable FxPathID)pathID
+								api:(nullable id<FxPathAPI_v3>)api
+							 atTime:(CMTime)time
+							  error:(NSError * _Nullable * _Nullable)error;
+
 /*! A new path with vertex inserted at index, clamped to [0, vertexCount]. */
 - (instancetype)byInsertingVertex:(FxVertex)vertex atIndex:(NSUInteger)index;
 

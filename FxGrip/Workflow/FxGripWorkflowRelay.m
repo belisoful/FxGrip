@@ -18,6 +18,9 @@
 #import <FxGrip/FxGripPluginInfo.h>
 #import <FxGrip/NSDictionary+FxGripTileableEffect.h>
 #import <FxGrip/FxGripErrors.h>
+#import <FxGrip/FxGripStatusParameter.h>
+#import <FxGrip/FxGripPresetsAPI_v1.h>
+#import <BEFoundation/BEDotView.h>
 #import "FxGrip_ARC.h"
 
 NSString *const FxGripWorkflowRelayExtensionKey = @"FxGripWorkflowRelay";
@@ -122,6 +125,10 @@ static const NSTimeInterval FxGripWorkflowDefaultBroadcastLifetime = 60;
 	if ([lifetime isKindOfClass:NSNumber.class] && [lifetime doubleValue] >= 0) {
 		self.broadcastLifetime = [lifetime doubleValue];
 	}
+	id statusParameterID = settings[kFxGripWorkflowProperty_StatusParameterID];
+	if ([statusParameterID isKindOfClass:NSNumber.class]) {
+		self.statusParameterID = [statusParameterID unsignedIntValue];
+	}
 }
 
 #pragma mark - Lifecycle
@@ -129,11 +136,12 @@ static const NSTimeInterval FxGripWorkflowDefaultBroadcastLifetime = 60;
 - (void)extAddedToDocument:(NSNotification *)notification
 {
 	FxGripTileableEffect *effect = self.fxEffect;
+	[self applySettings];
+	[self showStatus];
 	if (effect == nil || self.mailbox == nil || effect.pluginUUID.length == 0) {
 		[self refreshStatus];
 		return;
 	}
-	[self applySettings];
 	FxGripWorkflowInstanceRecord *record = [[FxGripWorkflowInstanceRecord alloc] initWithPluginUUID:effect.pluginUUID
 																						 sessionID:effect.sessionID];
 	record.pluginDisplayName = effect.pluginDisplayName;
@@ -239,8 +247,39 @@ static const NSTimeInterval FxGripWorkflowDefaultBroadcastLifetime = 60;
 		self.status = status;
 		[self.effect.notifier postNotificationName:FxGripWorkflowRelayStatusChangedName object:self.effect
 										  userInfo:@{FxGripWorkflowRelayStatusKey: @(status)}];
+		[self showStatus];
 	}
 	return status;
+}
+
+/*! Brings the Status parameter up to date. The write waits for the main queue, so it never runs
+	inside the host's call that adds the instance to a document. */
+- (void)showStatus
+{
+	if (self.statusParameterID == 0) {
+		return;
+	}
+	__weak FxGripWorkflowRelay *weakSelf = self;
+	dispatch_async(dispatch_get_main_queue(), ^{
+		[weakSelf writeStatusParameter];
+	});
+}
+
+- (void)writeStatusParameter
+{
+	FxGripTileableEffect *effect = self.fxEffect;
+	if (effect == nil) {
+		return;
+	}
+	FxGripStatusParameter *parameter = (FxGripStatusParameter *)effect[(NSInteger)self.statusParameterID];
+	if (![parameter isKindOfClass:FxGripStatusParameter.class]) {
+		return;
+	}
+	BEDotState dot = self.status == FxGripWorkflowLinkStatusConnected ? BEDotStateOk
+		: self.status == FxGripWorkflowLinkStatusIdle ? BEDotStateWarning : BEDotStateOff;
+	FxGripOOBParameterAccess *accessor = [effect startContext];
+	[parameter setText:self.statusDescription state:dot];
+	accessor.active = NO;
 }
 
 - (NSString *)statusDescription
@@ -291,17 +330,19 @@ static const NSTimeInterval FxGripWorkflowDefaultBroadcastLifetime = 60;
 				continue;
 			}
 		}
+		FxGripPreset *preset = message.preset;
 		FxGripFCPXMLDocument *document = message.document;
-		if (document == nil) {
+		if (document == nil && preset == nil) {
 			[self.mailbox removeMessage:message error:NULL];
 			continue;
 		}
-		if (self.documentHandler != nil && !self.documentHandler(document, message)) {
+		if (preset != nil ? (self.presetHandler != nil && !self.presetHandler(preset, message))
+						  : (self.documentHandler != nil && !self.documentHandler(document, message))) {
 			continue;
 		}
-		NSError *error = [self applyDocument:document];
+		NSError *error = preset != nil ? [self applyPreset:preset] : [self applyDocument:document];
 		if (error != nil) {
-			NSLog(@"%s Error: could not apply workflow document %@: %@", __func__, message.identifier, error);
+			NSLog(@"%s Error: could not apply workflow message %@: %@", __func__, message.identifier, error);
 		} else {
 			applied += 1;
 			[self.effect.notifier postNotificationName:FxGripWorkflowRelayDidApplyDocumentName object:self.effect
@@ -335,6 +376,29 @@ static const NSTimeInterval FxGripWorkflowDefaultBroadcastLifetime = 60;
 		time = kCMTimeZero;
 	}
 	NSError *error = [api applyDocument:document atTime:time options:self.applyOptions];
+	accessor.active = NO;
+	return error;
+}
+
+- (NSError *)applyPreset:(FxGripPreset *)preset
+{
+	FxGripTileableEffect *effect = self.fxEffect;
+	id<FxGripPresetsAPI_v1> api = effect.apiManager.presetsAPIv1;
+	if (api == nil) {
+		return [NSError errorWithDomain:FxGripPlugErrorDomain code:kFxGripError_WorkflowUnavailable
+							   userInfo:@{NSLocalizedDescriptionKey: @"The presets API is unavailable."}];
+	}
+	FxGripOOBParameterAccess *accessor = [effect startContextFlush];
+	CMTime time = accessor.currentTime;
+	if (!CMTIME_IS_NUMERIC(time)) {
+		time = kCMTimeZero;
+	}
+	id<FxUndoAPI> undoAPI = (self.applyOptions & FxGripFCPXMLApplyUndoGroup) ? effect.apiManager.undoAPIv1 : nil;
+	BOOL grouped = undoAPI != nil && [undoAPI startUndoGroup:[NSString stringWithFormat:@"Apply %@", preset.name ?: @"Preset"]];
+	NSError *error = [api setPreset:preset options:kFxParameterPreset_Default atTime:time];
+	if (grouped) {
+		[undoAPI endUndoGroup];
+	}
 	accessor.active = NO;
 	return error;
 }
@@ -397,6 +461,11 @@ static const NSTimeInterval FxGripWorkflowDefaultBroadcastLifetime = 60;
 
 - (FxGripWorkflowRelay *)newWorkflowRelay
 {
+	id workflow = self.pluginProperties.pluginWorkflow;
+	id folder = [workflow isKindOfClass:NSDictionary.class] ? workflow[kFxGripWorkflowProperty_Folder] : nil;
+	if ([folder isKindOfClass:NSString.class] && [folder length] > 0) {
+		return [[FxGripWorkflowRelay alloc] initWithMailbox:[[FxGripWorkflowMailbox alloc] initWithFolder:folder]];
+	}
 	return [[FxGripWorkflowRelay alloc] init];
 }
 

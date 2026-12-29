@@ -109,6 +109,74 @@ public float gripCircle(float2 imagePixel, float2 center, float radius)
     return gripEllipse(imagePixel, center, float2(radius));
 }
 
+/// A premultiplied color divided by its alpha. A color with no alpha gives 0.
+public float4 gripStraight(float4 color)
+{
+    return color.a > 0.0 ? float4(color.rgb / color.a, color.a) : float4(0.0);
+}
+
+/// A straight color multiplied by its alpha.
+public float4 gripPremultiplied(float4 color)
+{
+    return float4(color.rgb * color.a, color.a);
+}
+
+/// The weights of the four texels of a Catmull-Rom curve, `t` of the way from the second to the third.
+float4 cubicWeights(float t)
+{
+    float t2 = t * t;
+    float t3 = t2 * t;
+    return float4(-0.5 * t3 + t2 - 0.5 * t, 1.5 * t3 - 2.5 * t2 + 1.0, -1.5 * t3 + 2.0 * t2 + 0.5 * t, 0.5 * t3 - 0.5 * t2);
+}
+
+/// The texture at a normalized coordinate, read through 16 texels with Catmull-Rom weights. A texel
+/// outside the texture is transparent black. The reach is 2 texels.
+public float4 gripSampleCubic(Texture2D<float4> source, float2 texCoord)
+{
+    uint width;
+    uint height;
+    source.GetDimensions(width, height);
+    float2 place = texCoord * float2(float(width), float(height)) - 0.5;
+    float2 nearest = round(place);
+    if (abs(place.x - nearest.x) < 1.0e-3)
+    {
+        place.x = nearest.x;
+    }
+    if (abs(place.y - nearest.y) < 1.0e-3)
+    {
+        place.y = nearest.y;
+    }
+    float2 start = floor(place);
+    float4 wx = cubicWeights(place.x - start.x);
+    float4 wy = cubicWeights(place.y - start.y);
+    float4 sum = float4(0.0);
+    for (int row = 0; row < 4; row++)
+    {
+        for (int column = 0; column < 4; column++)
+        {
+            int2 texel = int2(start) + int2(column - 1, row - 1);
+            if (texel.x >= 0 && texel.y >= 0 && texel.x < int(width) && texel.y < int(height))
+            {
+                sum += source.Load(int3(texel, 0)) * wx[column] * wy[row];
+            }
+        }
+    }
+    return sum;
+}
+
+/// A color through the ten levels of a histogram parameter: black in, black out, white in, white out, and
+/// gamma of each channel, then the same five that red, green, and blue share.
+public float4 gripLevels(float4 color, float4 levels[10])
+{
+    for (int stage = 0; stage < 2; stage++)
+    {
+        int l = stage * 5;
+        float4 level = saturate((color - levels[l]) / max(levels[l + 2] - levels[l], float4(1.0e-4)));
+        color = lerp(levels[l + 1], levels[l + 3], pow(level, 1.0 / max(levels[l + 4], float4(1.0e-4))));
+    }
+    return color;
+}
+
 /// The normalized coordinate in texture `index` of the destination pixel at `imagePixel`.
 /// `index` is the texture's binding index. An index at or past kGripTextureMapLimit maps to (0, 0).
 public float2 gripTexCoord(GripTile tile, uint index, float2 imagePixel)

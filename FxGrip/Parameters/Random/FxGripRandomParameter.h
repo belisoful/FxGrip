@@ -30,7 +30,7 @@
 @interface FxGripRandomView : NSView <FxGripCustomViewDataDelegate>
 
 /*! @abstract The effect host the view writes the integer value back to. */
-@property (nonatomic, assign, nullable) id<FxGripEffectHost> parameterEffect;
+@property (nonatomic, weak, nullable) id<FxGripEffectHost> parameterEffect;
 
 /*! @abstract The identifier of the parameter the view updates. */
 @property (nonatomic, assign) FxParameterId parameterID;

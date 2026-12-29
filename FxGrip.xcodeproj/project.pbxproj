@@ -46,6 +46,20 @@
 		7A5F00000000000000000006 /* FxGrip.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = CEA524C92D221BEF00302F8F /* FxGrip.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		7A5F00000000000000000007 /* FxGripWorkflow.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 7A5F00000000000000000031 /* FxGripWorkflow.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		7A5F00000000000000000008 /* FxPlug.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = F5B5000000000000000000A9 /* FxPlug.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		7A6000000000000000000001 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 846C6DC4DB42654C0E737FAC /* Cocoa.framework */; };
+		7A6000000000000000000002 /* FxGrip.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CEA524C92D221BEF00302F8F /* FxGrip.framework */; };
+		7A6000000000000000000003 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 846C6DC4DB42654C0E737FAC /* Cocoa.framework */; };
+		7A6000000000000000000004 /* FxGrip.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CEA524C92D221BEF00302F8F /* FxGrip.framework */; };
+		7A6000000000000000000005 /* libFxGripOfxAdapter.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 7A6000000000000000000031 /* libFxGripOfxAdapter.a */; };
+		7A6000000000000000000006 /* FxGrip.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = CEA524C92D221BEF00302F8F /* FxGrip.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		7A6000000000000000000008 /* FxPlug.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = F5B5000000000000000000A9 /* FxPlug.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		7A6100000000000000000001 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 846C6DC4DB42654C0E737FAC /* Cocoa.framework */; };
+		7A6100000000000000000002 /* FxGrip.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CEA524C92D221BEF00302F8F /* FxGrip.framework */; };
+		7A6100000000000000000003 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 846C6DC4DB42654C0E737FAC /* Cocoa.framework */; };
+		7A6100000000000000000004 /* FxGrip.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CEA524C92D221BEF00302F8F /* FxGrip.framework */; };
+		7A6100000000000000000005 /* libFxGripAEAdapter.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 7A6100000000000000000031 /* libFxGripAEAdapter.a */; };
+		7A6100000000000000000006 /* FxGrip.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = CEA524C92D221BEF00302F8F /* FxGrip.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		7A6100000000000000000008 /* FxPlug.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = F5B5000000000000000000A9 /* FxPlug.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -147,6 +161,62 @@
 			remoteGlobalIDString = F5B5000000000000000000A1;
 			remoteInfo = FxPlugStub;
 		};
+		7A6000000000000000000011 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = CE5573DA2D1B715000A2B063 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = CEA524C82D221BEF00302F8F;
+			remoteInfo = FxGrip;
+		};
+		7A6000000000000000000012 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = CE5573DA2D1B715000A2B063 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = CEA524C82D221BEF00302F8F;
+			remoteInfo = FxGrip;
+		};
+		7A6000000000000000000013 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = CE5573DA2D1B715000A2B063 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 7A6000000000000000000061;
+			remoteInfo = FxGripOfxAdapter;
+		};
+		7A6000000000000000000014 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = CE5573DA2D1B715000A2B063 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = F5B5000000000000000000A1;
+			remoteInfo = FxPlugStub;
+		};
+		7A6100000000000000000011 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = CE5573DA2D1B715000A2B063 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = CEA524C82D221BEF00302F8F;
+			remoteInfo = FxGrip;
+		};
+		7A6100000000000000000012 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = CE5573DA2D1B715000A2B063 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = CEA524C82D221BEF00302F8F;
+			remoteInfo = FxGrip;
+		};
+		7A6100000000000000000013 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = CE5573DA2D1B715000A2B063 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 7A6100000000000000000061;
+			remoteInfo = FxGripAEAdapter;
+		};
+		7A6100000000000000000014 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = CE5573DA2D1B715000A2B063 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = F5B5000000000000000000A1;
+			remoteInfo = FxPlugStub;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -208,6 +278,30 @@
 				7A5F00000000000000000006 /* FxGrip.framework in Embed Frameworks */,
 				7A5F00000000000000000007 /* FxGripWorkflow.framework in Embed Frameworks */,
 				7A5F00000000000000000008 /* FxPlug.framework in Embed Frameworks */,
+			);
+			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7A6000000000000000000021 /* Embed Frameworks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				7A6000000000000000000006 /* FxGrip.framework in Embed Frameworks */,
+				7A6000000000000000000008 /* FxPlug.framework in Embed Frameworks */,
+			);
+			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7A6100000000000000000021 /* Embed Frameworks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				7A6100000000000000000006 /* FxGrip.framework in Embed Frameworks */,
+				7A6100000000000000000008 /* FxPlug.framework in Embed Frameworks */,
 			);
 			name = "Embed Frameworks";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -358,6 +452,10 @@
 		5BC5000000000000000000B0 /* FxGripStoreKitTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = FxGripStoreKitTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		7A5F00000000000000000031 /* FxGripWorkflow.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = FxGripWorkflow.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		7A5F00000000000000000032 /* FxGripWorkflowTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = FxGripWorkflowTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		7A6000000000000000000031 /* libFxGripOfxAdapter.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libFxGripOfxAdapter.a; sourceTree = BUILT_PRODUCTS_DIR; };
+		7A6000000000000000000032 /* FxGripOfxAdapterTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = FxGripOfxAdapterTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		7A6100000000000000000031 /* libFxGripAEAdapter.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libFxGripAEAdapter.a; sourceTree = BUILT_PRODUCTS_DIR; };
+		7A6100000000000000000032 /* FxGripAEAdapterTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = FxGripAEAdapterTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -398,6 +496,7 @@
 				APIAccessing/FxGripPreset.h,
 				APIAccessing/FxGripPresetsAPI_v1.h,
 				APIAccessing/FxGripTimingAPI_v4.h,
+				CustomParameter/FxGripColorWell.h,
 				CustomParameter/FxGripCustomCommonDelegate.h,
 				CustomParameter/FxGripCustomDataClasses.h,
 				CustomParameter/FxGripCustomViewData.h,
@@ -428,6 +527,7 @@
 				Extensions/Licensing/FxGripLicenseEntitlement.h,
 				Extensions/Licensing/FxGripLicensing.h,
 				Extensions/Licensing/FxGripLicensingProvider.h,
+				Extensions/Licensing/FxGripTrialProvider.h,
 				Extensions/ParameterExtensions/FxGripCustomExtension.h,
 				Extensions/ParameterExtensions/FxGripParameterExtension.h,
 				Extensions/ParameterExtensions/FxGripToggleExtension.h,
@@ -449,6 +549,7 @@
 				FxGrip.h,
 				FxGripErrors.h,
 				FxGripTypes.h,
+				Inference/FxGripBlockBackend.h,
 				Inference/FxGripInferenceBackend.h,
 				Inference/FxGripInferenceBridge.h,
 				Inference/FxGripInferenceRequest.h,
@@ -494,6 +595,7 @@
 				Parameters/Curve/FxGripCurveLUT.h,
 				Parameters/CurveSet/FxGripCurveSetData.h,
 				Parameters/CurveSet/FxGripCurveSetEditorView.h,
+				Parameters/CurveSet/FxGripCurveSetParameter.h,
 				Parameters/Divider/FxGripDividerBox.h,
 				Parameters/Divider/FxGripDividerData.h,
 				Parameters/Divider/FxGripDividerParameter.h,
@@ -505,6 +607,7 @@
 				"Parameters/NSView+FxGrip.h",
 				Parameters/ObjectTracker/FxGripObjectTrackerData.h,
 				Parameters/ObjectTracker/FxGripObjectTrackerParameter.h,
+				Parameters/Path/FxGripPathDataParameter.h,
 				Parameters/Point/FxGripPointOptions.h,
 				Parameters/Presets/FxGripPresetBrowserView.h,
 				Parameters/Presets/FxGripPresetsParameter.h,
@@ -574,6 +677,8 @@
 				"Utilities/FxGripTileableEffect+Versioning.h",
 				Utilities/FxGripTileableEffect.h,
 				Utilities/FxGripTileableGenerator.h,
+				Utilities/FxGripTilePixels.h,
+				Utilities/FxGripShutter.h,
 				Utilities/FxGripTimecode.h,
 				Utilities/FxGripURLWhitelist.h,
 				Utilities/FxGripWatermark.h,
@@ -635,6 +740,7 @@
 			explicitFileTypes = {
 				Shader/Fixtures/GripBlur.metal = text;
 				Shader/Fixtures/GripInspect.metal = text;
+				Shader/Fixtures/GripResources.metal = text;
 				Shader/Fixtures/ShaderTint.metal = text;
 			};
 			path = FxGripTests;
@@ -676,6 +782,26 @@
 		7A5F00000000000000000043 /* FxGripWorkflowTests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = FxGripWorkflowTests;
+			sourceTree = "<group>";
+		};
+		7A6000000000000000000042 /* FxGripOfxAdapter */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = FxGripOfxAdapter;
+			sourceTree = "<group>";
+		};
+		7A6000000000000000000043 /* FxGripOfxAdapterTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = FxGripOfxAdapterTests;
+			sourceTree = "<group>";
+		};
+		7A6100000000000000000042 /* FxGripAEAdapter */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = FxGripAEAdapter;
+			sourceTree = "<group>";
+		};
+		7A6100000000000000000043 /* FxGripAEAdapterTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = FxGripAEAdapterTests;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -770,6 +896,44 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		7A6000000000000000000051 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7A6000000000000000000001 /* Cocoa.framework in Frameworks */,
+				7A6000000000000000000002 /* FxGrip.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7A6000000000000000000052 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7A6000000000000000000003 /* Cocoa.framework in Frameworks */,
+				7A6000000000000000000004 /* FxGrip.framework in Frameworks */,
+				7A6000000000000000000005 /* libFxGripOfxAdapter.a in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7A6100000000000000000051 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7A6100000000000000000001 /* Cocoa.framework in Frameworks */,
+				7A6100000000000000000002 /* FxGrip.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7A6100000000000000000052 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7A6100000000000000000003 /* Cocoa.framework in Frameworks */,
+				7A6100000000000000000004 /* FxGrip.framework in Frameworks */,
+				7A6100000000000000000005 /* libFxGripAEAdapter.a in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -800,6 +964,10 @@
 				5BC5000000000000000000B2 /* FxGripStoreKitTests */,
 				7A5F00000000000000000042 /* FxGripWorkflow */,
 				7A5F00000000000000000043 /* FxGripWorkflowTests */,
+				7A6000000000000000000042 /* FxGripOfxAdapter */,
+				7A6000000000000000000043 /* FxGripOfxAdapterTests */,
+				7A6100000000000000000042 /* FxGripAEAdapter */,
+				7A6100000000000000000043 /* FxGripAEAdapterTests */,
 				F5B5000000000000000000A5 /* FxPlugStub */,
 				3424C124E9847190ADC01014 /* Modules */,
 				CE5573E32D1B715000A2B063 /* Products */,
@@ -818,6 +986,10 @@
 				5BC5000000000000000000B0 /* FxGripStoreKitTests.xctest */,
 				7A5F00000000000000000031 /* FxGripWorkflow.framework */,
 				7A5F00000000000000000032 /* FxGripWorkflowTests.xctest */,
+				7A6000000000000000000031 /* libFxGripOfxAdapter.a */,
+				7A6000000000000000000032 /* FxGripOfxAdapterTests.xctest */,
+				7A6100000000000000000031 /* libFxGripAEAdapter.a */,
+				7A6100000000000000000032 /* FxGripAEAdapterTests.xctest */,
 				F5B5000000000000000000A9 /* FxPlug.framework */,
 			);
 			name = Products;
@@ -1886,6 +2058,94 @@
 			productReference = 7A5F00000000000000000032 /* FxGripWorkflowTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
+		7A6000000000000000000061 /* FxGripOfxAdapter */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7A6000000000000000000091 /* Build configuration list for PBXNativeTarget "FxGripOfxAdapter" */;
+			buildPhases = (
+				7A6000000000000000000054 /* Sources */,
+				7A6000000000000000000051 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				7A6000000000000000000071 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				7A6000000000000000000042 /* FxGripOfxAdapter */,
+			);
+			name = FxGripOfxAdapter;
+			productName = FxGripOfxAdapter;
+			productReference = 7A6000000000000000000031 /* libFxGripOfxAdapter.a */;
+			productType = "com.apple.product-type.library.static";
+		};
+		7A6000000000000000000062 /* FxGripOfxAdapterTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7A6000000000000000000092 /* Build configuration list for PBXNativeTarget "FxGripOfxAdapterTests" */;
+			buildPhases = (
+				7A6000000000000000000055 /* Sources */,
+				7A6000000000000000000052 /* Frameworks */,
+				7A6000000000000000000057 /* Resources */,
+				7A6000000000000000000021 /* Embed Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				7A6000000000000000000072 /* PBXTargetDependency */,
+				7A6000000000000000000073 /* PBXTargetDependency */,
+				7A6000000000000000000074 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				7A6000000000000000000043 /* FxGripOfxAdapterTests */,
+			);
+			name = FxGripOfxAdapterTests;
+			productName = FxGripOfxAdapterTests;
+			productReference = 7A6000000000000000000032 /* FxGripOfxAdapterTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		7A6100000000000000000061 /* FxGripAEAdapter */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7A6100000000000000000091 /* Build configuration list for PBXNativeTarget "FxGripAEAdapter" */;
+			buildPhases = (
+				7A6100000000000000000054 /* Sources */,
+				7A6100000000000000000051 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				7A6100000000000000000071 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				7A6100000000000000000042 /* FxGripAEAdapter */,
+			);
+			name = FxGripAEAdapter;
+			productName = FxGripAEAdapter;
+			productReference = 7A6100000000000000000031 /* libFxGripAEAdapter.a */;
+			productType = "com.apple.product-type.library.static";
+		};
+		7A6100000000000000000062 /* FxGripAEAdapterTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7A6100000000000000000092 /* Build configuration list for PBXNativeTarget "FxGripAEAdapterTests" */;
+			buildPhases = (
+				7A6100000000000000000055 /* Sources */,
+				7A6100000000000000000052 /* Frameworks */,
+				7A6100000000000000000057 /* Resources */,
+				7A6100000000000000000021 /* Embed Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				7A6100000000000000000072 /* PBXTargetDependency */,
+				7A6100000000000000000073 /* PBXTargetDependency */,
+				7A6100000000000000000074 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				7A6100000000000000000043 /* FxGripAEAdapterTests */,
+			);
+			name = FxGripAEAdapterTests;
+			productName = FxGripAEAdapterTests;
+			productReference = 7A6100000000000000000032 /* FxGripAEAdapterTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -2383,6 +2643,10 @@
 				5BC5000000000000000000A2 /* FxGripStoreKitTests */,
 				7A5F00000000000000000061 /* FxGripWorkflow */,
 				7A5F00000000000000000062 /* FxGripWorkflowTests */,
+				7A6000000000000000000061 /* FxGripOfxAdapter */,
+				7A6000000000000000000062 /* FxGripOfxAdapterTests */,
+				7A6100000000000000000061 /* FxGripAEAdapter */,
+				7A6100000000000000000062 /* FxGripAEAdapterTests */,
 				F5B5000000000000000000A1 /* FxPlugStub */,
 			);
 		};
@@ -2440,6 +2704,20 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		7A5F00000000000000000057 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7A6000000000000000000057 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7A6100000000000000000057 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -2506,6 +2784,34 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		7A5F00000000000000000055 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7A6000000000000000000054 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7A6000000000000000000055 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7A6100000000000000000054 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7A6100000000000000000055 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -2597,6 +2903,54 @@
 			name = FxPlugStub;
 			target = F5B5000000000000000000A1 /* FxPlugStub */;
 			targetProxy = 7A5F00000000000000000014 /* PBXContainerItemProxy */;
+		};
+		7A6000000000000000000071 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = FxGrip;
+			target = CEA524C82D221BEF00302F8F /* FxGrip */;
+			targetProxy = 7A6000000000000000000011 /* PBXContainerItemProxy */;
+		};
+		7A6000000000000000000072 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = FxGrip;
+			target = CEA524C82D221BEF00302F8F /* FxGrip */;
+			targetProxy = 7A6000000000000000000012 /* PBXContainerItemProxy */;
+		};
+		7A6000000000000000000073 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = FxGripOfxAdapter;
+			target = 7A6000000000000000000061 /* FxGripOfxAdapter */;
+			targetProxy = 7A6000000000000000000013 /* PBXContainerItemProxy */;
+		};
+		7A6000000000000000000074 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = FxPlugStub;
+			target = F5B5000000000000000000A1 /* FxPlugStub */;
+			targetProxy = 7A6000000000000000000014 /* PBXContainerItemProxy */;
+		};
+		7A6100000000000000000071 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = FxGrip;
+			target = CEA524C82D221BEF00302F8F /* FxGrip */;
+			targetProxy = 7A6100000000000000000011 /* PBXContainerItemProxy */;
+		};
+		7A6100000000000000000072 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = FxGrip;
+			target = CEA524C82D221BEF00302F8F /* FxGrip */;
+			targetProxy = 7A6100000000000000000012 /* PBXContainerItemProxy */;
+		};
+		7A6100000000000000000073 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = FxGripAEAdapter;
+			target = 7A6100000000000000000061 /* FxGripAEAdapter */;
+			targetProxy = 7A6100000000000000000013 /* PBXContainerItemProxy */;
+		};
+		7A6100000000000000000074 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = FxPlugStub;
+			target = F5B5000000000000000000A1 /* FxPlugStub */;
+			targetProxy = 7A6100000000000000000014 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -3486,6 +3840,322 @@
 			};
 			name = Release;
 		};
+		7A6000000000000000000081 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_CXX_LANGUAGE_STANDARD = "c++20";
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = NO;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				FRAMEWORK_SEARCH_PATHS = (
+					/Library/Frameworks,
+					"$(inherited)",
+					"$(SYSTEM_LIBRARY_DIR)/Frameworks",
+					"$(PROJECT_DIR)/Frameworks",
+					"/Library/Developer/SDKs/FxPlug.sdk/Library/Frameworks/**",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/FxGripOfxAdapter/bridge/include",
+					"$(PROJECT_DIR)/FxGripOfxAdapter/include",
+					"$(PROJECT_DIR)/FxGripOfxAdapter/external/metal-cpp",
+					"$(PROJECT_DIR)/FxGripOfxAdapter/external/slang-prelude",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 13.5;
+				MARKETING_VERSION = 0.1.0;
+				OTHER_CPLUSPLUSFLAGS = (
+					"$(OTHER_CFLAGS)",
+					"-ffp-contract=off",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.belisoful.FxGripOfxAdapter;
+				PRODUCT_NAME = "$(TARGET_NAME:c99extidentifier)";
+				SKIP_INSTALL = YES;
+				OTHER_CFLAGS = (
+					"$(inherited)",
+					"-Wno-documentation-unknown-command",
+				);
+			};
+			name = Debug;
+		};
+		7A6000000000000000000082 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_CXX_LANGUAGE_STANDARD = "c++20";
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = NO;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				FRAMEWORK_SEARCH_PATHS = (
+					/Library/Frameworks,
+					"$(inherited)",
+					"$(SYSTEM_LIBRARY_DIR)/Frameworks",
+					"$(PROJECT_DIR)/Frameworks",
+					"/Library/Developer/SDKs/FxPlug.sdk/Library/Frameworks/**",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/FxGripOfxAdapter/bridge/include",
+					"$(PROJECT_DIR)/FxGripOfxAdapter/include",
+					"$(PROJECT_DIR)/FxGripOfxAdapter/external/metal-cpp",
+					"$(PROJECT_DIR)/FxGripOfxAdapter/external/slang-prelude",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 13.5;
+				MARKETING_VERSION = 0.1.0;
+				OTHER_CPLUSPLUSFLAGS = (
+					"$(OTHER_CFLAGS)",
+					"-ffp-contract=off",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.belisoful.FxGripOfxAdapter;
+				PRODUCT_NAME = "$(TARGET_NAME:c99extidentifier)";
+				SKIP_INSTALL = YES;
+				OTHER_CFLAGS = (
+					"$(inherited)",
+					"-Wno-documentation-unknown-command",
+				);
+			};
+			name = Release;
+		};
+		7A6000000000000000000083 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_CXX_LANGUAGE_STANDARD = "c++20";
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = NO;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/FxGripOfxAdapter/bridge/include",
+					"$(PROJECT_DIR)/FxGripOfxAdapter/include",
+					"$(PROJECT_DIR)/FxGripOfxAdapter/external/metal-cpp",
+					"$(PROJECT_DIR)/FxGripOfxAdapter/external/slang-prelude",
+					"$(PROJECT_DIR)/FxPlugStub",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 0.1.0;
+				OTHER_LDFLAGS = (
+					"-framework",
+					CoreMedia,
+					"-framework",
+					AppKit,
+					"-weak_framework",
+					FxPlug,
+					"-framework",
+					AVFoundation,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.belisoful.FxGripOfxAdapterTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				OTHER_CFLAGS = (
+					"$(inherited)",
+					"-Wno-documentation-unknown-command",
+				);
+			};
+			name = Debug;
+		};
+		7A6000000000000000000084 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_CXX_LANGUAGE_STANDARD = "c++20";
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = NO;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/FxGripOfxAdapter/bridge/include",
+					"$(PROJECT_DIR)/FxGripOfxAdapter/include",
+					"$(PROJECT_DIR)/FxGripOfxAdapter/external/metal-cpp",
+					"$(PROJECT_DIR)/FxGripOfxAdapter/external/slang-prelude",
+					"$(PROJECT_DIR)/FxPlugStub",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 0.1.0;
+				OTHER_LDFLAGS = (
+					"-framework",
+					CoreMedia,
+					"-framework",
+					AppKit,
+					"-weak_framework",
+					FxPlug,
+					"-framework",
+					AVFoundation,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.belisoful.FxGripOfxAdapterTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				OTHER_CFLAGS = (
+					"$(inherited)",
+					"-Wno-documentation-unknown-command",
+				);
+			};
+			name = Release;
+		};
+		7A6100000000000000000081 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_CXX_LANGUAGE_STANDARD = "c++20";
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = NO;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				FRAMEWORK_SEARCH_PATHS = (
+					/Library/Frameworks,
+					"$(inherited)",
+					"$(SYSTEM_LIBRARY_DIR)/Frameworks",
+					"$(PROJECT_DIR)/Frameworks",
+					"/Library/Developer/SDKs/FxPlug.sdk/Library/Frameworks/**",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/FxGripAEAdapter/bridge/include",
+					"$(PROJECT_DIR)/FxGripAEAdapter/include",
+					"$(PROJECT_DIR)/FxGripAEAdapter/external/metal-cpp",
+					"$(PROJECT_DIR)/FxGripAEAdapter/external/slang-prelude",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 13.5;
+				MARKETING_VERSION = 0.1.0;
+				OTHER_CPLUSPLUSFLAGS = (
+					"$(OTHER_CFLAGS)",
+					"-ffp-contract=off",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.belisoful.FxGripAEAdapter;
+				PRODUCT_NAME = "$(TARGET_NAME:c99extidentifier)";
+				SKIP_INSTALL = YES;
+				OTHER_CFLAGS = (
+					"$(inherited)",
+					"-Wno-documentation-unknown-command",
+				);
+			};
+			name = Debug;
+		};
+		7A6100000000000000000082 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_CXX_LANGUAGE_STANDARD = "c++20";
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = NO;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				FRAMEWORK_SEARCH_PATHS = (
+					/Library/Frameworks,
+					"$(inherited)",
+					"$(SYSTEM_LIBRARY_DIR)/Frameworks",
+					"$(PROJECT_DIR)/Frameworks",
+					"/Library/Developer/SDKs/FxPlug.sdk/Library/Frameworks/**",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/FxGripAEAdapter/bridge/include",
+					"$(PROJECT_DIR)/FxGripAEAdapter/include",
+					"$(PROJECT_DIR)/FxGripAEAdapter/external/metal-cpp",
+					"$(PROJECT_DIR)/FxGripAEAdapter/external/slang-prelude",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 13.5;
+				MARKETING_VERSION = 0.1.0;
+				OTHER_CPLUSPLUSFLAGS = (
+					"$(OTHER_CFLAGS)",
+					"-ffp-contract=off",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.belisoful.FxGripAEAdapter;
+				PRODUCT_NAME = "$(TARGET_NAME:c99extidentifier)";
+				SKIP_INSTALL = YES;
+				OTHER_CFLAGS = (
+					"$(inherited)",
+					"-Wno-documentation-unknown-command",
+				);
+			};
+			name = Release;
+		};
+		7A6100000000000000000083 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_CXX_LANGUAGE_STANDARD = "c++20";
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = NO;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/FxGripAEAdapter/bridge/include",
+					"$(PROJECT_DIR)/FxGripAEAdapter/include",
+					"$(PROJECT_DIR)/FxGripAEAdapter/external/metal-cpp",
+					"$(PROJECT_DIR)/FxGripAEAdapter/external/slang-prelude",
+					"$(PROJECT_DIR)/FxPlugStub",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 0.1.0;
+				OTHER_LDFLAGS = (
+					"-framework",
+					CoreMedia,
+					"-framework",
+					AppKit,
+					"-weak_framework",
+					FxPlug,
+					"-framework",
+					AVFoundation,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.belisoful.FxGripAEAdapterTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				OTHER_CFLAGS = (
+					"$(inherited)",
+					"-Wno-documentation-unknown-command",
+				);
+			};
+			name = Debug;
+		};
+		7A6100000000000000000084 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_CXX_LANGUAGE_STANDARD = "c++20";
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = NO;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/FxGripAEAdapter/bridge/include",
+					"$(PROJECT_DIR)/FxGripAEAdapter/include",
+					"$(PROJECT_DIR)/FxGripAEAdapter/external/metal-cpp",
+					"$(PROJECT_DIR)/FxGripAEAdapter/external/slang-prelude",
+					"$(PROJECT_DIR)/FxPlugStub",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 0.1.0;
+				OTHER_LDFLAGS = (
+					"-framework",
+					CoreMedia,
+					"-framework",
+					AppKit,
+					"-weak_framework",
+					FxPlug,
+					"-framework",
+					AVFoundation,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.belisoful.FxGripAEAdapterTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				OTHER_CFLAGS = (
+					"$(inherited)",
+					"-Wno-documentation-unknown-command",
+				);
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -3575,6 +4245,42 @@
 			buildConfigurations = (
 				7A5F00000000000000000083 /* Debug */,
 				7A5F00000000000000000084 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		7A6000000000000000000091 /* Build configuration list for PBXNativeTarget "FxGripOfxAdapter" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7A6000000000000000000081 /* Debug */,
+				7A6000000000000000000082 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		7A6000000000000000000092 /* Build configuration list for PBXNativeTarget "FxGripOfxAdapterTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7A6000000000000000000083 /* Debug */,
+				7A6000000000000000000084 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		7A6100000000000000000091 /* Build configuration list for PBXNativeTarget "FxGripAEAdapter" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7A6100000000000000000081 /* Debug */,
+				7A6100000000000000000082 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		7A6100000000000000000092 /* Build configuration list for PBXNativeTarget "FxGripAEAdapterTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7A6100000000000000000083 /* Debug */,
+				7A6100000000000000000084 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

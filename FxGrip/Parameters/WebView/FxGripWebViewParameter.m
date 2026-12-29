@@ -118,7 +118,7 @@
 
 /*!
 	@method		updateFromCustomData:
-	@abstract	Reads the whitelist, height, and URL from the value the host pushes.
+	@abstract	Reads the whitelist, height, and URL from a pushed value.
 	@discussion	Introduced in FxGrip 0.1.0. A value that is not an FxGripDictionary is ignored.
 				The content reapplies when the view is in a window. */
 - (void)updateFromCustomData:(NSObject<NSSecureCoding,NSCopying> * _Nullable)value
@@ -218,6 +218,12 @@
 									| kFxParameterFlag_NOT_ANIMATABLE
 									| kFxParameterFlag_USE_FULL_VIEW_WIDTH
 									| kFxParameterFlag_NOSTATE];
+}
+
+/*! @abstract NO: the value is the control's configuration. */
++ (BOOL)viewShowsStoredValue
+{
+	return NO;
 }
 
 - (NSView *_Nullable)newParameterView

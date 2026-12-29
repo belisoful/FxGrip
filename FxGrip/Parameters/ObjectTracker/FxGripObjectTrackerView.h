@@ -28,12 +28,12 @@ NS_ASSUME_NONNULL_BEGIN
 				the analyzed frame count. An edit reads the current FxGripObjectTrackerData,
 				changes the one option, and writes the value back through an out-of-band access
 				context, leaving the placed region and the tracked samples untouched.
-				updateFromCustomData: sets the controls from the value the host pushes.
+				updateFromCustomData: sets the controls from a pushed value.
 */
 @interface FxGripObjectTrackerView : NSView <FxGripCustomViewDataDelegate>
 
 /*! The effect that owns the parameter, through which an edit reaches the value. */
-@property (nonatomic, assign, nullable) id<FxGripEffectHost> parameterEffect;
+@property (nonatomic, weak, nullable) id<FxGripEffectHost> parameterEffect;
 /*! The ID of the object tracker parameter the view edits. */
 @property (nonatomic, assign) FxParameterId parameterID;
 

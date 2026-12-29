@@ -63,9 +63,46 @@ FOUNDATION_EXPORT NSUInteger FxGripPathCubicSegments(const FxVertex * _Nullable 
 FOUNDATION_EXPORT CGPoint FxGripCubicSegmentPoint(FxGripCubicSegment segment, double t);
 
 /*!
+	@function   FxGripPathFillCoverage
+	@abstract   How much a closed outline covers each pixel of a rectangle, with a soft edge.
+	@param      points		The outline, in pixels. The last point joins the first.
+	@param      count		The number of points. Fewer than three cover nothing.
+	@param      feather		The width of the soft edge, in pixels, across and up. Values under 1 count
+							as 1, which smooths the edge and no more.
+	@param      left		The first pixel's column.
+	@param      bottom		The first pixel's row.
+	@param      width		The number of columns.
+	@param      height		The number of rows.
+	@param      coverage	Receives width values for each row, from 0 outside to 1 inside.
+	@discussion Introduced in FxGrip 0.1.0. A pixel's value comes from its center. It is a half on the
+				outline and goes to 0 and 1 over half the feather on each side. Where the outline
+				crosses itself, the even-odd rule tells the inside. The rows are filled in parallel.
+				A texture of the format `MTLPixelFormatR32Float` takes the values as they are.
+*/
+FOUNDATION_EXPORT void FxGripPathFillCoverage(const CGPoint * _Nullable points,
+											  NSUInteger count,
+											  CGSize feather,
+											  NSInteger left,
+											  NSInteger bottom,
+											  NSUInteger width,
+											  NSUInteger height,
+											  float *coverage);
+
+/*!
 	@abstract   Cubic-segment conversion for a stored path.
 */
 @interface FxGripPathData (Geometry)
+
+/*!
+	@method     flattenedPointsWithSteps:
+	@abstract   The path as a line through points.
+	@param      steps	The number of lines that stand for one curve. 16 is smooth at the size of a picture.
+	@return     An array of CGPoint, in the path's own coordinates. Empty for fewer than two vertices.
+	@discussion Introduced in FxGrip 0.1.0. A straight segment gives one line. A closed path does not
+				repeat its first point, and an open one ends with its last vertex. Convert the points to
+				pixels before FxGripPathFillCoverage().
+*/
+- (NSData *)flattenedPointsWithSteps:(NSUInteger)steps;
 
 /*! Converts the path's vertices to cubic segments; writes at most capacity, returns the count. */
 - (NSUInteger)copyCubicSegmentsToBuffer:(FxGripCubicSegment *)buffer capacity:(NSUInteger)capacity;

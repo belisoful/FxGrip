@@ -80,6 +80,11 @@ The stored records answer reads for the properties FxPlug will not vend:
 store dirty; `objectForKey:fromParameter:` reads one. `isLoaded` reports whether the store
 exists, and `isCacheDirty` reports unsaved changes.
 
+A change stays unsaved when the host refuses the write. Motion offers no setting API until
+`-pluginInstanceAddedToDocument` returns, so the first refused change of an instance in a
+document is written again from the main queue. The records of the add pass are not: each open
+makes them again, and an unchanged document stays unchanged.
+
 ## The resolve bridge
 
 At load, the extension observes `FxGripTileableEffectResolveParameterDataName` and answers it

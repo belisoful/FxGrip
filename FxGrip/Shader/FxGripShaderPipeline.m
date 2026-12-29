@@ -14,6 +14,8 @@
 
 #import "FxGripShaderPipeline.h"
 #import "FxGripShaderPipelineInternal.h"
+#import "FxGripShaderTextureTable.h"
+#import "FxGripShaderPasses.h"
 #import "FxGripKernelLayout.h"
 #import "FxGripMTLDeviceCache.h"
 #import "FxGripColorGamut.h"
@@ -29,6 +31,12 @@
 
 /*! The key under which FxGripShaderValues archives its components. */
 #define kFxGripShaderValuesComponentsKey	@"components"
+
+/*! The key under which FxGripShaderValues archives the components of its arrays. */
+#define kFxGripShaderValuesArraysKey		@"arrays"
+
+/*! The key under which FxGripShaderValues archives its bytes. */
+#define kFxGripShaderValuesDataKey			@"data"
 
 _Static_assert(offsetof(FxGripShaderTile, imageBounds) == kFxGripKernelTileLengthWithoutImageBounds, "FxGripShaderTile starts with the GripTile that preceded imageBounds");
 _Static_assert(sizeof(FxGripShaderTile) == kFxGripKernelTileLength, "FxGripShaderTile matches the prelude and GripTile in GripKernel.slang");
@@ -71,7 +79,7 @@ static NSString * const FxGripShaderPrelude =
 	@"    uint gamma;\n"
 	@"};\n"
 	@"\n"
-	@"static inline float2 fxGripShaderTexCoord(constant FxGripShaderTile &tile, uint index, float2 imagePixel)\n"
+	@"[[maybe_unused]] static inline float2 fxGripShaderTexCoord(constant FxGripShaderTile &tile, uint index, float2 imagePixel)\n"
 	@"{\n"
 	@"    if (index >= FXGRIP_SHADER_TEXTURE_MAP_LIMIT) {\n"
 	@"        return float2(0.0);\n"
@@ -80,13 +88,13 @@ static NSString * const FxGripShaderPrelude =
 	@"    return float2(dot(map.u.xy, imagePixel) + map.u.z, dot(map.v.xy, imagePixel) + map.v.z);\n"
 	@"}\n"
 	@"\n"
-	@"static inline float2 fxGripShaderImageCoord(constant FxGripShaderTile &tile, float2 imagePixel)\n"
+	@"[[maybe_unused]] static inline float2 fxGripShaderImageCoord(constant FxGripShaderTile &tile, float2 imagePixel)\n"
 	@"{\n"
 	@"    float4 b = tile.imageBounds;\n"
 	@"    return (imagePixel - b.xy) / max(b.zw - b.xy, float2(1.0));\n"
 	@"}\n"
 	@"\n"
-	@"static inline float fxGripShaderRect(float2 imagePixel, float2 corner, float2 oppositeCorner)\n"
+	@"[[maybe_unused]] static inline float fxGripShaderRect(float2 imagePixel, float2 corner, float2 oppositeCorner)\n"
 	@"{\n"
 	@"    float2 low = max(imagePixel - 0.5, min(corner, oppositeCorner));\n"
 	@"    float2 high = min(imagePixel + 0.5, max(corner, oppositeCorner));\n"
@@ -94,7 +102,7 @@ static NSString * const FxGripShaderPrelude =
 	@"    return overlap.x * overlap.y;\n"
 	@"}\n"
 	@"\n"
-	@"static inline float fxGripShaderEllipse(float2 imagePixel, float2 center, float2 radii)\n"
+	@"[[maybe_unused]] static inline float fxGripShaderEllipse(float2 imagePixel, float2 center, float2 radii)\n"
 	@"{\n"
 	@"    float2 r = max(radii, float2(1.0e-3));\n"
 	@"    float2 unit = (imagePixel - center) / r;\n"
@@ -104,9 +112,54 @@ static NSString * const FxGripShaderPrelude =
 	@"    return saturate(0.5 - distance) * saturate(2.0 * min(radii.x, radii.y));\n"
 	@"}\n"
 	@"\n"
-	@"static inline float fxGripShaderCircle(float2 imagePixel, float2 center, float radius)\n"
+	@"[[maybe_unused]] static inline float fxGripShaderCircle(float2 imagePixel, float2 center, float radius)\n"
 	@"{\n"
 	@"    return fxGripShaderEllipse(imagePixel, center, float2(radius));\n"
+	@"}\n"
+	@"\n"
+	@"[[maybe_unused]] static inline float4 fxGripShaderStraight(float4 color)\n"
+	@"{\n"
+	@"    return color.a > 0.0 ? float4(color.rgb / color.a, color.a) : float4(0.0);\n"
+	@"}\n"
+	@"\n"
+	@"[[maybe_unused]] static inline float4 fxGripShaderPremultiplied(float4 color)\n"
+	@"{\n"
+	@"    return float4(color.rgb * color.a, color.a);\n"
+	@"}\n"
+	@"\n"
+	@"[[maybe_unused]] static inline float4 fxGripShaderCubicWeights(float t)\n"
+	@"{\n"
+	@"    float t2 = t * t;\n"
+	@"    float t3 = t2 * t;\n"
+	@"    return float4(-0.5 * t3 + t2 - 0.5 * t, 1.5 * t3 - 2.5 * t2 + 1.0, -1.5 * t3 + 2.0 * t2 + 0.5 * t, 0.5 * t3 - 0.5 * t2);\n"
+	@"}\n"
+	@"\n"
+	@"[[maybe_unused]] static inline float4 fxGripShaderSampleCubic(texture2d<float> source, float2 texCoord)\n"
+	@"{\n"
+	@"    constexpr sampler texels(filter::nearest, address::clamp_to_zero, coord::pixel);\n"
+	@"    float2 place = texCoord * float2(source.get_width(), source.get_height()) - 0.5;\n"
+	@"    float2 nearest = round(place);\n"
+	@"    place = select(place, nearest, abs(place - nearest) < 1.0e-3);\n"
+	@"    float2 base = floor(place);\n"
+	@"    float4 wx = fxGripShaderCubicWeights(place.x - base.x);\n"
+	@"    float4 wy = fxGripShaderCubicWeights(place.y - base.y);\n"
+	@"    float4 sum = 0.0;\n"
+	@"    for (int row = 0; row < 4; row++) {\n"
+	@"        for (int column = 0; column < 4; column++) {\n"
+	@"            sum += source.sample(texels, base + float2(column, row) - 0.5, level(0.0)) * wx[column] * wy[row];\n"
+	@"        }\n"
+	@"    }\n"
+	@"    return sum;\n"
+	@"}\n"
+	@"\n"
+	@"[[maybe_unused]] static inline float4 fxGripShaderLevels(float4 color, constant float4 *levels)\n"
+	@"{\n"
+	@"    for (int stage = 0; stage < 2; stage++) {\n"
+	@"        constant float4 *l = levels + stage * 5;\n"
+	@"        float4 level = saturate((color - l[0]) / max(l[2] - l[0], float4(1.0e-4)));\n"
+	@"        color = mix(l[1], l[3], pow(level, 1.0 / max(l[4], float4(1.0e-4))));\n"
+	@"    }\n"
+	@"    return color;\n"
 	@"}\n"
 	@"\n"
 	@"vertex FxGripShaderVertexOut fxGripShaderVertex(uint vertexID [[vertex_id]],\n"
@@ -123,13 +176,13 @@ static NSString * const FxGripShaderPrelude =
 	@"    return out;\n"
 	@"}\n"
 	@"\n"
-	@"static float3 fxGripShaderDecodeGamma(float3 v)\n"
+	@"[[maybe_unused]] static float3 fxGripShaderDecodeGamma(float3 v)\n"
 	@"{\n"
 	@"    float3 a = abs(v);\n"
 	@"    return sign(v) * select(pow((a + 0.055) / 1.055, 2.4), a / 12.92, a <= 0.04045);\n"
 	@"}\n"
 	@"\n"
-	@"static float3 fxGripShaderEncodeGamma(float3 v)\n"
+	@"[[maybe_unused]] static float3 fxGripShaderEncodeGamma(float3 v)\n"
 	@"{\n"
 	@"    float3 a = abs(v);\n"
 	@"    return sign(v) * select(1.055 * pow(a, 1.0 / 2.4) - 0.055, a * 12.92, a <= 0.0031308);\n"
@@ -280,6 +333,38 @@ void FxGripShaderWriteComponents(MTLDataType scalar, NSUInteger count, NSArray<N
 	}
 }
 
+void FxGripShaderWriteValue(FxGripShaderValues *values, NSString *key, MTLDataType scalar, NSUInteger count, NSUInteger arrayLength, NSUInteger stride, uint8_t *destination)
+{
+	if (arrayLength == 0) {
+		FxGripShaderWriteComponents(scalar, count, [values componentsForKey:key], destination);
+		return;
+	}
+	NSArray<NSNumber *> *components = [values arrayComponentsForKey:key];
+	for (NSUInteger element = 0; element < arrayLength && element * count < components.count; element++) {
+		NSRange range = NSMakeRange(element * count, MIN(count, components.count - element * count));
+		FxGripShaderWriteComponents(scalar, count, [components subarrayWithRange:range], destination + element * stride);
+	}
+}
+
+NSUInteger FxGripShaderBoundComponentCount(FxGripShaderMetadata *metadata, NSString *key)
+{
+	FxParameterType type = [metadata bindingTypeForKey:key];
+	return type == FxParameterType_Histogram ? 4 : FxGripShaderComponentCountForType(type);
+}
+
+id<MTLBuffer> _Nullable FxGripShaderDataBuffer(FxGripShaderValues *values, NSString *key, NSUInteger minimumLength, id<MTLDevice> device)
+{
+	NSData *data = [values dataForKey:key];
+	NSUInteger length = MAX(MAX(data.length, minimumLength), (NSUInteger)16);
+	id<MTLBuffer> buffer = NARC_AUTORELEASE([device newBufferWithLength:length options:MTLResourceStorageModeShared]);
+	if (buffer == nil) {
+		return nil;
+	}
+	memset(buffer.contents, 0, length);
+	[data getBytes:buffer.contents length:data.length];
+	return buffer;
+}
+
 BOOL FxGripShaderFxColorPrimaries(FxGripShaderPrimaries primaries, FxColorPrimaries *colorPrimaries)
 {
 	switch (primaries) {
@@ -423,6 +508,27 @@ FxGripShaderTile FxGripShaderMakeTile(FxGripShaderGeometry geometry,
 	return tile;
 }
 
+FxGripShaderTile FxGripShaderMakeRegionTile(FxImageTile *destinationImage, FxImageTile *regionTile, FxRect region)
+{
+	FxGripShaderGeometry geometry = { .destinationImage = destinationImage };
+	FxGripShaderTile tile = FxGripShaderMakeTile(geometry, @{}, 1, FxGripShaderPixelScale(destinationImage.pixelTransform));
+	tile.textures[0] = FxGripShaderMakeTextureMap(FxGripShaderPixelMirror(destinationImage), destinationImage.inversePixelTransform, regionTile.pixelTransform,
+												  CGAffineTransformIdentity, region, FxGripShaderRowsAscend(regionTile));
+	return tile;
+}
+
+CGRect FxGripShaderPixelRectForImageRect(CGRect rect, FxImageTile *destinationImage)
+{
+	CGAffineTransform mirror = FxGripShaderPixelMirror(destinationImage);
+	CGRect pixels = CGRectNull;
+	for (int corner = 0; corner < 4; corner++) {
+		CGPoint point = CGPointMake((corner & 1) != 0 ? CGRectGetMaxX(rect) : CGRectGetMinX(rect), (corner & 2) != 0 ? CGRectGetMaxY(rect) : CGRectGetMinY(rect));
+		point = CGPointApplyAffineTransform(FxGripShaderTransformPoint(destinationImage.pixelTransform, point), mirror);
+		pixels = CGRectUnion(pixels, CGRectMake(point.x, point.y, 0.0, 0.0));
+	}
+	return pixels;
+}
+
 NSString *FxGripShaderBindingLabel(NSDictionary *record)
 {
 	NSNumber *parameterID = record[kFxParameterProperty_Id];
@@ -435,30 +541,33 @@ NSString *FxGripShaderBindingLabel(NSDictionary *record)
 	return [NSString stringWithFormat:@"parameter %d", parameterID.intValue];
 }
 
-FxImageTile *FxGripShaderSourceTileForKey(FxGripShaderMetadata *metadata, NSString *key, NSArray<FxImageTile *> *sourceImages)
+NSString *FxGripShaderElementLabel(NSUInteger elements)
 {
-	NSDictionary *frame = [metadata frameForKey:key];
-	if (frame != nil) {
-		NSUInteger earlierTiles = [metadata.frames indexOfObjectIdenticalTo:frame] + 1;
-		for (FxImageTile *sourceImage in sourceImages) {
-			if (sourceImage.parameterID != 0) {
-				continue;
-			}
-			if (earlierTiles == 0) {
-				return sourceImage;
-			}
-			earlierTiles -= 1;
-		}
+	return elements == 0 ? @"one value" : [NSString stringWithFormat:@"an array of %lu", (unsigned long)elements];
+}
+
+BOOL FxGripShaderBindsTexture(FxGripShaderMetadata *metadata, NSString *name)
+{
+	return [metadata frameForKey:name] != nil || [metadata bindingForKey:name] != nil || [metadata.textureKeys containsObject:name];
+}
+
+NSString *FxGripShaderTextureBindingProblem(FxGripShaderMetadata *metadata, NSString *name, NSUInteger arrayLength)
+{
+	NSDictionary *frame = [metadata frameForKey:name];
+	NSDictionary *record = frame ?: [metadata bindingForKey:name];
+	if (!FxGripShaderBindsTexture(metadata, name)) {
 		return nil;
 	}
-	NSDictionary *record = [metadata parameterForKey:key];
-	if (record.parameterType != FxParameterType_ImageRef) {
-		return nil;
+	FxParameterType type = [metadata bindingTypeForKey:name];
+	if (frame == nil && record != nil && type != FxParameterType_ImageRef && type != FxParameterType_Gradient) {
+		return [NSString stringWithFormat:@"The texture \"%@\" names %@, whose type binds to no texture.", name, FxGripShaderBindingLabel(record)];
 	}
-	for (FxImageTile *sourceImage in sourceImages) {
-		if (sourceImage.parameterID == record.parameterID) {
-			return sourceImage;
-		}
+	id offset = frame[kFxGripShaderProperty_Offset];
+	NSUInteger elements = [offset isKindOfClass:NSString.class] ? [metadata elementCountForKey:offset] : 0;
+	// Reflection reports a length of 1 for a texture that is no array.
+	if (MAX(elements, (NSUInteger)1) != MAX(arrayLength, (NSUInteger)1)) {
+		return [NSString stringWithFormat:@"The texture \"%@\" is %@ and %@ binds %@.", name, FxGripShaderElementLabel(arrayLength > 1 ? arrayLength : 0),
+				record != nil ? FxGripShaderBindingLabel(record) : @"the metadata", FxGripShaderElementLabel(elements)];
 	}
 	return nil;
 }
@@ -594,6 +703,9 @@ BOOL FxGripShaderFail(NSError **error, NSInteger code, NSString *reason, NSError
 @implementation FxGripShaderValues
 {
 	NSMutableDictionary<NSString *, NSArray<NSNumber *> *> *_components;
+	NSMutableDictionary<NSString *, NSArray<NSNumber *> *> *_arrays;
+	NSMutableDictionary<NSString *, id<MTLTexture>> *_textures;
+	NSMutableDictionary<NSString *, NSData *> *_data;
 }
 
 + (BOOL)supportsSecureCoding
@@ -606,6 +718,9 @@ BOOL FxGripShaderFail(NSError **error, NSInteger code, NSString *reason, NSError
 	self = [super init];
 	if (self != nil) {
 		_components = [NSMutableDictionary new];
+		_arrays = [NSMutableDictionary new];
+		_textures = [NSMutableDictionary new];
+		_data = [NSMutableDictionary new];
 	}
 	return self;
 }
@@ -616,23 +731,43 @@ BOOL FxGripShaderFail(NSError **error, NSInteger code, NSString *reason, NSError
 	if (self == nil) {
 		return nil;
 	}
-	NSSet<Class> *classes = [NSSet setWithObjects:NSDictionary.class, NSString.class, NSArray.class, NSNumber.class, nil];
-	NSDictionary *decoded = [coder decodeObjectOfClasses:classes forKey:kFxGripShaderValuesComponentsKey];
-	if (![decoded isKindOfClass:NSDictionary.class]) {
-		return self;
-	}
-	for (id key in decoded) {
-		id components = decoded[key];
-		if ([key isKindOfClass:NSString.class] && [self isComponentArray:components]) {
-			[self setComponents:components forKey:key];
+	[self readComponentsWithCoder:coder key:kFxGripShaderValuesComponentsKey block:^(NSArray<NSNumber *> *components, NSString *key) {
+		[self setComponents:components forKey:key];
+	}];
+	[self readComponentsWithCoder:coder key:kFxGripShaderValuesArraysKey block:^(NSArray<NSNumber *> *components, NSString *key) {
+		[self setArrayComponents:components forKey:key];
+	}];
+	NSSet<Class> *classes = [NSSet setWithObjects:NSDictionary.class, NSString.class, NSData.class, nil];
+	id data = [coder containsValueForKey:kFxGripShaderValuesDataKey] ? [coder decodeObjectOfClasses:classes forKey:kFxGripShaderValuesDataKey] : nil;
+	for (id key in ([data isKindOfClass:NSDictionary.class] ? data : @{})) {
+		if ([key isKindOfClass:NSString.class] && [data[key] isKindOfClass:NSData.class]) {
+			[self setData:data[key] forKey:key];
 		}
 	}
 	return self;
 }
 
+/*! Calls the block for each entry of an archived dictionary that is an array of numbers under a string. */
+- (void)readComponentsWithCoder:(NSCoder *)coder key:(NSString *)archiveKey block:(void (^)(NSArray<NSNumber *> *components, NSString *key))block
+{
+	NSSet<Class> *classes = [NSSet setWithObjects:NSDictionary.class, NSString.class, NSArray.class, NSNumber.class, nil];
+	id decoded = [coder containsValueForKey:archiveKey] ? [coder decodeObjectOfClasses:classes forKey:archiveKey] : nil;
+	if (![decoded isKindOfClass:NSDictionary.class]) {
+		return;
+	}
+	for (id key in decoded) {
+		if ([key isKindOfClass:NSString.class] && [self isComponentArray:decoded[key]]) {
+			block(decoded[key], key);
+		}
+	}
+}
+
 - (void)dealloc
 {
 	NARC_RELEASE(_components);
+	NARC_RELEASE(_arrays);
+	NARC_RELEASE(_textures);
+	NARC_RELEASE(_data);
 	SUPER_DEALLOC();
 }
 
@@ -640,6 +775,9 @@ BOOL FxGripShaderFail(NSError **error, NSInteger code, NSString *reason, NSError
 {
 	FxGripShaderValues *copy = [[self.class allocWithZone:zone] init];
 	[copy->_components addEntriesFromDictionary:_components];
+	[copy->_arrays addEntriesFromDictionary:_arrays];
+	[copy->_textures addEntriesFromDictionary:_textures];
+	[copy->_data addEntriesFromDictionary:_data];
 	return copy;
 }
 
@@ -659,11 +797,17 @@ BOOL FxGripShaderFail(NSError **error, NSInteger code, NSString *reason, NSError
 - (void)encodeWithCoder:(NSCoder *)coder
 {
 	[coder encodeObject:_components forKey:kFxGripShaderValuesComponentsKey];
+	if (_arrays.count > 0) {
+		[coder encodeObject:_arrays forKey:kFxGripShaderValuesArraysKey];
+	}
+	if (_data.count > 0) {
+		[coder encodeObject:_data forKey:kFxGripShaderValuesDataKey];
+	}
 }
 
 - (NSArray<NSString *> *)keys
 {
-	return [_components.allKeys sortedArrayUsingSelector:@selector(compare:)];
+	return [[_components.allKeys arrayByAddingObjectsFromArray:_arrays.allKeys] sortedArrayUsingSelector:@selector(compare:)];
 }
 
 - (void)setComponents:(nullable NSArray<NSNumber *> *)components forKey:(NSString *)key
@@ -686,6 +830,36 @@ BOOL FxGripShaderFail(NSError **error, NSInteger code, NSString *reason, NSError
 	return _components[key];
 }
 
+- (void)setArrayComponents:(nullable NSArray<NSNumber *> *)components forKey:(NSString *)key
+{
+	_arrays[key] = components.count > 0 ? NARC_AUTORELEASE([components copy]) : nil;
+}
+
+- (nullable NSArray<NSNumber *> *)arrayComponentsForKey:(NSString *)key
+{
+	return _arrays[key];
+}
+
+- (void)setTexture:(nullable id<MTLTexture>)texture forKey:(NSString *)key
+{
+	_textures[key] = texture;
+}
+
+- (nullable id<MTLTexture>)textureForKey:(NSString *)key
+{
+	return _textures[key];
+}
+
+- (void)setData:(nullable NSData *)data forKey:(NSString *)key
+{
+	_data[key] = NARC_AUTORELEASE([data copy]);
+}
+
+- (nullable NSData *)dataForKey:(NSString *)key
+{
+	return _data[key];
+}
+
 - (NSString *)description
 {
 	return [NSString stringWithFormat:@"<%@ %@>", self.class, _components];
@@ -701,6 +875,8 @@ BOOL FxGripShaderFail(NSError **error, NSInteger code, NSString *reason, NSError
 @property (nonatomic, assign) NSUInteger offset;
 @property (nonatomic, assign) MTLDataType scalarType;
 @property (nonatomic, assign) NSUInteger componentCount;
+@property (nonatomic, assign) NSUInteger arrayLength;
+@property (nonatomic, assign) NSUInteger arrayStride;
 @end
 
 @implementation FxGripShaderUniformMember
@@ -950,7 +1126,12 @@ id _Nullable FxGripShaderEntryOrError(id entry, NSError **error)
 						  constantSignature:(NSString *)constantSignature
 							  uniformLength:(NSUInteger)uniformLength
 							 uniformMembers:(NSArray<FxGripShaderUniformMember *> *)uniformMembers
-							 textureIndexes:(NSDictionary<NSString *, NSNumber *> *)textureIndexes;
+							 textureIndexes:(NSDictionary<NSString *, NSNumber *> *)textureIndexes
+							  textureCounts:(NSDictionary<NSString *, NSNumber *> *)textureCounts
+							 bufferBindings:(NSDictionary<NSString *, id<MTLBufferBinding>> *)bufferBindings;
+
+/*! Binds the bytes of each named buffer argument. */
+- (void)bindBuffersOfValues:(FxGripShaderValues *)values encoder:(id<MTLRenderCommandEncoder>)encoder;
 @end
 
 /*!
@@ -960,6 +1141,7 @@ id _Nullable FxGripShaderEntryOrError(id entry, NSError **error)
 @implementation FxGripShaderPipelineState
 {
 	NSArray<FxGripShaderUniformMember *> *_uniformMembers;
+	NSDictionary<NSString *, NSNumber *> *_bufferLengths;
 }
 
 - (instancetype)initWithRenderPipelineState:(id<MTLRenderPipelineState>)renderPipelineState
@@ -967,6 +1149,8 @@ id _Nullable FxGripShaderEntryOrError(id entry, NSError **error)
 							  uniformLength:(NSUInteger)uniformLength
 							 uniformMembers:(NSArray<FxGripShaderUniformMember *> *)uniformMembers
 							 textureIndexes:(NSDictionary<NSString *, NSNumber *> *)textureIndexes
+							  textureCounts:(NSDictionary<NSString *, NSNumber *> *)textureCounts
+							 bufferBindings:(NSDictionary<NSString *, id<MTLBufferBinding>> *)bufferBindings
 {
 	self = [super init];
 	if (self != nil) {
@@ -975,6 +1159,15 @@ id _Nullable FxGripShaderEntryOrError(id entry, NSError **error)
 		_uniformLength = uniformLength;
 		_uniformMembers = [uniformMembers copy];
 		_textureIndexes = [textureIndexes copy];
+		_textureCounts = [textureCounts copy];
+		NSMutableDictionary<NSString *, NSNumber *> *bufferIndexes = [NSMutableDictionary dictionary];
+		NSMutableDictionary<NSString *, NSNumber *> *bufferLengths = [NSMutableDictionary dictionary];
+		for (NSString *name in bufferBindings) {
+			bufferIndexes[name] = @(bufferBindings[name].index);
+			bufferLengths[name] = @(bufferBindings[name].bufferDataSize);
+		}
+		_bufferIndexes = [bufferIndexes copy];
+		_bufferLengths = [bufferLengths copy];
 		NSMutableDictionary<NSString *, NSNumber *> *offsets = [NSMutableDictionary dictionary];
 		for (FxGripShaderUniformMember *member in uniformMembers) {
 			offsets[member.key] = @(member.offset);
@@ -991,7 +1184,18 @@ id _Nullable FxGripShaderEntryOrError(id entry, NSError **error)
 	NARC_RELEASE(_uniformMembers);
 	NARC_RELEASE(_uniformOffsets);
 	NARC_RELEASE(_textureIndexes);
+	NARC_RELEASE(_textureCounts);
+	NARC_RELEASE(_bufferIndexes);
+	NARC_RELEASE(_bufferLengths);
 	SUPER_DEALLOC();
+}
+
+- (void)bindBuffersOfValues:(FxGripShaderValues *)values encoder:(id<MTLRenderCommandEncoder>)encoder
+{
+	for (NSString *name in self.bufferIndexes) {
+		id<MTLBuffer> buffer = FxGripShaderDataBuffer(values, name, _bufferLengths[name].unsignedIntegerValue, encoder.device);
+		[encoder setFragmentBuffer:buffer offset:0 atIndex:self.bufferIndexes[name].unsignedIntegerValue];
+	}
 }
 
 - (nullable NSData *)uniformDataForValues:(FxGripShaderValues *)values
@@ -1002,8 +1206,7 @@ id _Nullable FxGripShaderEntryOrError(id entry, NSError **error)
 	NSMutableData *data = [NSMutableData dataWithLength:self.uniformLength];
 	uint8_t *bytes = data.mutableBytes;
 	for (FxGripShaderUniformMember *member in _uniformMembers) {
-		NSArray<NSNumber *> *components = [values componentsForKey:member.key];
-		FxGripShaderWriteComponents(member.scalarType, member.componentCount, components, bytes + member.offset);
+		FxGripShaderWriteValue(values, member.key, member.scalarType, member.componentCount, member.arrayLength, member.arrayStride, bytes + member.offset);
 	}
 	return data;
 }
@@ -1214,15 +1417,24 @@ id _Nullable FxGripShaderEntryOrError(id entry, NSError **error)
 	if (members == nil) {
 		return nil;
 	}
-	NSDictionary<NSString *, NSNumber *> *textureIndexes = [self textureIndexesInReflection:reflection error:error];
+	NSDictionary<NSString *, NSNumber *> *textureCounts = nil;
+	NSDictionary<NSString *, NSNumber *> *textureIndexes = [self textureIndexesInReflection:reflection counts:&textureCounts error:error];
 	if (textureIndexes == nil) {
 		return nil;
+	}
+	NSMutableDictionary<NSString *, id<MTLBufferBinding>> *bufferBindings = [NSMutableDictionary dictionary];
+	for (id<MTLBinding> binding in reflection.fragmentBindings) {
+		if (binding.type == MTLBindingTypeBuffer && [self.metadata.bufferKeys containsObject:binding.name]) {
+			bufferBindings[binding.name] = (id<MTLBufferBinding>)binding;
+		}
 	}
 	return NARC_AUTORELEASE([[FxGripShaderPipelineState alloc] initWithRenderPipelineState:renderPipelineState
 																		 constantSignature:signature
 																			 uniformLength:uniformLength
 																			uniformMembers:members
-																			textureIndexes:textureIndexes]);
+																			textureIndexes:textureIndexes
+																			 textureCounts:textureCounts
+																			bufferBindings:bufferBindings]);
 }
 
 - (nullable id<MTLFunction>)fragmentFunctionInLibrary:(id<MTLLibrary>)library
@@ -1285,7 +1497,7 @@ id _Nullable FxGripShaderEntryOrError(id entry, NSError **error)
 		if (record == nil || [record[kFxGripShaderProperty_Constant] boolValue]) {
 			continue;
 		}
-		NSUInteger expected = FxGripShaderComponentCountForType([self.metadata bindingTypeForKey:structMember.name]);
+		NSUInteger expected = FxGripShaderBoundComponentCount(self.metadata, structMember.name);
 		if (expected == 0) {
 			FxGripShaderFail(error, kFxGripError_ShaderBindingInvalid, [NSString stringWithFormat:
 				@"Parameter %d has a type that binds to no uniform member.", record.parameterID], nil);
@@ -1293,7 +1505,15 @@ id _Nullable FxGripShaderEntryOrError(id entry, NSError **error)
 		}
 		MTLDataType scalar = MTLDataTypeNone;
 		NSUInteger count = 0;
-		if (!FxGripShaderScalarType(structMember.dataType, &scalar, &count) || count != expected) {
+		NSUInteger elements = [self.metadata elementCountForKey:structMember.name];
+		MTLArrayType *array = structMember.arrayType;
+		if (elements != array.arrayLength) {
+			FxGripShaderFail(error, kFxGripError_ShaderBindingInvalid, [NSString stringWithFormat:
+				@"The uniform member \"%@\" has %@ and %@ binds %@.", structMember.name, FxGripShaderElementLabel(array.arrayLength),
+				FxGripShaderBindingLabel(record), FxGripShaderElementLabel(elements)], nil);
+			return nil;
+		}
+		if (!FxGripShaderScalarType(elements > 0 ? array.elementType : structMember.dataType, &scalar, &count) || count != expected) {
 			FxGripShaderFail(error, kFxGripError_ShaderBindingInvalid, [NSString stringWithFormat:
 				@"The uniform member \"%@\" needs a scalar or vector of %lu components for %@.",
 				structMember.name, (unsigned long)expected, FxGripShaderBindingLabel(record)], nil);
@@ -1304,66 +1524,49 @@ id _Nullable FxGripShaderEntryOrError(id entry, NSError **error)
 		member.offset = structMember.offset;
 		member.scalarType = scalar;
 		member.componentCount = count;
+		member.arrayLength = elements;
+		member.arrayStride = array.stride;
 		[members addObject:member];
 	}
 	return members;
 }
 
-/*! The texture index of each fragment texture argument named by the key of a frame, or of an image or gradient parameter. */
+/*! The texture index of each fragment texture argument named by the key of a frame, of an image or gradient
+	parameter, or of a texture the effect makes, with the number of textures of each. */
 - (nullable NSDictionary<NSString *, NSNumber *> *)textureIndexesInReflection:(MTLRenderPipelineReflection *)reflection
+																	   counts:(NSDictionary<NSString *, NSNumber *> **)counts
 																		error:(NSError **)error
 {
 	NSMutableDictionary<NSString *, NSNumber *> *indexes = [NSMutableDictionary dictionary];
+	NSMutableDictionary<NSString *, NSNumber *> *lengths = [NSMutableDictionary dictionary];
 	for (id<MTLBinding> binding in reflection.fragmentBindings) {
 		if (binding.type != MTLBindingTypeTexture) {
 			continue;
 		}
-		NSDictionary *frame = [self.metadata frameForKey:binding.name];
-		NSDictionary *record = frame ?: [self.metadata bindingForKey:binding.name];
-		if (record == nil) {
-			continue;
-		}
-		FxParameterType type = [self.metadata bindingTypeForKey:binding.name];
-		if (frame == nil && type != FxParameterType_ImageRef && type != FxParameterType_Gradient) {
-			FxGripShaderFail(error, kFxGripError_ShaderBindingInvalid, [NSString stringWithFormat:
-				@"The texture \"%@\" names %@, whose type binds to no texture.", binding.name, FxGripShaderBindingLabel(record)], nil);
+		id<MTLTextureBinding> texture = (id<MTLTextureBinding>)binding;
+		NSString *failure = FxGripShaderTextureBindingProblem(self.metadata, binding.name, texture.arrayLength);
+		if (failure != nil) {
+			FxGripShaderFail(error, kFxGripError_ShaderBindingInvalid, failure, nil);
 			return nil;
 		}
-		if (((id<MTLTextureBinding>)binding).textureType != MTLTextureType2D) {
+		if (!FxGripShaderBindsTexture(self.metadata, binding.name)) {
+			continue;
+		}
+		if (texture.textureType != MTLTextureType2D) {
+			NSDictionary *record = [self.metadata frameForKey:binding.name] ?: [self.metadata bindingForKey:binding.name];
 			FxGripShaderFail(error, kFxGripError_ShaderBindingInvalid, [NSString stringWithFormat:
-				@"The texture \"%@\" needs to be a texture2d for %@.", binding.name, FxGripShaderBindingLabel(record)], nil);
+				@"The texture \"%@\" needs to be a texture2d for %@.", binding.name,
+				record != nil ? FxGripShaderBindingLabel(record) : @"a texture the effect makes"], nil);
 			return nil;
 		}
 		indexes[binding.name] = @(binding.index);
+		lengths[binding.name] = @(MAX(texture.arrayLength, (NSUInteger)1));
 	}
+	*counts = lengths;
 	return indexes;
 }
 
 #pragma mark Primaries conversion
-
-/*! The texture converted into the shader's primaries, once per render; the texture itself without a conversion. */
-- (nullable id<MTLTexture>)convertedTexture:(id<MTLTexture>)texture
-									 matrix:(simd_float3x3)matrix
-									  gamma:(BOOL)gamma
-								  converted:(NSMapTable<id<MTLTexture>, id<MTLTexture>> *)converted
-							  commandBuffer:(id<MTLCommandBuffer>)commandBuffer
-									  error:(NSError **)error
-{
-	id<MTLTexture> conversion = [converted objectForKey:texture];
-	if (conversion != nil) {
-		return conversion;
-	}
-	conversion = FxGripShaderIntermediateTexture(texture, MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead, commandBuffer.device);
-	if (conversion == nil) {
-		FxGripShaderFail(error, kFxGripError_ShaderRenderFailed, @"The primaries conversion texture fails to allocate.", nil);
-		return nil;
-	}
-	if (![FxGripShaderConverter.sharedConverter encodeConversionFrom:texture to:conversion matrix:matrix gamma:gamma commandBuffer:commandBuffer error:error]) {
-		return nil;
-	}
-	[converted setObject:conversion forKey:texture];
-	return conversion;
-}
 
 /*! The pipeline that shows the first source image outside the draw areas. A pixel center that lands on a texel
 	center reads that texel exactly. */
@@ -1454,61 +1657,30 @@ static MTLScissorRect FxGripShaderDrawTexels(FxRect drawBounds, FxImageTile *des
 	}
 	FxRect drawBounds = kFxRect_Empty;
 	BOOL drawsInBounds = FxGripShaderDrawBounds(geometry, &drawBounds);
-
-	// The host delivers a scheduled input with no surface when the input is empty: an
-	// unset image well, or a time outside the clip. It binds as transparent black.
-	id<MTLTexture> emptyTexture = nil;
-	NSMutableArray<id<MTLTexture>> *sourceTextures = [NSMutableArray arrayWithCapacity:sourceImages.count];
-	for (FxImageTile *sourceImage in sourceImages) {
-		id<MTLTexture> texture = nil;
-		if (sourceImage.ioSurface == nil) {
-			if (emptyTexture == nil) {
-				emptyTexture = FxGripShaderEmptyTexture(device);
-			}
-			texture = emptyTexture;
-		} else {
-			texture = [sourceImage metalTextureForDevice:device];
-		}
-		if (texture == nil) {
-			return FxGripShaderFail(error, kFxGripError_ShaderRenderFailed, [NSString stringWithFormat:
-				@"Source image %lu has no Metal texture.", (unsigned long)sourceTextures.count], nil);
-		}
-		[sourceTextures addObject:texture];
+	FxGripShaderTextureTable *table = [FxGripShaderTextureTable tableWithGeometry:geometry keyedTextures:keyedTextures device:device error:error];
+	if (table == nil) {
+		return NO;
 	}
-
-	NSMutableDictionary<NSNumber *, id<MTLTexture>> *boundTextures = [NSMutableDictionary dictionary];
-	NSMutableDictionary<NSNumber *, FxImageTile *> *boundTiles = [NSMutableDictionary dictionary];
-	for (NSUInteger index = 0; index < sourceTextures.count; index++) {
-		boundTextures[@(index)] = sourceTextures[index];
-		if (sourceTextures[index] != emptyTexture) {
-			boundTiles[@(index)] = sourceImages[index];
-		}
+	for (NSUInteger index = 0; index < sourceImages.count; index++) {
+		[table bindSourceAtPosition:index toIndex:index];
 	}
 	for (NSString *key in state.textureIndexes) {
-		NSNumber *index = state.textureIndexes[key];
-		FxImageTile *tile = FxGripShaderSourceTileForKey(self.metadata, key, sourceImages);
-		id<MTLTexture> texture = tile != nil ? sourceTextures[[sourceImages indexOfObjectIdenticalTo:tile]] : keyedTextures[key];
-		if (texture == nil) {
-			if (emptyTexture == nil) {
-				emptyTexture = FxGripShaderEmptyTexture(device);
-			}
-			texture = emptyTexture;
-		}
-		if (texture == emptyTexture) {
-			tile = nil;
-		}
-		boundTextures[index] = texture;
-		if (tile != nil) {
-			boundTiles[index] = tile;
-		} else {
-			[boundTiles removeObjectForKey:index];
+		[table bindKey:key toIndex:state.textureIndexes[key].unsignedIntegerValue count:state.textureCounts[key].unsignedIntegerValue];
+	}
+
+	BOOL masks = FxGripShaderMaskApplies(geometry);
+	id<MTLTexture> maskedTexture = outputTexture;
+	if (masks) {
+		outputTexture = FxGripShaderIntermediateTexture(outputTexture, MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead, device);
+		if (outputTexture == nil) {
+			return FxGripShaderFail(error, kFxGripError_ShaderRenderFailed, @"The texture of the unmasked result fails to allocate.", nil);
 		}
 	}
 
 	id<MTLTexture> backgroundTexture = nil;
 	FxGripShaderPipelineState *backgroundState = nil;
-	if (drawsInBounds && sourceImages.firstObject.parameterID == 0 && sourceTextures.firstObject != emptyTexture) {
-		backgroundTexture = sourceTextures.firstObject;
+	if (drawsInBounds && sourceImages.firstObject.parameterID == 0 && [table sourceTextureAtPosition:0] != nil) {
+		backgroundTexture = [table sourceTextureAtPosition:0];
 		backgroundState = [FxGripShaderPipeline.backgroundPipeline stateForDevice:device pixelFormat:outputTexture.pixelFormat
 																		   values:NARC_AUTORELEASE([FxGripShaderValues new]) error:error];
 		if (backgroundState == nil) {
@@ -1532,20 +1704,11 @@ static MTLScissorRect FxGripShaderDrawTexels(FxRect drawBounds, FxImageTile *des
 	id<MTLTexture> target = outputTexture;
 	if (converts) {
 		simd_float3x3 toShader = FxGripGamutConversionMatrix(hostPrimaries, shaderPrimaries);
-		NSMapTable<id<MTLTexture>, id<MTLTexture>> *converted = [NSMapTable strongToStrongObjectsMapTable];
-		for (NSNumber *index in boundTextures.allKeys) {
-			id<MTLTexture> texture = boundTextures[index];
-			if (texture == emptyTexture) {
-				continue;
-			}
-			id<MTLTexture> conversion = [self convertedTexture:texture matrix:toShader gamma:gamma converted:converted commandBuffer:commandBuffer error:error];
-			if (conversion == nil) {
-				return NO;
-			}
-			boundTextures[index] = conversion;
+		if (![table convertTexturesWithMatrix:toShader gamma:gamma commandBuffer:commandBuffer error:error]) {
+			return NO;
 		}
 		if (backgroundTexture != nil) {
-			backgroundTexture = [self convertedTexture:backgroundTexture matrix:toShader gamma:gamma converted:converted commandBuffer:commandBuffer error:error];
+			backgroundTexture = [table convertedTexture:backgroundTexture matrix:toShader gamma:gamma commandBuffer:commandBuffer error:error];
 			if (backgroundTexture == nil) {
 				return NO;
 			}
@@ -1556,11 +1719,7 @@ static MTLScissorRect FxGripShaderDrawTexels(FxRect drawBounds, FxImageTile *des
 		}
 	}
 
-	NSUInteger textureCount = 0;
-	for (NSNumber *index in boundTextures) {
-		textureCount = MAX(textureCount, index.unsignedIntegerValue + 1);
-	}
-	FxGripShaderTile tile = FxGripShaderMakeTile(geometry, boundTiles, textureCount, pixelScale);
+	FxGripShaderTile tile = FxGripShaderMakeTile(geometry, table.tiles, table.textureCount, pixelScale);
 
 	id<MTLRenderCommandEncoder> encoder = FxGripShaderRenderEncoder(target, commandBuffer);
 	if (backgroundTexture != nil) {
@@ -1581,9 +1740,10 @@ static MTLScissorRect FxGripShaderDrawTexels(FxRect drawBounds, FxImageTile *des
 	[encoder setRenderPipelineState:state.renderPipelineState];
 	[encoder setVertexBytes:&tile length:sizeof(tile) atIndex:0];
 	[encoder setFragmentBytes:&tile length:sizeof(tile) atIndex:kFxGripShaderTileBufferIndex];
-	for (NSNumber *index in boundTextures) {
-		[encoder setFragmentTexture:boundTextures[index] atIndex:index.unsignedIntegerValue];
+	for (NSNumber *index in table.textures) {
+		[encoder setFragmentTexture:table.textures[index] atIndex:index.unsignedIntegerValue];
 	}
+	[state bindBuffersOfValues:boundValues encoder:encoder];
 	NSData *uniforms = [state uniformDataForValues:boundValues];
 	if (uniforms.length > kFxGripShaderInlineUniformLimit) {
 		id<MTLBuffer> buffer = NARC_AUTORELEASE([device newBufferWithBytes:uniforms.bytes length:uniforms.length options:MTLResourceStorageModeShared]);
@@ -1601,6 +1761,10 @@ static MTLScissorRect FxGripShaderDrawTexels(FxRect drawBounds, FxImageTile *des
 		if (![converter encodeConversionFrom:target to:outputTexture matrix:toHost gamma:gamma commandBuffer:commandBuffer error:error]) {
 			return NO;
 		}
+	}
+
+	if (masks && !FxGripShaderEncodeMask(geometry, outputTexture, maskedTexture, commandBuffer, error)) {
+		return NO;
 	}
 
 	[commandBuffer commit];

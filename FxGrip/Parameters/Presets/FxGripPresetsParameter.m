@@ -236,6 +236,9 @@ static const CGSize kFxGripPresetBrowserMaximumSize = {1280, 960};
 - (void)refreshMenuEntriesAtTime:(CMTime)time
 {
 	id<FxGripEffectHost> effect = self.effect;
+	if (effect == nil) {
+		return;
+	}
 	FxGripOOBParameterAccess *__attribute__((unused)) accessor = [FxGripOOBParameterAccess access:effect];
 
 	NSArray *entries = [self.class menuEntriesForParameter:_data effect:effect];

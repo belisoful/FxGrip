@@ -145,6 +145,15 @@ extern NSString *const _Nonnull FxGripLicensingProductInfoProviderResponse;
 
 @optional
 
+/*!
+	@method		providerWithSettings:
+	@abstract	Creates a provider with the settings of the plug-in's record.
+	@param		settings	The `licensing` dictionary of the record, or an empty dictionary when the
+							record names the provider alone.
+	@discussion	Introduced in FxGrip 0.1.0. A provider that needs settings of its own reads its keys from
+				the dictionary. Absent → the provider is created with init. */
++ (nonnull id<FxGripLicensingProvider>)providerWithSettings:(nonnull NSDictionary<NSString *, id> *)settings;
+
 /*! The entitlement behind the current status, or nil when the product is unlicensed. */
 - (nullable FxGripLicenseEntitlement *)entitlementForProduct:(nonnull NSString *)productID;
 

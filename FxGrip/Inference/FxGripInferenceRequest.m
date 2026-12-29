@@ -27,6 +27,17 @@
 }
 
 + (instancetype)requestWithInputs:(NSDictionary<NSString *, id> *)inputs
+					   parameters:(nullable NSDictionary<NSString *, id> *)parameters
+						   device:(nullable id<MTLDevice>)device
+					   pixelScale:(simd_float2)pixelScale
+{
+	FxGripInferenceRequest *request = [self requestWithInputs:inputs parameters:parameters];
+	request->_device = NARC_RETAIN(device);
+	request->_pixelScale = pixelScale;
+	return request;
+}
+
++ (instancetype)requestWithInputs:(NSDictionary<NSString *, id> *)inputs
 {
 	return [self requestWithInputs:inputs parameters:nil];
 }
@@ -38,6 +49,7 @@
 	if (self != nil) {
 		_inputs = [(inputs ?: @{}) copy];
 		_parameters = [(parameters ?: @{}) copy];
+		_pixelScale = (simd_float2){ 1.0f, 1.0f };
 	}
 	return self;
 }
@@ -46,6 +58,7 @@
 {
 	NARC_RELEASE(_inputs);
 	NARC_RELEASE(_parameters);
+	NARC_RELEASE(_device);
 	SUPER_DEALLOC();
 }
 

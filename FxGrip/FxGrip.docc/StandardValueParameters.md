@@ -208,7 +208,9 @@ FxTimingAPI_v5. It carries no plugin state.
 ### FxGripPathParameter
 
 Maps to `path`. Registers a path picker whose value is an `FxPathID`.
-`-valueAtTime:` returns the path identifier.
+`-valueAtTime:` returns the path identifier. The plugin state carries the path itself too, for
+`decodePathAtIndex:` in the render, and `+[FxGripPathData pathWithID:api:atTime:error:]` reads one where
+the host's path API is there.
 
 ### FxGripCustomParameter
 

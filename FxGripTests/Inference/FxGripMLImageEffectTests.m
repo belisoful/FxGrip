@@ -23,6 +23,7 @@
 #import <FxGrip/FxGripImageBuffer.h>
 #import <CoreVideo/CoreVideo.h>
 #import "FxPlugStub.h"
+#import "FxGripShaderTestSupport.h"
 
 static CMTime FxGripMLTestTime(void)
 {
@@ -121,6 +122,42 @@ static CMTime FxGripMLTestTime(void)
 {
 	return FxGripMLStubBackend.new;
 }
+@end
+
+/*! Writes its output with the default hooks, and counts the reads of its parameters. */
+@interface FxGripMLFittingTestEffect : FxGripMLImageEffect
+@property (nonatomic, strong) NSNotificationCenter *privateNotifier;
+@property (nonatomic, strong, nullable) NSDictionary<NSString *, id> *stagedParameters;
+@property (nonatomic, assign) BOOL stagedFit;
+@property (atomic, assign) NSUInteger parameterReads;
+@end
+
+@implementation FxGripMLFittingTestEffect
+
+- (NSPriorityNotificationCenter *)notifier
+{
+	if (!_privateNotifier) {
+		_privateNotifier = [[NSClassFromString(@"NSPriorityNotificationCenter") alloc] init];
+	}
+	return (NSPriorityNotificationCenter *)_privateNotifier;
+}
+
+- (NSDictionary<NSString *, id> *)inferenceParametersAtTime:(CMTime)time
+{
+	self.parameterReads += 1;
+	return self.stagedParameters ?: @{};
+}
+
+- (BOOL)fitsOutput
+{
+	return self.stagedFit;
+}
+
+- (double)inputMarginForParameters:(NSDictionary<NSString *, id> *)parameters
+{
+	return [parameters[@"radius"] doubleValue];
+}
+
 @end
 
 #pragma mark - Tests
@@ -973,6 +1010,133 @@ static CMTime FxGripMLCacheFrame(int64_t value)
 	// The default backend is the passthrough, so the pass completes and writes the source through.
 	XCTAssertTrue(rendered, @"%@", error);
 	XCTAssertNil(error);
+}
+
+#pragma mark Parameters, margin, and fitted output
+
+- (FxGripMLFittingTestEffect *)fittingEffectWithOutput:(id)output backend:(FxGripMLStubBackend **)backend
+{
+	FxGripMLFittingTestEffect *effect = [FxGripMLFittingTestEffect.alloc initWithAPIManager:(id _Nonnull)nil];
+	FxGripMLStubBackend *stub = FxGripMLStubBackend.new;
+	stub.stagedResult = [FxGripInferenceResult resultWithOutputs:@{ @"image": output }];
+	effect.inferenceBackend = stub;
+	effect.cacheEnabled = NO;
+	if (backend != NULL) {
+		*backend = stub;
+	}
+	return effect;
+}
+
+- (NSData *)stateOfEffect:(FxGripMLImageEffect *)effect
+{
+	NSData *state = nil;
+	NSError *error = nil;
+	XCTAssertTrue([effect pluginState:&state atTime:FxGripMLTestTime() quality:kFxQuality_HIGH error:&error], @"%@", error);
+	return state;
+}
+
+/*! A texture of two texels, red at the left and green at the right. */
+- (id<MTLTexture>)redGreenTexture
+{
+	MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA32Float width:2 height:1 mipmapped:NO];
+	id<MTLTexture> texture = [self.device newTextureWithDescriptor:descriptor];
+	const float texels[8] = { 1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 1.0f };
+	[texture replaceRegion:MTLRegionMake2D(0, 0, 2, 1) mipmapLevel:0 withBytes:texels bytesPerRow:sizeof(texels)];
+	return texture;
+}
+
+/*! @abstract The plug-in state carries the inference parameters, and the render reads no parameter. */
+- (void)testTheRenderTakesItsParametersFromTheState
+{
+	XCTSkipIf(self.device == nil, @"No Metal device.");
+	FxGripMLStubBackend *backend = nil;
+	FxGripMLFittingTestEffect *effect = [self fittingEffectWithOutput:[self redGreenTexture] backend:&backend];
+	effect.stagedFit = YES;
+	NSDictionary *parameters = @{ @"seed": @7, @"name": @"fog", @"list": @[ @1, @{ @"a": NSNull.null } ], @"file": [NSURL fileURLWithPath:@"/tmp/a"] };
+	effect.stagedParameters = parameters;
+	NSData *state = [self stateOfEffect:effect];
+	XCTAssertEqual(effect.parameterReads, (NSUInteger)1);
+	effect.stagedParameters = nil;
+	FxRect bounds = { 0, 0, 8, 8 };
+	NSError *error = nil;
+
+	FxImageTile *source = FxGripShaderTestFloatTile(bounds, simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f));
+	Matrix44Data proxy = { { 0.5, 0, 0, 0 }, { 0, 0.25, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, 0, 1 } };
+	source.pixelTransform = [[FxMatrix44 alloc] initWithMatrix44Data:proxy];
+
+	XCTAssertTrue([effect renderDestinationImage:FxGripShaderTestFloatTile(bounds, simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f))
+									sourceImages:@[ source ]
+									 pluginState:state atTime:FxGripMLTestTime() error:&error], @"%@", error);
+
+	XCTAssertEqual(effect.parameterReads, (NSUInteger)1);
+	XCTAssertEqualObjects(backend.lastRequest.parameters, parameters);
+	XCTAssertNotNil(backend.lastRequest.device);
+	XCTAssertEqual(backend.lastRequest.pixelScale.x, 0.5f);
+	XCTAssertEqual(backend.lastRequest.pixelScale.y, 0.25f);
+}
+
+/*! @abstract A parameter the state cannot carry is asked for in the render. */
+- (void)testAnObjectAmongTheParametersIsReadInTheRender
+{
+	XCTSkipIf(self.device == nil, @"No Metal device.");
+	FxGripMLStubBackend *backend = nil;
+	FxGripMLFittingTestEffect *effect = [self fittingEffectWithOutput:[self redGreenTexture] backend:&backend];
+	effect.stagedFit = YES;
+	effect.stagedParameters = @{ @"point": [NSValue valueWithPoint:NSMakePoint(1, 2)] };
+	NSData *state = [self stateOfEffect:effect];
+	FxRect bounds = { 0, 0, 8, 8 };
+	NSError *error = nil;
+
+	XCTAssertTrue([effect renderDestinationImage:FxGripShaderTestFloatTile(bounds, simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f))
+									sourceImages:@[ FxGripShaderTestFloatTile(bounds, simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f)) ]
+									 pluginState:state atTime:FxGripMLTestTime() error:&error], @"%@", error);
+	XCTAssertEqualObjects(backend.lastRequest.parameters, effect.stagedParameters);
+	XCTAssertEqual(effect.parameterReads, (NSUInteger)2);
+}
+
+/*! @abstract A small output is stretched over the source tile, and a destination tile shows its part of it. */
+- (void)testAFittedOutputFillsItsRegion
+{
+	XCTSkipIf(self.device == nil, @"No Metal device.");
+	FxGripMLFittingTestEffect *effect = [self fittingEffectWithOutput:[self redGreenTexture] backend:NULL];
+	effect.stagedFit = YES;
+	FxImageTile *source = FxGripShaderTestFloatTile((FxRect){ 0, 0, 16, 4 }, simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f));
+	for (NSNumber *left in @[ @0, @12 ]) {
+		FxRect part = { left.intValue, 0, left.intValue + 4, 4 };
+		FxImageTile *destination = FxGripShaderTestFloatTile(part, simd_make_float4(9.0f, 9.0f, 9.0f, 9.0f));
+		NSError *error = nil;
+		XCTAssertTrue([effect renderDestinationImage:destination sourceImages:@[ source ] pluginState:[self stateOfEffect:effect]
+											  atTime:FxGripMLTestTime() error:&error], @"%@", error);
+		simd_float4 expected = left.intValue == 0 ? simd_make_float4(1.0f, 0.0f, 0.0f, 1.0f) : simd_make_float4(0.0f, 1.0f, 0.0f, 1.0f);
+		XCTAssertLessThan(simd_length(FxGripShaderTestPixel(destination, 1, 2) - expected), 1e-5f, @"%@", left);
+	}
+}
+
+/*! @abstract The margin grows the source tile within the source image, and the wider output lands in its place. */
+- (void)testTheMarginGrowsTheSourceTile
+{
+	XCTSkipIf(self.device == nil, @"No Metal device.");
+	FxGripMLFittingTestEffect *effect = [self fittingEffectWithOutput:[self redGreenTexture] backend:NULL];
+	effect.stagedParameters = @{ @"radius": @3 };
+	NSData *state = [self stateOfEffect:effect];
+	FxImageTile *whole = FxGripShaderTestFloatTile((FxRect){ 0, 0, 16, 16 }, simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f));
+	FxRect rect = kFxRect_Empty;
+	NSError *error = nil;
+
+	const FxRect tile = { 2, 4, 8, 12 };
+	XCTAssertTrue([effect sourceTileRect:&rect sourceImageIndex:0 sourceImages:@[ whole ] destinationTileRect:tile
+						destinationImage:whole pluginState:state atTime:FxGripMLTestTime() error:&error], @"%@", error);
+	XCTAssertEqual(rect.left, 0);
+	XCTAssertEqual(rect.bottom, 1);
+	XCTAssertEqual(rect.right, 11);
+	XCTAssertEqual(rect.top, 15);
+
+	// The output covers 0 through 11: red up to a quarter of it, green from three quarters.
+	FxImageTile *source = FxGripShaderTestFloatTile((FxRect){ 0, 1, 11, 15 }, simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f));
+	FxImageTile *destination = FxGripShaderTestFloatTile((FxRect){ 2, 4, 8, 12 }, simd_make_float4(9.0f, 9.0f, 9.0f, 9.0f));
+	XCTAssertTrue([effect renderDestinationImage:destination sourceImages:@[ source ] pluginState:state atTime:FxGripMLTestTime() error:&error], @"%@", error);
+	XCTAssertLessThan(simd_length(FxGripShaderTestPixel(destination, 0, 3) - simd_make_float4(1.0f, 0.0f, 0.0f, 1.0f)), 1e-5f);
+	XCTAssertLessThan(simd_length(FxGripShaderTestPixel(destination, 3, 3) - simd_make_float4(0.5f, 0.5f, 0.0f, 1.0f)), 1e-5f);
 }
 
 @end

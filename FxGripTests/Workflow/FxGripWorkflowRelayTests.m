@@ -21,6 +21,11 @@
 #import <FxGrip/FxGripWorkflowRelay.h>
 #import <FxGrip/FxGripFCPXMLStoryElement.h>
 #import <FxGrip/FxGripErrors.h>
+#import <FxGrip/FxGripDictionary.h>
+#import <FxGrip/FxGripStatusParameter.h>
+#import <FxGrip/FxGripPresetsAPI_v1.h>
+#import <FxGrip/FxGripParameterTagsAPI_v1.h>
+#import <BEFoundation/BEDotView.h>
 #import "FxGripHostIdentityTestSupport.h"
 
 static NSString *const kRelayTestPlugin = @"BBBBBBBB-1111-2222-3333-444444444444";
@@ -61,10 +66,53 @@ static NSString *const kRelayTestPlugin = @"BBBBBBBB-1111-2222-3333-444444444444
 }
 @end
 
+/*! Records each preset that is applied. */
+@interface FxGripRelayTestPresetsAPI : NSObject
+@property (nonatomic, strong) NSMutableArray<FxGripPreset *> *applied;
+@property (nonatomic, assign) FxGripParameterPresetFlags lastFlags;
+@property (nonatomic, assign) CMTime lastTime;
+@end
+@implementation FxGripRelayTestPresetsAPI
+- (instancetype)init { self = [super init]; if (self) { _applied = NSMutableArray.new; } return self; }
+- (NSError *)setPreset:(FxGripPreset *)preset options:(FxGripParameterPresetFlags)flags atTime:(CMTime)time
+{
+	[self.applied addObject:preset];
+	self.lastFlags = flags;
+	self.lastTime = time;
+	return nil;
+}
+@end
+
+/*! Holds one custom value, and counts the writes. */
+@interface FxGripRelayTestValueAPI : NSObject
+@property (nonatomic, strong) NSObject *value;
+@property (nonatomic, assign) FxParameterId parameterID;
+@property (nonatomic, assign) NSUInteger writes;
+@end
+@implementation FxGripRelayTestValueAPI
+- (BOOL)getCustomParameterValue:(NSObject **)value fromParameter:(UInt32)parameterID atTime:(CMTime)time
+{
+	*value = self.value;
+	return YES;
+}
+- (BOOL)setCustomParameterValue:(NSObject *)value toParameter:(UInt32)parameterID atTime:(CMTime)time
+{
+	self.value = value;
+	self.parameterID = parameterID;
+	self.writes += 1;
+	return YES;
+}
+@end
+
 @interface FxGripRelayTestAPIManager : NSObject
 @property (nonatomic, strong) FxGripRelayTestFCPXMLAPI *fcpxmlAPIv1;
+@property (nonatomic, strong) FxGripRelayTestPresetsAPI *presetsAPIv1;
+@property (nonatomic, strong) FxGripRelayTestValueAPI *paramGetAPIv6;
+@property (nonatomic, strong) FxGripRelayTestValueAPI *paramSetAPIv5;
+@property (nonatomic, strong) id undoAPIv1;
 @end
 @implementation FxGripRelayTestAPIManager
+- (id)paramSetAPIv6 { return self.paramSetAPIv5; }
 @end
 
 @interface FxGripRelayTestEffect : NSObject
@@ -81,6 +129,7 @@ static NSString *const kRelayTestPlugin = @"BBBBBBBB-1111-2222-3333-444444444444
 @property (nonatomic, assign) CMTime effectOutPointOfTimeLine;
 @property (nonatomic, strong) FxGripRelayTestAccessor *accessor;
 @property (nonatomic, assign) NSUInteger contextCount;
+@property (nonatomic, strong) NSDictionary<NSNumber *, id> *parameters;
 @end
 @implementation FxGripRelayTestEffect {
 	NSNotificationCenter *_notifier;
@@ -111,6 +160,7 @@ static NSString *const kRelayTestPlugin = @"BBBBBBBB-1111-2222-3333-444444444444
 	return self;
 }
 - (id)effectBase { return self; }
+- (id)objectAtIndexedSubscript:(NSInteger)index { return self.parameters[@(index)]; }
 - (NSUInteger)projectDocumentID { self.documentIDReads += 1; return _projectDocumentID; }
 - (NSNotificationCenter *)notifier { return _notifier; }
 - (id)startContextFlush { self.contextCount += 1; return self.accessor; }
@@ -204,6 +254,103 @@ static NSString *const kRelayTestPlugin = @"BBBBBBBB-1111-2222-3333-444444444444
 	XCTAssertEqual(self.relay.heartbeatInterval, 20);
 	XCTAssertEqual(self.relay.presenceWindow, 60);
 	XCTAssertEqual(self.relay.applyOptions, FxGripFCPXMLApplyIgnoreKeyframes);
+}
+
+/*! The plug-in's record with a settings dictionary for the workflow. */
+- (void)stageWorkflowSettings:(NSDictionary *)settings
+{
+	NSMutableDictionary *properties = [self.effect.pluginProperties mutableCopy];
+	properties[kProPlugPlugInX_WorkflowProperty] = settings;
+	self.effect.pluginProperties = properties;
+}
+
+- (void)drainTheMainQueue
+{
+	XCTestExpectation *drained = [self expectationWithDescription:@"main queue"];
+	dispatch_async(dispatch_get_main_queue(), ^{
+		[drained fulfill];
+	});
+	[self waitForExpectations:@[drained] timeout:5];
+}
+
+/*! @abstract The Status parameter of the record follows the link, and a value it already shows is not written again. */
+- (void)testTheStatusParameterFollowsTheLink
+{
+	FxGripRelayTestValueAPI *values = [[FxGripRelayTestValueAPI alloc] init];
+	self.effect.apiManager.paramGetAPIv6 = values;
+	self.effect.apiManager.paramSetAPIv5 = values;
+	NSDictionary *record = @{ kFxParameterProperty_Id: @7, kFxParameterProperty_Type: kFxParameterType_Status, kFxParameterProperty_Name: @"Link" };
+	self.effect.parameters = @{ @7: [[FxGripStatusParameter alloc] initWithDictionary:record effect:(id)self.effect] };
+	[self stageWorkflowSettings:@{ kFxGripWorkflowProperty_StatusParameterID: @7 }];
+	[self loadAndAdd];
+	XCTAssertEqual(self.relay.statusParameterID, (FxParameterId)7);
+	XCTAssertEqual(values.writes, (NSUInteger)0, @"nothing is written inside the host's call");
+	[self drainTheMainQueue];
+	XCTAssertEqual(values.writes, (NSUInteger)1);
+	XCTAssertEqual(values.parameterID, (FxParameterId)7);
+	FxGripDictionary *state = (FxGripDictionary *)values.value;
+	XCTAssertEqualObjects(state.data[kCustomAPI_IntKey], @(BEDotStateWarning));
+	XCTAssertEqualObjects(state.data[kCustomAPI_StringKey], self.relay.statusDescription);
+	XCTAssertFalse(self.effect.accessor.active, @"the access closes");
+
+	[self.mailbox writeExtensionPresenceWithBundleIdentifier:@"com.example.ext" version:@"1" error:NULL];
+	[self.relay refreshStatus];
+	[self drainTheMainQueue];
+	state = (FxGripDictionary *)values.value;
+	XCTAssertEqualObjects(state.data[kCustomAPI_IntKey], @(BEDotStateOk));
+
+	NSUInteger writes = values.writes;
+	[self secondRelayWithEffect:self.effect];
+	[self drainTheMainQueue];
+	FxGripWorkflowRelay *bare = [[FxGripWorkflowRelay alloc] initWithMailbox:nil];
+	[bare extLoadWithEffect:(id)self.effect];
+	[bare extAddedToDocument:[NSNotification notificationWithName:@"added" object:self.effect]];
+	[self drainTheMainQueue];
+	state = (FxGripDictionary *)values.value;
+	XCTAssertEqualObjects(state.data[kCustomAPI_IntKey], @(BEDotStateOff), @"no mailbox");
+	XCTAssertEqual(values.writes, writes + 1, @"the second relay found its state already shown");
+}
+
+/*! @abstract The record's folder replaces the App Group's mailbox. */
+- (void)testTheRecordNamesTheMailboxFolder
+{
+	FxGripWorkflowRelay *(*newRelay)(id, SEL) = (void *)[FxGripTileableEffect instanceMethodForSelector:@selector(newWorkflowRelay)];
+	XCTAssertNil(newRelay(self.effect, @selector(newWorkflowRelay)).mailbox);
+	[self stageWorkflowSettings:@{ kFxGripWorkflowProperty_Folder: self.rootURL.path }];
+	FxGripWorkflowRelay *relay = newRelay(self.effect, @selector(newWorkflowRelay));
+	XCTAssertEqualObjects(relay.mailbox.rootURL.path, self.rootURL.path);
+	XCTAssertEqual(relay.status, FxGripWorkflowLinkStatusIdle);
+}
+
+/*! @abstract A preset applies through the presets API at the host's time, with its own veto and no document. */
+- (void)testAPresetFromTheInboxApplies
+{
+	FxGripRelayTestPresetsAPI *presets = [[FxGripRelayTestPresetsAPI alloc] init];
+	self.effect.apiManager.presetsAPIv1 = presets;
+	[self loadAndAdd];
+	FxGripPreset *preset = [[FxGripPreset alloc] init];
+	preset.name = @"Warm";
+	preset.parameterValues = @{ @"2": @0.75 };
+	[self.mailbox enqueuePreset:preset forPluginUUID:kRelayTestPlugin sessionID:11 sender:nil name:nil error:NULL];
+
+	self.relay.documentHandler = ^BOOL(FxGripFCPXMLDocument *document, FxGripWorkflowMessage *message) {
+		XCTFail(@"a preset is no document");
+		return NO;
+	};
+	self.relay.presetHandler = ^BOOL(FxGripPreset *received, FxGripWorkflowMessage *message) {
+		return NO;
+	};
+	XCTAssertEqual([self.relay processInbox], (NSUInteger)0);
+	XCTAssertEqual([self.mailbox inboxMessagesForPluginUUID:kRelayTestPlugin].count, (NSUInteger)1, @"a vetoed preset stays");
+
+	self.relay.presetHandler = nil;
+	XCTAssertEqual([self.relay processInbox], (NSUInteger)1);
+	XCTAssertEqualObjects(presets.applied.firstObject.name, @"Warm");
+	XCTAssertEqualObjects(presets.applied.firstObject.parameterValues.allValues, @[@0.75]);
+	XCTAssertEqual(CMTimeCompare(presets.lastTime, CMTimeMake(2, 1)), 0, @"the host's current time");
+	XCTAssertEqual(presets.lastFlags, kFxParameterPreset_Default, @"the presets API checks the plug-in");
+	XCTAssertEqual([self.mailbox inboxMessagesForPluginUUID:kRelayTestPlugin].count, (NSUInteger)0);
+	XCTAssertEqual(self.effect.apiManager.fcpxmlAPIv1.applied.count, (NSUInteger)0);
 }
 
 #pragma mark Registration and status

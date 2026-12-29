@@ -50,6 +50,13 @@ The oldest SDK available for comparison is 4.3.3. "4.3.3 to 4.3.5" means that th
 | [FXB-026](#fxb-026) | A linear image names a gamma-encoded color space | Motion | 4.3.5 SDK, 4.3.6 host | |
 | [FXB-027](#fxb-027) | A plug-in window's parent view reaches past the window | Final Cut Pro, Motion | 4.3.5 SDK, 4.3.6 host | |
 | [FXB-028](#fxb-028) | FxSimpleColorCorrector puts the knob beside the click in its window | Example | 4.3.5 | |
+| [FXB-029](#fxb-029) | The end of a parameter group takes the parameter ID 9998 | Framework | 4.3.5, 4.3.6 | |
+| [FXB-030](#fxb-030) | A refused parameter can crash the plug-in later | Framework | 4.3.6 | |
+| [FXB-031](#fxb-031) | A slider whose default is outside its range is dropped without a word | Motion | 4.3.5 SDK, 4.3.6 host | |
+| [FXB-032](#fxb-032) | The layer matrix loses the layer's position when a project window gains or loses focus | Motion | 4.3.5 SDK, 4.3.6 host | |
+| [FXB-033](#fxb-033) | The parameter setting API is missing while an instance joins its document | Motion | 4.3.5 SDK, 4.3.6 host | |
+| [FXB-034](#fxb-034) | Parameters cannot be read while the frames of an analysis arrive | Motion | 4.3.5 SDK, 4.3.6 host | |
+| [FXB-035](#fxb-035) | An effect can be released while one of its callbacks runs | Framework | 4.3.6 | |
 
 [Unconfirmed](#unconfirmed) lists behavior that needs a test before it counts as a bug.
 
@@ -124,8 +131,9 @@ The oldest SDK available for comparison is 4.3.3. "4.3.3 to 4.3.5" means that th
 - Expected: `layerMatrixAtTime:error:` returns the layer's model matrix, which can be inverted and which places 3D objects relative to the layer.
 - Actual: for a layer that is not placed in 3D, the depth row of the matrix is all zero, and its w row has a small value (about -0.000647) in the z column. The matrix cannot be inverted, and objects placed with it are flat.
 - Reproduce: log the matrix from a filter with `kFxPropertyKey_DrawsInScreenSpace` and full pixel transforms, in a Motion template on an ordinary clip.
-- Workaround: detect the zero row. For the layer's own picture, use only the x, y, and translation columns. No workaround gives the missing depth back.
-- Evidence: live test, 2026-12-26.
+- Also in: Motion 7.0 (FxPlug 4.3.6), for a layer in a 2D group. The depth column is (0, 0, 0, -0.000863).
+- Workaround: detect the zero row. For the layer's own picture, use only the x, y, and translation columns. No workaround gives the missing depth back. For 3D objects placed relative to the layer, put a depth axis of the length of the x axis in the column.
+- Evidence: live tests, 2026-12-26 and 2026-12-28.
 
 ### FXB-007
 
@@ -199,6 +207,90 @@ The oldest SDK available for comparison is 4.3.3. "4.3.3 to 4.3.5" means that th
 - Workaround: give the view the requested size at the parent's origin, which also centers it in the window. `FxGripWindow` does this for a fixed-size window.
 - Evidence: live tests, 2026-12-27 and 2026-12-28, with one size. The parent view's frame was read in Final Cut Pro. Motion's window is also 222 points wide, and a view at the parent's origin starts 11 points in there too.
 
+### FXB-029
+
+**The end of a parameter group takes the parameter ID 9998**
+
+- Found in: FxPlug SDK 4.3.5, Motion 7.0 (FxPlug 4.3.6)
+- Fixed in: open
+- Expected: `endParameterSubGroup` uses no parameter ID, or one outside the range 1 to 9998 that the header gives to plug-ins.
+- Actual: it is recorded as an entry with the ID 9998. A parameter with this ID that is added after the end of any group is refused as a duplicate.
+- Reproduce: add a group with a slider, end the group, and add a parameter with the ID 9998.
+- Workaround: add the parameter with this ID before the first group ends, or do not use the ID.
+- Evidence: live test and the message in the log, 2026-12-28. Final Cut Pro is not tested.
+
+### FXB-030
+
+**A refused parameter can crash the plug-in later**
+
+- Found in: Motion 7.0 (FxPlug 4.3.6)
+- Fixed in: open
+- Expected: a parameter that is refused as a duplicate gives an error.
+- Actual: the framework writes a message that names the type of the parameter, from a table that has been released by then. The first refusal in a process works. A later one crashes in `-[FxRemoteParameterHandler parameterTypeFromTransaction:]`.
+- Reproduce: apply several effects that run into [FXB-029](#fxb-029) in one plug-in process.
+- Workaround: cause no refusal.
+- Evidence: three crash reports, and none with the same projects after the parameter was added first, 2026-12-28.
+
+### FXB-031
+
+**A slider whose default is outside its range is dropped without a word**
+
+- Found in: FxPlug SDK 4.3.5, Motion 7.0 (FxPlug 4.3.6)
+- Fixed in: open
+- Expected: the parameter is added, or the call returns NO. The parameter's own minimum and maximum allow the value.
+- Actual: with a default above `sliderMax`, the parameter is not in the inspector and reads as 0. No message says so.
+- Reproduce: add a float slider with the default 4, the range 0 to 100, and the slider range 0 to 2.
+- Workaround: widen the slider's range to the default.
+- Evidence: live test, 2026-12-28. Final Cut Pro is not tested.
+
+### FXB-032
+
+**The layer matrix loses the layer's position when a project window gains or loses focus**
+
+- Found in: FxPlug SDK 4.3.5, Motion 7.0 (FxPlug 4.3.6)
+- Fixed in: open
+- Expected: `layerMatrixAtTime:error:` gives the same matrix for the same frame.
+- Actual: Motion draws the project again when its window gains or loses focus. In this draw the matrix has no translation: a layer at (240, 135) reads as (0, 0). The next change of the frame gives the right matrix again.
+- Reproduce: put a filter that logs the matrix on a layer beside the center, open a second project, and switch between the two windows.
+- Workaround: none.
+- Evidence: live test, 2026-12-28.
+
+### FXB-033
+
+**The parameter setting API is missing while an instance joins its document**
+
+- Found in: FxPlug SDK 4.3.5, Motion 7.0 (FxPlug 4.3.6)
+- Fixed in: open
+- Expected: the header says that the API objects work when the host calls `pluginInstanceAddedToDocument`.
+- Actual: inside that call, and while the parameters are added, `apiForProtocol:` returns nil for `FxParameterSettingAPI_v5`. A value written there is lost without an error. The retrieval API works.
+- Reproduce: apply an effect or open a project with one, and ask for the API inside `pluginInstanceAddedToDocument` and again in a block on the main queue.
+- Workaround: dispatch the write to the main queue, and do it between `startAction:` and `endAction:`.
+- Evidence: live test, 2026-12-28. [FXB-024](#fxb-024) is the same fault for another API in Final Cut Pro.
+
+### FXB-034
+
+**Parameters cannot be read while the frames of an analysis arrive**
+
+- Found in: FxPlug SDK 4.3.5, Motion 7.0 (FxPlug 4.3.6)
+- Fixed in: open
+- Expected: an effect reads its parameters in `setupAnalysisForTimeRange:…` and `analyzeFrame:atTime:error:`, or the header says that it cannot.
+- Actual: every read returns NO or nil in both calls. Reads work before the analysis starts and in `cleanupAnalysis:`.
+- Reproduce: start a forward analysis from a button, and log a parameter in the click, in each frame, and in the cleanup.
+- Workaround: read the parameters before the analysis starts and keep them.
+- Evidence: live test, 2026-12-28. Final Cut Pro is not tested.
+
+### FXB-035
+
+**An effect can be released while one of its callbacks runs**
+
+- Found in: Motion 7.0 (FxPlug 4.3.6)
+- Fixed in: open
+- Expected: the framework holds the effect until the callback returns.
+- Actual: when the connection to the host ends while `pluginInstanceAddedToDocument` waits for a parameter read, the framework releases the effect. The read returns, and the callback goes on with a deallocated object.
+- Reproduce: open several projects with effects that read a custom parameter in this callback, and end Motion while they load.
+- Workaround: hold a reference for the length of the callback.
+- Evidence: a crash report of 2026-12-28, in which a second effect is deallocated inside its own callback.
+
 ## Headers
 
 ### FXB-009
@@ -215,9 +307,11 @@ The oldest SDK available for comparison is 4.3.3. "4.3.3 to 4.3.5" means that th
   | Clip and output of a filter | Bottom left | Bottom left |
   | Picture of an image well | Top left | Top left |
   | Clip and output of a filter in screen space with full pixel transforms | Bottom left | Top left |
+  | Frame of an analysis | Bottom left, but the first row is the top one | Not tested |
 
-- Workaround: read `imageOrigin` and `pixelTransform` of every tile. Do not infer the origin from the host.
-- Evidence: live tests, 2026-12-26.
+  The `pixelTransform` of an analysis frame in Motion counts the rows downward, so the picture is upside down for a plug-in that reads `imageOrigin` alone.
+- Workaround: read `imageOrigin` and `pixelTransform` of every tile. Do not infer the origin from the host. `firstRowIsTop` of FxGrip's tile category does this.
+- Evidence: live tests, 2026-12-26, and 2026-12-28 for the analysis.
 
 ### FXB-010
 
@@ -355,7 +449,8 @@ The examples are the starting point for many plug-ins, so a bug in one spreads. 
 
 These need a test before they count as bugs. An entry that is confirmed moves up and gets an ID. An entry that turns out to be correct behavior is removed.
 
-- **Motion refuses to analyze a clip.** In Motion 7.0 a forward analysis fails with error 17, `kFxError_AnalysisExtensionNotFound`, for Apple's FxBrightnessAnalysis too. The same analysis works in Final Cut Pro 13.0.1. Seen 2026-12-24 on one Mac, where both applications carry an analysis extension with the same bundle identifier. To test: a Mac with Motion alone.
+- **Motion refuses to analyze a clip.** In Motion 7.0 a forward analysis fails with error 17, `kFxError_AnalysisExtensionNotFound`, for Apple's FxBrightnessAnalysis too. The same analysis works in Final Cut Pro 13.0.1. Seen 2026-12-24 on one Mac, where both applications carry an analysis extension with the same bundle identifier. An analysis of 150 frames worked in Motion 7.0 on the same Mac on 2026-12-28. To test: a Mac with Motion alone.
+- **The frames of an analysis are brighter than the frames of a render.** With `kFxImageColorInfo_RGB_GAMMA_VIDEO`, every channel of an analysis frame in Motion 7.0 is 1.81 times the value the canvas render gets for the same pixel, and exceeds 1. Seen 2026-12-28 on an HDR display, for the CPU and the GPU location. To test: repeat it on a display without HDR and in Final Cut Pro.
 - **A String parameter reads wrong after a rename.** In Final Cut Pro, renaming a parameter before other values change in the same pass makes a String parameter return the wrong value. From FxGrip's development notes, version not recorded. To test: rename a parameter and set a String in one pass, and read the String back.
 - **`documentID:error:` gives 0 in Final Cut Pro.** Every instance in a Motion template got 0 in Final Cut Pro 13.0.1 (2026-12-24), where earlier notes describe a separate number for each instance. To test: log the return value together with the ID.
 - **A generator's destination image is the whole frame.** Motion 7.0 gives a generator the full frame in `imagePixelBounds`, and not the rectangle its `destinationImageRect:…` returned (2026-12-24). The header does not say which is right.

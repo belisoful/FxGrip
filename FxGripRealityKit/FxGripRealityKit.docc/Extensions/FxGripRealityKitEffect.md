@@ -40,6 +40,7 @@ extension names no render engine.
 ### Building the frame
 
 - ``updateSceneContents(_:root:camera:from:at:cameraMotion:)``
+- ``updateLayerContents(_:size:from:at:)``
 - ``sceneTemplateEntity(at:)``
 
 ### Camera effects
@@ -58,7 +59,3 @@ extension names no render engine.
 
 - ``physicsBakeEnabled``
 - ``installPhysicsSimulationStore(_:)``
-
-### Extensions
-
-- ``loadExtensions()``

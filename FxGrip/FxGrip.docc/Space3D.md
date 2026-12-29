@@ -95,6 +95,12 @@ A plugin contributes through two hooks and touches neither Metal nor the tile.
 A subclass overrides these two hooks. Overriding them keeps the host camera and light capture that
 `pluginCoder:atTime:quality:error:` performs.
 
+A third hook on the SceneKit engine, `updateLayerContents:inScene:size:fromCoder:atTime:`, places nodes by the
+picture. It passes an empty node at the picture's center, with x to the picture's right and y up, and
+the picture's size in that node's units, which is the same at every render resolution. A node half the
+width to the right of the center lies on the picture's edge. The hook gets the scene too, for a setting such as
+the gravity of its physics world.
+
 An engine contributes through two hooks of its own on the base. `encodeEngineStateIntoCoder:atTime:error:`
 adds engine-specific state to the capture; the SceneKit engine archives the scene template there.
 `renderSceneFromCoder:sourceTile:toTexture:atTime:error:` draws the frame. The base's decode helpers
@@ -154,12 +160,34 @@ own). The same frame reproduces in any order.
 
 Three modes trade cost against storage. `Recompute` runs the whole catch-up on every render.
 `SessionCache` memoizes each step's body transforms and replays them, so the simulation runs once
-per step. Adding the ``FxGripPhysicsBake`` extension swaps the session store for one backed by an
+per step. Setting `physicsBakeEnabled` on the effect selects the session cache and adds the
+``FxGripPhysicsBake`` extension, which swaps the session store for one backed by an
 `FxGripFrameData`, so the bake fills lazily as frames render. The extension loads a bake the document
-holds. The framework does not write one: an effect that keeps its bake writes `physicsBakeData` to the
-`kFxParameterId_PhysicsBake` parameter inside a host callback that allows a write. The
-records are a transform per dynamic body per frame and stay inline with no media-folder spill. A
-body is cached by its node name, so name any body to bake.
+holds. The host announces no save, so the effect calls `savePhysicsBake` to put the frames in the
+project: from a push button, or when an analysis ends. The records are a transform per dynamic body
+per frame and stay inline with no media-folder spill.
+
+A body is cached by its node name. A scene with a dynamic body whose name is missing or shared, or
+with a particle system, simulates for every frame, because the cache holds neither. With the session
+cache on, a frame shows the bodies at the step nearest its time, whether it simulated or replayed.
+
+The cached steps are right for one set of settings. `simulationSignatureFromCoder:layerSize:` returns a string
+of the values the simulation depends on, and the cache and the bake keep the steps of each string
+apart. Two renders with different settings then keep both, and a step simulated with other settings is
+never shown. Without a signature, call the backend's `resetSimulationCache` when a setting changes.
+
+```objc
+- (NSString *)simulationSignatureFromCoder:(NSCoder *)coder layerSize:(CGSize)layerSize
+{
+    return [NSString stringWithFormat:@"%a %a %a", [coder decodeDoubleForKey:@"gravity"],
+                                                   [coder decodeDoubleForKey:@"bounce"], layerSize.height];
+}
+```
+
+The simulation starts at the backend's `simulationStartTime`, an absolute time that defaults to 0. A
+clip's times can begin hours later, and every step from the start costs time. With
+`simulationStartsAtInput` the simulation starts at the first frame of the effect's input, and
+`simulationPreroll` starts it some seconds earlier, so that snow already falls in the first frame.
 
 The store and the mode are engine-neutral. ``FxGripPhysicsSimulationStore``,
 ``FxGripPhysicsMemoryStore``, ``FxGripPhysicsFrameDataStore``, and the simulation mode live beside
@@ -170,13 +198,16 @@ the bake inert rather than failing.
 
 Particle systems reproduce under the same catch-up. `SCNParticleSystem` has no random seed, so a
 stock system varies its particles differently on every re-simulation. ``FxGripParticleSystem`` is a
-drop-in subclass that holds SceneKit's own variation at zero and reintroduces velocity, size, life
-span, color, angle, and spreading-angle variation from a `seed` keyed by each particle's birth
+drop-in subclass that holds SceneKit's own variation at zero and reintroduces the place in the emitter
+shape, the random birth direction, and velocity, size, life span, color, angle, and spreading-angle
+variation from a `seed` keyed by each particle's birth
 index through `FxGripParticleRand`, the engine-neutral variation function the RealityKit engine's
 particle system shares. The physics backend resets every system before the catch-up, so a frame
 re-emits the same particles from the start. The seed and variation archive with the system, so a
 system inside a scene template stays deterministic when decoded. `initWithParticleSystem:` converts
-an authored or loaded system in place. Particles respond to `SCNPhysicsField` and colliders as
+an authored or loaded system in place. `softParticleImage` is a round, soft-edged image for a system's
+`particleImage`. The cost of a frame with particles grows with its distance from the start, because
+each frame emits them all again. Particles respond to `SCNPhysicsField` and colliders as
 usual; SceneKit computes no particle-to-particle forces.
 
 ### Inter-particle forces

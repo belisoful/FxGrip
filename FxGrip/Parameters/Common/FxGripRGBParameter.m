@@ -15,6 +15,7 @@
 #import <BEFoundation/NSPriorityNotificationCenter.h>
 #import "FxGripTileableEffect.h"
 #import "NSDictionary+FxGripTileableEffect.h"
+#import "FxGripParameterUtility.h"
 
 /*!
  Parameter Specific properties in plist
@@ -28,9 +29,9 @@ static NSMutableDictionary *FxGripPolicyResolvedConfiguration(NSDictionary *para
 															  id<FxGripEffectHost> effect)
 {
 	NSMutableDictionary *config = parameter.mutableCopy;
-	NSDictionary *declared = [parameter valueForKey:kFxParameterProperty_Default];
-	if ([declared isKindOfClass:NSDictionary.class]) {
-		config[kFxParameterProperty_Default] = [declared mutableCopy];
+	NSMutableDictionary *declared = [FxGripParameterUtility colorDefaultOfParameter:parameter];
+	if (declared != nil) {
+		config[kFxParameterProperty_Default] = declared;
 	}
 	[effect.notifier postNotificationName:FxGripTileableEffectParameterPolicyName
 								   object:effect

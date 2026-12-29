@@ -104,12 +104,30 @@ float sliders, angles in radians (the FxPlug angle-slider convention).
 vectors from the location, an `xSplineWeight`, and an `interpStyle`. It reads and
 writes its vertices through one of two backings. The custom-data backing stores
 the whole path in one ``FxGripPathData`` parameter, so the vertex count changes
-at runtime and the `Editable` option can insert and delete vertices. The
+at runtime and the `Editable` option can insert and delete vertices. The drag that
+follows an inserting click moves the new vertex. The
 per-parameter backing stores each field in its own host parameter, individually
 keyframeable, at a fixed count. ``FxGripOSCPathOptions`` selects which
 interactions are live: vertex handles, tangent handles, editing, and dragging the
 body. Drawing and hit-testing convert every `interpStyle` to cubic segments
 through ``FxGripPathData/copyCubicSegmentsToBuffer:capacity:``.
+
+## Custom values
+
+The host gives a control the value of a custom parameter only when the control names every class in it.
+Otherwise the read succeeds with nil. ``FxGripOnScreenControl/classesForCustomParameterID:`` names them: a
+part gives the classes of the parameter it edits, and any other parameter gets those of ``FxGripDictionary``.
+Override it when your control reads a value of a class of your own:
+
+```objc
+- (NSSet<Class> *)classesForCustomParameterID:(UInt32)parameterID
+{
+    return parameterID == kMyShape ? [NSSet setWithObject:MyShape.class]
+                                   : [super classesForCustomParameterID:parameterID];
+}
+```
+
+A part of your own returns them from ``FxGripOSCPart/customValueClassesForParameter:``.
 
 ## Conventions the parts share
 
@@ -118,13 +136,23 @@ through ``FxGripPathData/copyCubicSegmentsToBuffer:capacity:``.
   y-down Metal texture.
 - **Position parameters** are object-space points (`getXValue:YValue:`);
   normalized 0-1 over the input image.
-- **Sizes** (circle radius, box width and height) are input-image pixels.
+- **Sizes** (circle radius, box width and height) are input-image pixels. A circle
+  with a `verticalRadiusParameterID` is an ellipse, and
+  `ellipsePartsWithBodyID:...` adds a handle for each of its radii.
+- **Handles** of your own parts look like the stock ones when they draw with
+  `drawHandleAtCanvasPoint:halfSide:selected:canvasSize:commandEncoder:`.
+- **Readouts** anchor to a point parameter, to a place on the canvas, or to a place
+  of the image that `objectAnchorBlock` on ``FxGripOSCHUDPart`` returns at each draw.
 - **Angles** default to radians; set `radiansPerUnit` to `M_PI / 180.0` for a
   parameter stored in degrees.
 - **Handle radii** are canvas pixels, so grab targets keep their size at every
   zoom.
 - **Rotation** is rigid in the input-pixel frame; rotated shapes keep their
   angles on non-square images.
+- **Lines** are one canvas pixel wide. `strokeWidth` and `strokeDash` on
+  ``FxGripOSCPart`` give a part wider or dashed lines, in points, antialiased and
+  equally wide on every display; the handles keep their outline. Your own part passes both to
+  `strokeCanvasPoints:count:closed:width:dash:color:withShadow:canvasSize:commandEncoder:`.
 - **Shadows** are per part: `shadowColor`, `shadowDistance`, and `shadowBlur` on
   ``FxGripOSCPart``. The control renders every part's shadow beneath the crisp
   control, one offscreen blur pass per distinct radius, punched out by each shape.

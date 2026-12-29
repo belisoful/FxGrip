@@ -15,6 +15,7 @@
 #import "FxGripShaderEffect.h"
 #import "FxGripShaderEffectInternal.h"
 #import "FxGripShaderGeometry.h"
+#import "FxGripShaderInclude.h"
 #import "FxGripTileableEffect+Parameters.h"
 #import "FxGripTileableEffect+ColorGamut.h"
 #import "FxGripTileableEffect+Timing.h"
@@ -27,12 +28,18 @@
 #import "FxGripRGBParameter.h"
 #import "FxGripSwitchParameter.h"
 #import "FxGripGradientParameter.h"
+#import "FxGripHistogramParameter.h"
+#import "FxGripImageRefParameter.h"
+#import "FxGripRect.h"
 #import "FxGripMTLDeviceCache.h"
 #import "FxGripDictionary.h"
 #import "FxGripErrors.h"
 #import "FxGrip_ARC.h"
 #import <AVFoundation/AVTime.h>
 #import <os/lock.h>
+
+/*! The plug-in state key of a request for the clip that gives the output its size and no pixels. */
+static NSString *const kFxGripShaderSizeRequestCoderKey = @"FxGripShaderSizeRequest";
 
 /*! The base's private filter render, which blits the first source image into the destination. */
 @interface FxGripTileableEffect (FxGripShaderEffectPassthrough)
@@ -141,7 +148,7 @@
 
 - (nullable FxGripShaderPipeline *)shaderPipelineForSource:(NSString *)source metadata:(FxGripShaderMetadata *)metadata
 {
-	return [FxGripShaderPipeline sharedPipelineWithSource:source
+	return [FxGripShaderPipeline sharedPipelineWithSource:FxGripShaderSourceWithIncludes(source, [NSBundle bundleForClass:self.class])
 												 metadata:metadata
 									 fragmentFunctionName:[self shaderFragmentFunctionName]];
 }
@@ -172,9 +179,37 @@
 			continue;
 		}
 		id<FxGripParameter> parameter = [self objectAtIndexedSubscript:record.parameterID];
+		if ([parameter isKindOfClass:FxGripHistogramParameter.class]) {
+			[values setArrayComponents:[self shaderLevelsOfHistogram:(FxGripHistogramParameter *)parameter atTime:renderTime] forKey:key];
+			continue;
+		}
 		[values setComponents:[self shaderComponentsOfParameter:parameter atTime:renderTime] forKey:key];
 	}
 	return values;
+}
+
+/*! The levels of a histogram as ten vectors of red, green, blue, and alpha: black in, black out, white in, white
+	out, and gamma of each channel, then the same five that red, green, and blue share. */
+- (NSArray<NSNumber *> *)shaderLevelsOfHistogram:(FxGripHistogramParameter *)parameter atTime:(CMTime)renderTime
+{
+	FxGripHistogram histogram = kZeroHistogram;
+	[parameter getHistogram:&histogram atTime:renderTime];
+	FxGripChannelHistogram neutral = kZeroChannelHistogram;
+	const FxGripChannelHistogram stages[2][4] = {
+		{ histogram.red, histogram.green, histogram.blue, histogram.alpha },
+		{ histogram.rgb, histogram.rgb, histogram.rgb, neutral },
+	};
+	NSMutableArray<NSNumber *> *levels = [NSMutableArray arrayWithCapacity:kFxGripShaderHistogramElementCount * 4];
+	for (int stage = 0; stage < 2; stage++) {
+		for (int level = 0; level < 5; level++) {
+			for (int channel = 0; channel < 4; channel++) {
+				const FxGripChannelHistogram *of = &stages[stage][channel];
+				const double numbers[5] = { of->blackIn, of->blackOut, of->whiteIn, of->whiteOut, of->gamma };
+				[levels addObject:@(numbers[level])];
+			}
+		}
+	}
+	return levels;
 }
 
 - (nullable NSArray<NSNumber *> *)shaderComponentsOfParameter:(nullable id<FxGripParameter>)parameter atTime:(CMTime)renderTime
@@ -220,7 +255,9 @@
 	if (self.shaderMetadata == nil) {
 		return YES;
 	}
-	[coder encodeObject:[self shaderValuesAtTime:renderTime] forKey:kFxGripShaderValuesCoderKey];
+	FxGripShaderValues *values = [self shaderValuesAtTime:renderTime];
+	FxGripShaderComposeValues(self.shaderMetadata, values);
+	[coder encodeObject:values forKey:kFxGripShaderValuesCoderKey];
 	[coder encodeInteger:self.colorPrimaries forKey:kFxGripShaderHostPrimariesCoderKey];
 	[coder encodeInteger:self.desiredProcessingColorInfo forKey:kFxGripShaderColorInfoCoderKey];
 	if (self.shaderMetadata.frames.count > 0) {
@@ -234,6 +271,35 @@
 			return NO;
 		}
 		[coder encodeCMTime:frameDuration forKey:kFxGripShaderFrameDurationCoderKey];
+		[coder encodeBool:[self shaderFramesMissClipAtTime:renderTime frameDuration:frameDuration values:values] forKey:kFxGripShaderSizeRequestCoderKey];
+	}
+	return YES;
+}
+
+/*!
+	YES when no frame of the clip a render requests lies inside the clip. The host then delivers nothing with a
+	size, and FxPlug has no other call for the size of a filter's clip. Outside of the clip's times, and where the
+	host states none, the answer is YES.
+*/
+- (BOOL)shaderFramesMissClipAtTime:(CMTime)renderTime frameDuration:(CMTime)frameDuration values:(FxGripShaderValues *)values
+{
+	id current = self.shaderMetadata.properties[kFxGripShaderProperty_Current];
+	if (current == nil || [current boolValue]) {
+		return NO;
+	}
+	CMTime start = self.inputStartTime, duration = self.inputDurationTime;
+	if (!CMTIME_IS_NUMERIC(start) || !CMTIME_IS_NUMERIC(duration)) {
+		return YES;
+	}
+	double length = CMTimeGetSeconds(duration), half = CMTimeGetSeconds(frameDuration) / 2.0;
+	for (NSValue *value in FxGripShaderInputs(self.shaderMetadata, values)) {
+		FxGripShaderInput input = { 0 };
+		[value getValue:&input size:sizeof(input)];
+		// Half a frame keeps a time that is rounded off a frame's edge on its side of the clip's ends.
+		double middle = CMTimeGetSeconds(CMTimeSubtract(FxGripTimeByOffsettingFrames(renderTime, input.offset, frameDuration), start)) + half;
+		if (input.parameterID == 0 && middle > 0.0 && middle < length) {
+			return NO;
+		}
 	}
 	return YES;
 }
@@ -246,17 +312,46 @@
 	}
 	FxGripShaderValues *values = [self shaderValuesInCoder:pluginCoder];
 	CMTime frameDuration = [pluginCoder decodeCMTimeForKey:kFxGripShaderFrameDurationCoderKey];
-	NSMutableArray<FxImageTileRequest *> *requests = [NSMutableArray arrayWithObject:[self shaderClipRequestAtTime:renderTime]];
-	for (NSDictionary *frame in frames) {
-		double offset = [frame[kFxGripShaderProperty_Offset] doubleValue];
-		NSString *multiplier = frame[kFxGripShaderProperty_OffsetParameter];
-		if (multiplier != nil) {
-			offset *= [values componentsForKey:multiplier].firstObject.doubleValue;
-		}
-		NSInteger frameCount = (NSInteger)MIN(MAX(offset, (double)INT32_MIN), (double)INT32_MAX);
-		[requests addObject:[self shaderClipRequestAtTime:FxGripTimeByOffsettingFrames(renderTime, frameCount, frameDuration)]];
+	NSMutableArray<FxImageTileRequest *> *requests = [NSMutableArray array];
+	for (NSValue *value in FxGripShaderInputs(self.shaderMetadata, values)) {
+		FxGripShaderInput input = { 0 };
+		[value getValue:&input size:sizeof(input)];
+		CMTime time = input.offset != 0 ? FxGripTimeByOffsettingFrames(renderTime, input.offset, frameDuration) : renderTime;
+		[requests addObject:input.parameterID == 0 ? [self shaderClipRequestAtTime:time] : [self shaderImageRequestForParameter:input.parameterID atTime:time]];
+	}
+	if ([pluginCoder decodeBoolForKey:kFxGripShaderSizeRequestCoderKey]) {
+		[requests addObject:[self shaderClipRequestAtTime:renderTime]];
 	}
 	return requests;
+}
+
+/*! YES for the tile of the request that gives the output its size alone, which follows the clip's frames. */
+- (BOOL)shaderTileGivesSizeAtIndex:(NSUInteger)sourceImageIndex sourceImages:(NSArray<FxImageTile *> *)sourceImages pluginCoder:(NSCoder *)pluginCoder
+{
+	if (sourceImages[sourceImageIndex].parameterID != 0 || ![pluginCoder decodeBoolForKey:kFxGripShaderSizeRequestCoderKey]) {
+		return NO;
+	}
+	NSInteger clipInputs = 0;
+	for (NSValue *value in FxGripShaderInputs(self.shaderMetadata, [self shaderValuesInCoder:pluginCoder])) {
+		FxGripShaderInput input = { 0 };
+		[value getValue:&input size:sizeof(input)];
+		clipInputs += input.parameterID == 0 ? 1 : 0;
+	}
+	for (NSUInteger index = 0; index < sourceImageIndex; index++) {
+		clipInputs -= sourceImages[index].parameterID == 0 ? 1 : 0;
+	}
+	return clipInputs == 0;
+}
+
+/*! A request for the image of an image parameter at a time. */
+- (FxImageTileRequest *)shaderImageRequestForParameter:(FxParameterId)parameterID atTime:(CMTime)time
+{
+	id<FxGripParameter> parameter = [self objectAtIndexedSubscript:parameterID];
+	BOOL includesFilters = [parameter isKindOfClass:FxGripImageRefParameter.class] && ((FxGripImageRefParameter *)parameter).includeFilters;
+	return NARC_AUTORELEASE([[FxImageTileRequest alloc] initWithSource:kFxImageTileRequestSourceParameter
+																 time:time
+													   includeFilters:includesFilters
+														  parameterID:parameterID]);
 }
 
 /*! A request for the effect's source clip at a time, with the filters applied before the effect. */
@@ -270,8 +365,12 @@
 
 - (nullable NSArray<FxImageTileRequest *> *)fxg_inputRequestsWithPluginCoder:(NSCoder *)pluginCoder atTime:(CMTime)renderTime
 {
-	NSArray<FxImageTileRequest *> *requests = [self shaderInputRequestsWithPluginCoder:pluginCoder atTime:renderTime];
-	return requests.count > 0 ? requests : nil;
+	return self.shaderMetadata.frames.count > 0 ? [self shaderInputRequestsWithPluginCoder:pluginCoder atTime:renderTime] : nil;
+}
+
+- (BOOL)fxg_schedulesImageParameter:(FxParameterId)parameterID
+{
+	return FxGripShaderFramesUseParameter(self.shaderMetadata, parameterID);
 }
 
 - (BOOL)destinationImageRect:(FxRect *)destinationImageRect
@@ -282,7 +381,9 @@
 					   error:(NSError * _Nullable *)outError
 {
 	FxGripShaderMetadata *metadata = self.shaderMetadata;
-	if (metadata.placements.count > 0 || metadata.drawAreas.count > 0) {
+	BOOL declaresOutput = metadata.properties[kFxGripShaderProperty_Grow] != nil || metadata.properties[kFxGripShaderProperty_Output] != nil
+		|| metadata.properties[kFxGripShaderProperty_Mask] != nil;
+	if (metadata.placements.count > 0 || metadata.drawAreas.count > 0 || declaresOutput) {
 		FxGripShaderValues *values = [self shaderValuesInCoder:pluginCoder];
 		FxGripShaderGeometry geometry = { metadata, values, sourceImages, destinationImage };
 		*destinationImageRect = FxGripShaderDestinationImageRect(geometry);
@@ -300,15 +401,30 @@
 				 error:(NSError * _Nullable *)outError
 {
 	FxGripShaderMetadata *metadata = self.shaderMetadata;
-	if (metadata.placements.count == 0 || sourceImageIndex >= sourceImages.count) {
+	if (sourceImageIndex >= sourceImages.count) {
+		return YES;
+	}
+	if ([self shaderTileGivesSizeAtIndex:sourceImageIndex sourceImages:sourceImages pluginCoder:pluginCoder]) {
+		*sourceTileRect = kFxRect_Empty;
+		return YES;
+	}
+	BOOL readsBeside = FxGripShaderReadsBesidePixel(metadata);
+	if (metadata.placements.count == 0 && !readsBeside) {
 		return YES;
 	}
 	FxGripShaderValues *values = [self shaderValuesInCoder:pluginCoder];
 	FxGripShaderGeometry geometry = { metadata, values, sourceImages, destinationImage };
 	FxImageTile *sourceImage = sourceImages[sourceImageIndex];
 	CGAffineTransform placement = CGAffineTransformIdentity;
-	if (FxGripShaderPlacementOfTile(geometry, sourceImage, &placement)) {
-		*sourceTileRect = FxGripShaderPlacedTileRect(geometry, sourceImage, placement, destinationTileRect);
+	if (!FxGripShaderPlacementOfTile(geometry, sourceImage, &placement)) {
+		*sourceTileRect = FxGripShaderReadTileRect(geometry, sourceImage, *sourceTileRect);
+		return YES;
+	}
+	FxRect placed = FxGripShaderPlacedTileRect(geometry, sourceImage, placement, destinationTileRect);
+	BOOL showsSource = sourceImage.parameterID == 0 && metadata.properties[kFxGripShaderProperty_Mask] != nil;
+	*sourceTileRect = showsSource ? FxGripRectUnion(placed, FxGripRectIntersection(*sourceTileRect, sourceImage.imagePixelBounds)) : placed;
+	if (readsBeside) {
+		*sourceTileRect = FxGripRectIntersection(*sourceTileRect, sourceImage.imagePixelBounds);
 	}
 	return YES;
 }
@@ -317,6 +433,33 @@
 {
 	FxGripShaderValues *values = [pluginCoder decodeObjectOfClass:FxGripShaderValues.class forKey:kFxGripShaderValuesCoderKey];
 	return values ?: NARC_AUTORELEASE([FxGripShaderValues new]);
+}
+
+- (nullable FxGripShaderValues *)shaderRenderValuesInCoder:(NSCoder *)pluginCoder
+										  destinationImage:(FxImageTile *)destinationImage
+											  sourceImages:(nullable NSArray<FxImageTile *> *)sourceImages
+													atTime:(CMTime)renderTime
+													 error:(NSError * _Nullable *)outError
+{
+	FxGripShaderMetadata *metadata = self.shaderMetadata;
+	FxGripShaderValues *decoded = [self shaderValuesInCoder:pluginCoder];
+	FxGripShaderGeometry geometry = { metadata, decoded, sourceImages, destinationImage };
+	FxGripShaderValues *values = FxGripShaderValuesWithImages(geometry);
+	if (![self prepareShaderValues:values destinationImage:destinationImage sourceImages:sourceImages ?: @[] pluginCoder:pluginCoder atTime:renderTime error:outError]) {
+		return nil;
+	}
+	FxGripShaderComposeValues(metadata, values);
+	return values;
+}
+
+- (BOOL)prepareShaderValues:(FxGripShaderValues *)values
+		   destinationImage:(FxImageTile *)destinationImage
+			   sourceImages:(NSArray<FxImageTile *> *)sourceImages
+				pluginCoder:(NSCoder *)pluginCoder
+					 atTime:(CMTime)renderTime
+					  error:(NSError * _Nullable *)outError
+{
+	return YES;
 }
 
 - (NSDictionary<NSString *, id<MTLTexture>> *)shaderGradientTexturesInCoder:(NSCoder *)pluginCoder
@@ -350,7 +493,10 @@
 	if (pipeline == nil) {
 		return [self renderPassthroughDestinationImage:destinationImage sourceImages:sourceImages error:outError];
 	}
-	FxGripShaderValues *values = [self shaderValuesInCoder:pluginCoder];
+	FxGripShaderValues *values = [self shaderRenderValuesInCoder:pluginCoder destinationImage:destinationImage sourceImages:sourceImages atTime:renderTime error:outError];
+	if (values == nil) {
+		return NO;
+	}
 	FxColorPrimaries hostPrimaries = (FxColorPrimaries)[pluginCoder decodeIntegerForKey:kFxGripShaderHostPrimariesCoderKey];
 	FxImageColorInfo colorInfo = (FxImageColorInfo)[pluginCoder decodeIntegerForKey:kFxGripShaderColorInfoCoderKey];
 	return [pipeline renderDestinationImage:destinationImage

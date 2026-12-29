@@ -25,7 +25,7 @@ extern const CGFloat FxGripCamera35mmSensorHeight;
 /*! A perspective projection from an asymmetric view frustum, in the SceneKit column-vector, z in
 	[-1, 1] convention. The arguments are the `Fx3DAPI_v5` frustum bounds: left/right/bottom/top are
 	the near-plane window edges and near/far are positive clip-plane distances. */
-simd_float4x4 FxGripProjectionMatrixFromFrustum(double left, double right,
+FOUNDATION_EXPORT simd_float4x4 FxGripProjectionMatrixFromFrustum(double left, double right,
 												double bottom, double top,
 												double near, double far);
 

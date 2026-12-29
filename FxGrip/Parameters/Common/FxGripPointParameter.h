@@ -52,6 +52,15 @@
 	@param		value	The point to set. A NULL value performs no write.
 	@param		time	The time to set the point at. */
 - (void)setValue:(FxGripPoint*_Nullable)value atTime:(CMTime)time;
+/*!
+	@method		setValue:atTime:addingKey:
+	@abstract	Writes the point at a time, on a keyframe there.
+	@param		value	The point to set. A NULL value writes nothing and adds no keyframe.
+	@param		time	The time to set the point at.
+	@param		addingKey	YES adds a linear keyframe at the time where the parameter has none, so the value holds
+						there and the values at other times stay.
+	@discussion	Introduced in FxGrip 0.1.0. A host without a keyframe API takes the value alone. */
+- (void)setValue:(FxGripPoint*_Nullable)value atTime:(CMTime)time addingKey:(BOOL)addingKey;
 /*! @abstract Writes the X and Y components at a time. */
 - (void)setXValue:(double)xValue YValue:(double)yValue atTime:(CMTime)time;
 /*! @abstract Encodes the point into the plugin-state coder. */

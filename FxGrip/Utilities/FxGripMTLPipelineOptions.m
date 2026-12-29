@@ -68,8 +68,9 @@
 
 	MTLRenderPipelineColorAttachmentDescriptor *attachment = descriptor.colorAttachments[0];
 	attachment.blendingEnabled = self.blendMode != FxGripBlendModeNone;
-	attachment.rgbBlendOperation = MTLBlendOperationAdd;
-	attachment.alphaBlendOperation = MTLBlendOperationAdd;
+	MTLBlendOperation operation = self.blendMode == FxGripBlendModeMaximum ? MTLBlendOperationMax : MTLBlendOperationAdd;
+	attachment.rgbBlendOperation = operation;
+	attachment.alphaBlendOperation = operation;
 	attachment.sourceAlphaBlendFactor = MTLBlendFactorOne;
 	attachment.destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
 	attachment.sourceRGBBlendFactor = self.blendMode == FxGripBlendModeStraightOver ? MTLBlendFactorSourceAlpha : MTLBlendFactorOne;

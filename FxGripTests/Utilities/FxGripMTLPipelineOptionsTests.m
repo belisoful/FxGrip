@@ -145,6 +145,8 @@
 			   equals:(simd_float4){ 0.35f, 0.325f, 0.3f, 0.9f }];
 	[self assertColor:[self colorOfFragment:fragment over:background options:[FxGripMTLPipelineOptions flatOptionsWithBlendMode:FxGripBlendModeAdd]]
 			   equals:(simd_float4){ 0.7f, 0.65f, 0.6f, 0.9f }];
+	[self assertColor:[self colorOfFragment:fragment over:background options:[FxGripMTLPipelineOptions flatOptionsWithBlendMode:FxGripBlendModeMaximum]]
+			   equals:simd_max(fragment, background)];
 }
 
 /*! @abstract A state with a depth format draws and blends in a pass whose depth texture has that format. */

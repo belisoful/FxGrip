@@ -60,6 +60,30 @@ refresh. The provider implements no update checking, because the App Store updat
 no license entry, because App Store builds sell through in-app purchase only. The
 `FxGripStoreKit` documentation covers the wrapper app's part.
 
+## A trial without a store
+
+``FxGripTrialProvider`` registers as `trial`. The product is a trial for a number of days from the first
+use, 14 when the record names none, and expired after that:
+
+```objc
+kProPlugPlugInX_LicensingProperty: @{
+    @"provider":       @"trial",
+    @"productID":      @YES,
+    @"days":           @30,
+    @"watermarkTrial": @YES,
+}
+```
+
+The date of the first use lies in the user defaults of the plug-in process. A clock that is set back does not
+extend the trial. A user who deletes the preferences starts it again: the provider is a reminder, and no
+protection. It has no Buy button, because it has no store.
+
+## A provider of your own
+
+A class that adopts ``FxGripLicensingProvider`` registers with
+`+[FxGripLicensing registerProviderClass:forName:]`. It gets the record's `licensing` dictionary when it
+implements ``FxGripLicensingProvider/providerWithSettings:``, and is created with `init` otherwise.
+
 ## Settings
 
 Each setting resolves from three sources in order: the ``FxGripLicensingSettings`` object (the
@@ -259,6 +283,7 @@ documentation lists the extension's entitlements and Info.plist keys.
 - ``kFxGripLicensingProperty_ShowBuyButton``
 - ``kFxGripLicensingProperty_ShowProductButton``
 - ``kFxGripLicensingProperty_AutoChecking``
+- ``kFxGripLicensingProperty_TrialDays``
 - ``kPropertiesLicensingDebugSetLicensed``
 - ``kPropertiesLicensingDebugSetStatus``
 
@@ -322,6 +347,12 @@ documentation lists the extension's entitlements and Info.plist keys.
 - ``FxGripLicensingSubjectKey``
 - ``FxGripLicensingMessageKey``
 - ``FxGripLicensingErrorKey``
+
+### The trial provider
+
+- ``FxGripTrialProvider``
+- ``kFxGripLicensingProviderName_Trial``
+- ``kFxGripTrialDefaultDays``
 
 ### The FxFactory provider
 

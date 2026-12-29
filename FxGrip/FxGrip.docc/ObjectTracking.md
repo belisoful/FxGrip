@@ -36,8 +36,8 @@ reports rotation as well; it is seeded by a one-shot rectangle detection inside
 the placed region, and falls back to the bounding-box tracker with zero rotation
 when no rectangle is found.
 
-The engine consumes the `CIImage` the analysis pass builds from the frame's
-`IOSurface`, so no extra image plumbing is needed.
+The engine consumes the upright `CIImage` the analysis pass takes from the frame
+with `fxg_CIImage`, which turns a tile that stores its bottom row first.
 
 ## Configuring a tracker
 
@@ -70,7 +70,10 @@ if ([self objectTrackerTransform:&t forParameter:kTrackerID atTime:renderTime]) 
 ```
 
 The tracker also drives linked parameters as keyframes across the analyzed
-frames. The corner points stay as the manual region; the center point, the
+frames. When the pass ends, each tracked frame gets a linear keyframe through
+`FxKeyframeAPI_v3`, and the whole edit is one undo step named Track Object. A
+second pass writes over the keyframes of the first at the same frames, and
+keyframes at other times stay. The corner points stay as the manual region; the center point, the
 anchor points, and the angle parameter follow the track. An anchor keeps its
 initial offset from the box center, scaled by the box size, so it rides with the
 object.

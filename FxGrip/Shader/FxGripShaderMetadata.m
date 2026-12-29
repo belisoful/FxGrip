@@ -102,11 +102,74 @@ static FxParameterType FxGripShaderResolvedType(id value)
 	return FxParameterType_None;
 }
 
-/*! The records with each name the resolver answers replaced by its type number, at every depth. An entry the
-	validator refuses stays as it is. */
-static id FxGripShaderRecordsWithResolvedTypes(id records, FxGripShaderTypeResolver resolver)
+/*! The numbers of a color default written as an array, or as text with spaces or commas; nil for any other value. */
+static NSArray<NSNumber *> *FxGripShaderColorNumbers(id value)
 {
-	if (resolver == nil || ![records isKindOfClass:NSArray.class]) {
+	NSArray *entries = value;
+	if ([value isKindOfClass:NSString.class]) {
+		NSMutableCharacterSet *separators = [NSMutableCharacterSet whitespaceAndNewlineCharacterSet];
+		[separators addCharactersInString:@","];
+		NSMutableArray<NSNumber *> *numbers = [NSMutableArray array];
+		for (NSString *part in [(NSString *)value componentsSeparatedByCharactersInSet:separators]) {
+			double number = 0.0;
+			NSScanner *scanner = [NSScanner scannerWithString:part];
+			if (part.length == 0) {
+				continue;
+			}
+			if (![scanner scanDouble:&number] || !scanner.atEnd) {
+				return nil;
+			}
+			[numbers addObject:@(number)];
+		}
+		entries = numbers;
+	}
+	if (![entries isKindOfClass:NSArray.class] || entries.count < 3 || entries.count > 4) {
+		return nil;
+	}
+	for (id entry in entries) {
+		if (![entry isKindOfClass:NSNumber.class] || FxGripShaderIsBoolean(entry)) {
+			return nil;
+		}
+	}
+	return entries;
+}
+
+/*! Gives an rgb or rgba record written with an array, with text, or with the channels in the record itself the
+	default object the parameter classes read. Any other record stays as it is. */
+static void FxGripShaderResolveColorDefault(NSMutableDictionary *record)
+{
+	FxParameterType type = FxGripShaderResolvedType(record[kFxParameterProperty_Type]);
+	if (type != FxParameterType_RGB && type != FxParameterType_RGBA) {
+		return;
+	}
+	NSArray<NSString *> *channels = @[kFxParameterProperty_Red, kFxParameterProperty_Green, kFxParameterProperty_Blue, kFxParameterProperty_Alpha];
+	NSMutableDictionary *color = [NSMutableDictionary dictionary];
+	id declared = record[kFxParameterProperty_Default];
+	if (declared == nil) {
+		for (NSString *channel in channels) {
+			color[channel] = record[channel];
+			[record removeObjectForKey:channel];
+		}
+	} else {
+		NSArray<NSNumber *> *numbers = FxGripShaderColorNumbers(declared);
+		for (NSUInteger index = 0; index < numbers.count; index++) {
+			color[channels[index]] = numbers[index];
+		}
+	}
+	if (color.count == 0) {
+		return;
+	}
+	if (record[kFxParameterProperty_ColorSpace] != nil) {
+		color[kFxParameterProperty_ColorSpace] = record[kFxParameterProperty_ColorSpace];
+	}
+	record[kFxParameterProperty_Default] = NARC_AUTORELEASE([color copy]);
+}
+
+/*! The records with each name the resolver answers replaced by its type number and each color default as an
+	object, at every depth. An entry the validator refuses stays as it is. */
+static id FxGripShaderResolvedRecords(id records, FxGripShaderTypeResolver resolver)
+{
+	if (![records isKindOfClass:NSArray.class]) {
 		return records;
 	}
 	NSMutableArray *resolved = [NSMutableArray arrayWithCapacity:[(NSArray *)records count]];
@@ -117,15 +180,16 @@ static id FxGripShaderRecordsWithResolvedTypes(id records, FxGripShaderTypeResol
 		}
 		NSMutableDictionary *record = NARC_AUTORELEASE([(NSDictionary *)entry mutableCopy]);
 		NSString *name = record[kFxParameterProperty_Type];
-		if ([name isKindOfClass:NSString.class] && FxGripParameterUtility.parameterTypes[name.lowercaseString] == nil) {
+		if (resolver != nil && [name isKindOfClass:NSString.class] && FxGripParameterUtility.parameterTypes[name.lowercaseString] == nil) {
 			FxParameterType type = resolver(name);
 			if (type != FxParameterType_None) {
 				record[kFxParameterProperty_Type] = @(type);
 			}
 		}
+		FxGripShaderResolveColorDefault(record);
 		id children = record[kFxParameterProperty_GroupParameters];
 		if (children != nil) {
-			record[kFxParameterProperty_GroupParameters] = FxGripShaderRecordsWithResolvedTypes(children, resolver);
+			record[kFxParameterProperty_GroupParameters] = FxGripShaderResolvedRecords(children, resolver);
 		}
 		[resolved addObject:NARC_AUTORELEASE([record copy])];
 	}
@@ -178,6 +242,11 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 @property (nonatomic, readonly) NSMutableArray<NSNumber *> *placementLines;
 @property (nonatomic, readonly) NSMutableArray<NSDictionary *> *drawAreas;
 @property (nonatomic, readonly) NSMutableArray<NSNumber *> *drawAreaLines;
+@property (nonatomic, readonly) NSMutableArray<NSString *> *textureKeys;
+@property (nonatomic, readonly) NSMutableArray<NSNumber *> *textureLines;
+@property (nonatomic, readonly) NSMutableArray<NSString *> *bufferKeys;
+@property (nonatomic, readonly) NSMutableArray<NSNumber *> *bufferLines;
+@property (nonatomic, readonly) NSMutableSet<NSString *> *resourceKeys;
 @property (nonatomic, readonly) NSMutableDictionary<NSNumber *, NSDictionary *> *parametersByID;
 @property (nonatomic, readonly) NSMutableDictionary<NSString *, NSDictionary *> *parametersByKey;
 @property (nonatomic, assign) FxImageColorInfo processingColorInfo;
@@ -204,6 +273,11 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 		_placementLines = [NSMutableArray new];
 		_drawAreas = [NSMutableArray new];
 		_drawAreaLines = [NSMutableArray new];
+		_textureKeys = [NSMutableArray new];
+		_textureLines = [NSMutableArray new];
+		_bufferKeys = [NSMutableArray new];
+		_bufferLines = [NSMutableArray new];
+		_resourceKeys = [NSMutableSet new];
 		_parametersByID = [NSMutableDictionary new];
 		_parametersByKey = [NSMutableDictionary new];
 		_processingColorInfo = kFxImageColorInfo_RGB_LINEAR;
@@ -228,6 +302,11 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 	NARC_RELEASE(_placementLines);
 	NARC_RELEASE(_drawAreas);
 	NARC_RELEASE(_drawAreaLines);
+	NARC_RELEASE(_textureKeys);
+	NARC_RELEASE(_textureLines);
+	NARC_RELEASE(_bufferKeys);
+	NARC_RELEASE(_bufferLines);
+	NARC_RELEASE(_resourceKeys);
 	NARC_RELEASE(_parametersByID);
 	NARC_RELEASE(_parametersByKey);
 	SUPER_DEALLOC();
@@ -242,11 +321,13 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 		kFxGripShaderProperty_Frames: @[self.frames, self.frameLines],
 		kFxGripShaderProperty_Placements: @[self.placements, self.placementLines],
 		kFxGripShaderProperty_DrawAreas: @[self.drawAreas, self.drawAreaLines],
+		kFxGripShaderProperty_Textures: @[self.textureKeys, self.textureLines],
+		kFxGripShaderProperty_Buffers: @[self.bufferKeys, self.bufferLines],
 	};
 	for (NSString *name in block) {
 		id value = block[name];
 		if ([name isEqualToString:kFxGripShaderProperty_Parameters]) {
-			NSError *failure = [self addParameterList:FxGripShaderRecordsWithResolvedTypes(value, typeResolver)
+			NSError *failure = [self addParameterList:FxGripShaderResolvedRecords(value, typeResolver)
 											   toList:self.parameters
 												 line:line];
 			if (failure != nil) {
@@ -320,6 +401,9 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 	}
 
 	NSError *failure = [self validateBindingOfParameter:parameter type:type label:label line:line];
+	if (failure == nil) {
+		failure = [self validateColorDefaultOfParameter:parameter type:type label:label line:line];
+	}
 	if (failure != nil) {
 		return failure;
 	}
@@ -354,6 +438,9 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 			return [self invalidAtLine:line reason:[NSString stringWithFormat:@"%@ needs a \"type\" that holds numbers.", label]];
 		}
 		NSError *failure = [self validateBindingOfParameter:value type:type label:label line:line];
+		if (failure == nil) {
+			failure = [self validateCountOfValue:value label:label line:line];
+		}
 		if (failure != nil) {
 			return failure;
 		}
@@ -363,10 +450,132 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 	return nil;
 }
 
+- (nullable NSError *)validateCountOfValue:(NSDictionary *)value label:(NSString *)label line:(NSUInteger)line
+{
+	id count = value[kFxGripShaderProperty_Count];
+	if (count == nil) {
+		return nil;
+	}
+	long long number = 0;
+	if (!FxGripShaderIntegerValue(count, &number) || number < 1 || number > kFxGripShaderElementLimit) {
+		return [self invalidAtLine:line reason:[NSString stringWithFormat:@"%@ needs a \"count\" that is an integer from 1 through %d.", label, kFxGripShaderElementLimit]];
+	}
+	if ([value[kFxGripShaderProperty_Constant] boolValue] || [value[kFxGripShaderProperty_PixelUnits] boolValue]) {
+		return [self invalidAtLine:line reason:[NSString stringWithFormat:@"%@ is an array, which takes neither \"constant\" nor \"pixelUnits\".", label]];
+	}
+	return nil;
+}
+
+/*! Checks the shutter of an array value. */
+- (nullable NSError *)validateShutterOfValue:(NSDictionary *)value label:(NSString *)label line:(NSUInteger)line
+{
+	id shutter = value[kFxGripShaderProperty_Shutter];
+	if (shutter == nil) {
+		return nil;
+	}
+	if (FxGripShaderResolvedType(value[kFxParameterProperty_Type]) != FxParameterType_Float || value[kFxGripShaderProperty_Count] == nil
+		|| value[kFxGripShaderProperty_From] != nil || value[kFxGripShaderProperty_Image] != nil) {
+		return [self invalidAtLine:line reason:[NSString stringWithFormat:
+			@"%@ has a \"shutter\", so it is a float with a \"count\" and takes no \"from\" or \"image\".", label]];
+	}
+	NSDictionary<NSString *, NSArray<NSNumber *> *> *types = @{
+		kFxGripShaderProperty_Length: @[@(FxParameterType_Float), @(FxParameterType_Angle)],
+		kFxGripShaderProperty_Phase: @[@(FxParameterType_Menu), @(FxParameterType_Int)],
+		kFxGripShaderProperty_Offset: @[@(FxParameterType_Float)],
+		kFxGripShaderProperty_Samples: @[@(FxParameterType_Int)],
+	};
+	NSError *failure = [self validateRecord:shutter names:types.allKeys label:[NSString stringWithFormat:@"the shutter of %@", label] line:line];
+	if (failure != nil) {
+		return failure;
+	}
+	for (NSString *name in types) {
+		id setting = shutter[name];
+		BOOL isOptional = ![name isEqualToString:kFxGripShaderProperty_Length];
+		BOOL isNumber = [setting isKindOfClass:NSNumber.class] && !FxGripShaderIsBoolean(setting);
+		if (!isNumber && ![self isKey:setting ofType:types[name]] && !(setting == nil && isOptional)) {
+			return [self invalidAtLine:line reason:[NSString stringWithFormat:
+				@"the shutter of %@ needs a \"%@\" that is a number or the key of a parameter or value of its type.", label, name]];
+		}
+	}
+	return nil;
+}
+
+/*! Checks what fills each value, once the keys of all the records are known. */
+- (nullable NSError *)validateValueSources
+{
+	NSUInteger index = 0;
+	for (NSDictionary *value in self.values) {
+		NSUInteger line = self.valueLines[index].unsignedIntegerValue;
+		NSString *label = [NSString stringWithFormat:@"value \"%@\"", value[kFxGripShaderProperty_Key]];
+		FxParameterType type = FxGripShaderResolvedType(value[kFxParameterProperty_Type]);
+		id image = value[kFxGripShaderProperty_Image];
+		id sources = value[kFxGripShaderProperty_From];
+		NSError *failure = [self validateShutterOfValue:value label:label line:line];
+		if (failure != nil) {
+			return failure;
+		}
+		if (image != nil) {
+			if (![self isImage:image] && self.framesByKey[image] == nil) {
+				return [self invalidAtLine:line reason:[NSString stringWithFormat:@"%@ needs an \"image\" that is \"source\" or the key of an image parameter or frame.", label]];
+			}
+			if ((type != FxParameterType_Toggle && type != FxParameterType_RGBA && type != FxParameterType_Float) || sources != nil) {
+				return [self invalidAtLine:line reason:[NSString stringWithFormat:
+					@"%@ describes an image, so its type is toggle, rgba, or float and it takes no \"from\".", label]];
+			}
+			NSString *rounding = self.framesByKey[image][kFxGripShaderProperty_Round];
+			if (type == FxParameterType_Float && ![@[kFxGripShaderRound_Down, kFxGripShaderRound_Up] containsObject:rounding ?: @""]) {
+				return [self invalidAtLine:line reason:[NSString stringWithFormat:
+					@"%@ is the weight of an image, which needs a frame with a \"round\" of \"down\" or \"up\".", label]];
+			}
+			id offset = self.framesByKey[image][kFxGripShaderProperty_Offset];
+			NSUInteger frames = [offset isKindOfClass:NSString.class] ? [self.valuesByKey[offset][kFxGripShaderProperty_Count] unsignedIntegerValue] : 0;
+			if (value[kFxGripShaderProperty_Count] != nil && [value[kFxGripShaderProperty_Count] unsignedIntegerValue] != frames) {
+				return [self invalidAtLine:line reason:[NSString stringWithFormat:
+					@"%@ describes an image, so its \"count\" is that of the array the frame takes its offsets from.", label]];
+			}
+		}
+		if (sources != nil) {
+			NSUInteger components = 0;
+			BOOL named = [sources isKindOfClass:NSArray.class];
+			for (id source in (named ? sources : @[])) {
+				NSDictionary *record = [source isKindOfClass:NSString.class] ? (self.parametersByKey[source] ?: self.valuesByKey[source]) : nil;
+				NSUInteger count = FxGripShaderComponentCountForType(FxGripShaderResolvedType(record[kFxParameterProperty_Type]));
+				named = named && count > 0 && record[kFxGripShaderProperty_Count] == nil && record[kFxGripShaderProperty_From] == nil;
+				components += count;
+			}
+			NSUInteger needed = FxGripShaderComponentCountForType(type) * MAX([value[kFxGripShaderProperty_Count] unsignedIntegerValue], 1);
+			if (!named || components != needed) {
+				return [self invalidAtLine:line reason:[NSString stringWithFormat:
+					@"%@ needs a \"from\" that holds the keys of parameters or values with %lu components in all.", label, (unsigned long)needed]];
+			}
+		}
+		index += 1;
+	}
+	return nil;
+}
+
+/*! Checks the names of the textures and buffers the effect makes. */
+- (nullable NSError *)validateResources
+{
+	for (NSArray<NSArray *> *list in @[@[self.textureKeys, self.textureLines], @[self.bufferKeys, self.bufferLines]]) {
+		NSUInteger index = 0;
+		for (id key in list[0]) {
+			NSError *failure = [self validateKey:key label:[NSString stringWithFormat:@"\"%@\"", key] line:[list[1][index] unsignedIntegerValue]];
+			if (failure != nil) {
+				return failure;
+			}
+			[self.resourceKeys addObject:key];
+			index += 1;
+		}
+	}
+	return nil;
+}
+
 /*! Checks the frames of every block once all the parameter and value keys are known. */
 - (nullable NSError *)validateFrames
 {
-	NSSet<NSString *> *names = [NSSet setWithObjects:kFxGripShaderProperty_Key, kFxGripShaderProperty_Offset, kFxGripShaderProperty_OffsetParameter, nil];
+	NSSet<NSString *> *names = [NSSet setWithObjects:kFxGripShaderProperty_Key, kFxGripShaderProperty_Image, kFxGripShaderProperty_Offset,
+								kFxGripShaderProperty_OffsetParameter, kFxGripShaderProperty_Round, nil];
 	NSUInteger index = 0;
 	for (id entry in self.frames) {
 		NSUInteger line = self.frameLines[index].unsignedIntegerValue;
@@ -388,11 +597,38 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 				return [self invalidAtLine:line reason:[NSString stringWithFormat:@"%@ has the unknown key \"%@\".", label, name]];
 			}
 		}
-		long long offset = 0;
-		if (!FxGripShaderIntegerValue(frame[kFxGripShaderProperty_Offset], &offset) || offset == 0 || offset < INT32_MIN || offset > INT32_MAX) {
-			return [self invalidAtLine:line reason:[NSString stringWithFormat:@"%@ needs an \"offset\" that is a nonzero 32-bit integer.", label]];
+		id image = frame[kFxGripShaderProperty_Image];
+		if (image != nil && ![self isKey:image ofType:@[@(FxParameterType_ImageRef)]]) {
+			return [self invalidAtLine:line reason:[NSString stringWithFormat:@"%@ needs an \"image\" that is the key of an image parameter.", label]];
 		}
 		id multiplier = frame[kFxGripShaderProperty_OffsetParameter];
+		id rounding = frame[kFxGripShaderProperty_Round];
+		if ([frame[kFxGripShaderProperty_Offset] isKindOfClass:NSString.class]) {
+			NSString *offsetKey = frame[kFxGripShaderProperty_Offset];
+			NSArray<NSNumber *> *numbers = @[@(FxParameterType_Float), @(FxParameterType_Int)];
+			BOOL isNumber = [self isKey:offsetKey ofType:numbers]
+				|| [numbers containsObject:@(FxGripShaderResolvedType(self.valuesByKey[offsetKey][kFxParameterProperty_Type]))];
+			if (!isNumber || multiplier != nil) {
+				return [self invalidAtLine:line reason:[NSString stringWithFormat:
+					@"%@ names its \"offset\", so it needs the key of a float or integer parameter or value and no \"offsetParameter\".", label]];
+			}
+			if (rounding != nil && ![@[kFxGripShaderRound_Nearest, kFxGripShaderRound_Down, kFxGripShaderRound_Up] containsObject:rounding]) {
+				return [self invalidAtLine:line reason:[NSString stringWithFormat:@"%@ needs a \"round\" that is \"nearest\", \"down\", or \"up\".", label]];
+			}
+			if ([self.valuesByKey[frame[kFxGripShaderProperty_Offset]][kFxGripShaderProperty_Count] integerValue] > kFxGripShaderFrameElementLimit) {
+				return [self invalidAtLine:line reason:[NSString stringWithFormat:@"%@ takes its offsets from an array of more than %d elements.", label, kFxGripShaderFrameElementLimit]];
+			}
+			self.framesByKey[key] = frame;
+			index += 1;
+			continue;
+		}
+		if (rounding != nil) {
+			return [self invalidAtLine:line reason:[NSString stringWithFormat:@"%@ has a \"round\", which needs an \"offset\" that is a key.", label]];
+		}
+		long long offset = 0;
+		if (!FxGripShaderIntegerValue(frame[kFxGripShaderProperty_Offset], &offset) || (offset == 0 && image == nil) || offset < INT32_MIN || offset > INT32_MAX) {
+			return [self invalidAtLine:line reason:[NSString stringWithFormat:@"%@ needs an \"offset\" that is a nonzero 32-bit integer.", label]];
+		}
 		if (multiplier != nil) {
 			NSDictionary *record = [multiplier isKindOfClass:NSString.class] ? (self.parametersByKey[multiplier] ?: self.valuesByKey[multiplier]) : nil;
 			if (FxGripShaderResolvedType(record[kFxParameterProperty_Type]) != FxParameterType_Int) {
@@ -419,20 +655,29 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 	return nil;
 }
 
-/*! YES when a name is the key of a parameter or value of one of the types. */
+/*! YES when a name is the key of a parameter, or of a value that is no array, of one of the types. */
 - (BOOL)isKey:(id)name ofType:(NSArray<NSNumber *> *)types
 {
 	if (![name isKindOfClass:NSString.class]) {
 		return NO;
 	}
-	NSDictionary *record = self.parametersByKey[name] ?: self.valuesByKey[name];
-	return record != nil && [types containsObject:@(FxGripShaderResolvedType(record[kFxParameterProperty_Type]))];
+	NSDictionary *value = self.valuesByKey[name];
+	NSDictionary *record = self.parametersByKey[name] ?: value;
+	return record != nil && value[kFxGripShaderProperty_Count] == nil && [types containsObject:@(FxGripShaderResolvedType(record[kFxParameterProperty_Type]))];
+}
+
+/*! YES when a name is `source` or the key of an image parameter. */
+- (BOOL)isImage:(id)name
+{
+	return [name isEqual:kFxGripShaderImage_Source] || [self isKey:name ofType:@[@(FxParameterType_ImageRef)]];
 }
 
 /*! Checks the placements of every block once all the parameter and value keys are known. */
 - (nullable NSError *)validatePlacements
 {
-	NSArray<NSString *> *names = @[kFxGripShaderProperty_Image, kFxGripShaderProperty_Position, kFxGripShaderProperty_Scale];
+	NSArray<NSString *> *names = @[kFxGripShaderProperty_Image, kFxGripShaderProperty_Position, kFxGripShaderProperty_Scale, kFxGripShaderProperty_Anchor,
+								   kFxGripShaderProperty_Translation, kFxGripShaderProperty_Rotation, kFxGripShaderProperty_Skew, kFxGripShaderProperty_Grows];
+	NSArray<NSNumber *> *points = @[@(FxParameterType_Point)];
 	NSMutableSet<NSString *> *placed = [NSMutableSet set];
 	NSUInteger index = 0;
 	for (id entry in self.placements) {
@@ -444,8 +689,8 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 		}
 		NSDictionary *placement = entry;
 		NSString *image = placement[kFxGripShaderProperty_Image];
-		if (![self isKey:image ofType:@[@(FxParameterType_ImageRef)]]) {
-			return [self invalidAtLine:line reason:[NSString stringWithFormat:@"%@ needs an \"image\" that is the key of an image parameter.", label]];
+		if (![self isImage:image]) {
+			return [self invalidAtLine:line reason:[NSString stringWithFormat:@"%@ needs an \"image\" that is \"source\" or the key of an image parameter.", label]];
 		}
 		if ([placed containsObject:image]) {
 			return [self invalidAtLine:line reason:[NSString stringWithFormat:@"%@ repeats the \"image\" \"%@\".", label, image]];
@@ -455,8 +700,21 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 			return [self invalidAtLine:line reason:[NSString stringWithFormat:@"%@ needs a \"position\" that is the key of a point parameter or value.", label]];
 		}
 		id scale = placement[kFxGripShaderProperty_Scale];
-		if (scale != nil && ![self isKey:scale ofType:@[@(FxParameterType_Float), @(FxParameterType_Percent)]]) {
-			return [self invalidAtLine:line reason:[NSString stringWithFormat:@"%@ needs a \"scale\" that is the key of a float or percent parameter or value.", label]];
+		if (scale != nil && ![self isKey:scale ofType:@[@(FxParameterType_Float), @(FxParameterType_Percent), @(FxParameterType_Point)]]) {
+			return [self invalidAtLine:line reason:[NSString stringWithFormat:@"%@ needs a \"scale\" that is the key of a float, percent, or point parameter or value.", label]];
+		}
+		for (NSString *name in @[kFxGripShaderProperty_Anchor, kFxGripShaderProperty_Translation, kFxGripShaderProperty_Skew]) {
+			if (placement[name] != nil && ![self isKey:placement[name] ofType:points]) {
+				return [self invalidAtLine:line reason:[NSString stringWithFormat:@"%@ needs a \"%@\" that is the key of a point parameter or value.", label, name]];
+			}
+		}
+		id rotation = placement[kFxGripShaderProperty_Rotation];
+		if (rotation != nil && ![self isKey:rotation ofType:@[@(FxParameterType_Angle)]]) {
+			return [self invalidAtLine:line reason:[NSString stringWithFormat:@"%@ needs a \"rotation\" that is the key of an angle parameter or value.", label]];
+		}
+		id grows = placement[kFxGripShaderProperty_Grows];
+		if (grows != nil && !FxGripShaderIsBoolean(grows)) {
+			return [self invalidAtLine:line reason:[NSString stringWithFormat:@"%@ has a \"grows\" that is not a boolean.", label]];
 		}
 		index += 1;
 	}
@@ -501,7 +759,7 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 		|| [FxGripShaderIdentifierPattern() numberOfMatchesInString:key options:0 range:NSMakeRange(0, [(NSString *)key length])] == 0) {
 		return [self invalidAtLine:line reason:[NSString stringWithFormat:@"%@ has a \"key\" that is not a C identifier.", label]];
 	}
-	if (self.parametersByKey[key] != nil || self.valuesByKey[key] != nil || self.framesByKey[key] != nil) {
+	if (self.parametersByKey[key] != nil || self.valuesByKey[key] != nil || self.framesByKey[key] != nil || [self.resourceKeys containsObject:key]) {
 		return [self invalidAtLine:line reason:[NSString stringWithFormat:@"%@ repeats the \"key\" \"%@\".", label, key]];
 	}
 	return nil;
@@ -550,6 +808,30 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 			@"%@ is a continuous type and compiles a pipeline for each value as a constant. Set \"allowContinuousConstant\" to permit it.", label]];
 	}
 	return [self invalidAtLine:line reason:[NSString stringWithFormat:@"%@ has a type that cannot be a constant.", label]];
+}
+
+/*! Checks that the default of an rgb or rgba record is an object of channels; the other forms are resolved to one before. */
+- (nullable NSError *)validateColorDefaultOfParameter:(NSDictionary *)parameter
+												 type:(FxParameterType)type
+												label:(NSString *)label
+												 line:(NSUInteger)line
+{
+	id declared = parameter[kFxParameterProperty_Default];
+	if (declared == nil || (type != FxParameterType_RGB && type != FxParameterType_RGBA)) {
+		return nil;
+	}
+	NSArray<NSString *> *channels = @[kFxParameterProperty_Red, kFxParameterProperty_Green, kFxParameterProperty_Blue, kFxParameterProperty_Alpha];
+	BOOL isColor = [declared isKindOfClass:NSDictionary.class] && [(NSDictionary *)declared count] > 0;
+	for (id name in (isColor ? declared : @{})) {
+		id component = declared[name];
+		BOOL isChannel = [channels containsObject:name] && [component isKindOfClass:NSNumber.class] && !FxGripShaderIsBoolean(component);
+		isColor = isColor && (isChannel || [name isEqual:kFxParameterProperty_ColorSpace]);
+	}
+	if (!isColor) {
+		return [self invalidAtLine:line reason:[NSString stringWithFormat:
+			@"%@ needs a \"default\" that is an object with \"red\", \"green\", \"blue\", and \"alpha\" numbers, or an array of three or four numbers.", label]];
+	}
+	return nil;
 }
 
 - (nullable NSError *)validatePixelUnitsOfParameter:(NSDictionary *)parameter
@@ -609,11 +891,31 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 	if (failure != nil) {
 		return failure;
 	}
+	failure = [self validateResources];
+	if (failure != nil) {
+		return failure;
+	}
+	failure = [self validateValueSources];
+	if (failure != nil) {
+		return failure;
+	}
 	failure = [self validatePlacements];
 	if (failure != nil) {
 		return failure;
 	}
 	failure = [self validateDrawAreas];
+	if (failure != nil) {
+		return failure;
+	}
+	failure = [self validateBounds];
+	if (failure != nil) {
+		return failure;
+	}
+	failure = [self validateMask];
+	if (failure != nil) {
+		return failure;
+	}
+	failure = [self validateSampler];
 	if (failure != nil) {
 		return failure;
 	}
@@ -636,6 +938,12 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 	if (self.drawAreas.count > 0) {
 		self.properties[kFxGripShaderProperty_DrawAreas] = NARC_AUTORELEASE([self.drawAreas copy]);
 	}
+	if (self.textureKeys.count > 0) {
+		self.properties[kFxGripShaderProperty_Textures] = NARC_AUTORELEASE([self.textureKeys copy]);
+	}
+	if (self.bufferKeys.count > 0) {
+		self.properties[kFxGripShaderProperty_Buffers] = NARC_AUTORELEASE([self.bufferKeys copy]);
+	}
 	return nil;
 }
 
@@ -649,6 +957,77 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 	if (!FxGripShaderIntegerValue(version, &number) || number < 1 || number > kFxGripShaderMetadataVersion) {
 		return [self invalidAtLine:[self lineOfProperty:kFxGripShaderProperty_Version]
 							reason:[NSString stringWithFormat:@"\"version\" must be an integer from 1 through %d.", kFxGripShaderMetadataVersion]];
+	}
+	return nil;
+}
+
+/*! Checks the margin, the border, the output, and the current frame. */
+- (nullable NSError *)validateBounds
+{
+	for (NSString *name in @[kFxGripShaderProperty_Margin, kFxGripShaderProperty_MarginPixels, kFxGripShaderProperty_Grow]) {
+		id length = self.properties[name];
+		BOOL isNumber = [length isKindOfClass:NSNumber.class] && !FxGripShaderIsBoolean(length) && [length doubleValue] >= 0.0 && isfinite([length doubleValue]);
+		if (length != nil && !isNumber && ![self isKey:length ofType:@[@(FxParameterType_Float), @(FxParameterType_Int)]]) {
+			return [self invalidAtLine:[self lineOfProperty:name] reason:[NSString stringWithFormat:
+				@"\"%@\" must be a number of 0 or more, or the key of a float or integer parameter or value.", name]];
+		}
+	}
+	id output = self.properties[kFxGripShaderProperty_Output];
+	if (output != nil && ![output isEqual:kFxGripShaderOutput_Clip]) {
+		return [self invalidAtLine:[self lineOfProperty:kFxGripShaderProperty_Output] reason:@"\"output\" must be \"clip\"."];
+	}
+	id current = self.properties[kFxGripShaderProperty_Current];
+	if (current != nil && (!FxGripShaderIsBoolean(current) || (![current boolValue] && self.frames.count == 0))) {
+		return [self invalidAtLine:[self lineOfProperty:kFxGripShaderProperty_Current]
+							reason:@"\"current\" must be a boolean, and false needs \"frames\" to render in its place."];
+	}
+	return nil;
+}
+
+- (nullable NSError *)validateMask
+{
+	id mask = self.properties[kFxGripShaderProperty_Mask];
+	if (mask == nil) {
+		return nil;
+	}
+	NSUInteger line = [self lineOfProperty:kFxGripShaderProperty_Mask];
+	NSError *failure = [self validateRecord:mask names:@[kFxGripShaderProperty_Image, kFxGripShaderProperty_Invert, kFxGripShaderProperty_Mix]
+									  label:@"\"mask\"" line:line];
+	if (failure != nil) {
+		return failure;
+	}
+	id current = self.properties[kFxGripShaderProperty_Current];
+	if (current != nil && ![current boolValue]) {
+		return [self invalidAtLine:line reason:@"\"mask\" blends with the frame at the render time, which \"current\" leaves out."];
+	}
+	id image = mask[kFxGripShaderProperty_Image], invert = mask[kFxGripShaderProperty_Invert], mix = mask[kFxGripShaderProperty_Mix];
+	if ((image == nil && mix == nil) || (image != nil && ![self isKey:image ofType:@[@(FxParameterType_ImageRef)]])) {
+		return [self invalidAtLine:line reason:@"\"mask\" needs an \"image\" that is the key of an image parameter, or a \"mix\"."];
+	}
+	if (invert != nil && ![self isKey:invert ofType:@[@(FxParameterType_Toggle)]]) {
+		return [self invalidAtLine:line reason:@"\"mask\" needs an \"invert\" that is the key of a toggle parameter or value."];
+	}
+	if (mix != nil && ![self isKey:mix ofType:@[@(FxParameterType_Float), @(FxParameterType_Percent)]]) {
+		return [self invalidAtLine:line reason:@"\"mask\" needs a \"mix\" that is the key of a float or percent parameter or value."];
+	}
+	return nil;
+}
+
+- (nullable NSError *)validateSampler
+{
+	id sampler = self.properties[kFxGripShaderProperty_Sampler];
+	if (sampler == nil) {
+		return nil;
+	}
+	NSUInteger line = [self lineOfProperty:kFxGripShaderProperty_Sampler];
+	NSError *failure = [self validateRecord:sampler names:@[kFxGripShaderProperty_Address] label:@"\"sampler\"" line:line];
+	if (failure != nil) {
+		return failure;
+	}
+	NSArray<NSString *> *addresses = @[kFxGripShaderAddress_ClampToEdge, kFxGripShaderAddress_ClampToZero, kFxGripShaderAddress_Repeat];
+	id address = sampler[kFxGripShaderProperty_Address];
+	if (address == nil || ![addresses containsObject:address]) {
+		return [self invalidAtLine:line reason:@"\"sampler\" needs an \"address\" that is \"clampToEdge\", \"clampToZero\", or \"repeat\"."];
 	}
 	return nil;
 }
@@ -812,6 +1191,8 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 		_framesByKey = [validator.framesByKey copy];
 		_placements = [validator.placements copy];
 		_drawAreas = [validator.drawAreas copy];
+		_textureKeys = [validator.textureKeys copy];
+		_bufferKeys = [validator.bufferKeys copy];
 		_properties = [validator.properties copy];
 		_parametersByID = [validator.parametersByID copy];
 		_parametersByKey = [validator.parametersByKey copy];
@@ -832,6 +1213,8 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 	NARC_RELEASE(_framesByKey);
 	NARC_RELEASE(_placements);
 	NARC_RELEASE(_drawAreas);
+	NARC_RELEASE(_textureKeys);
+	NARC_RELEASE(_bufferKeys);
 	NARC_RELEASE(_properties);
 	NARC_RELEASE(_parametersByID);
 	NARC_RELEASE(_parametersByKey);
@@ -856,6 +1239,15 @@ static BOOL FxGripShaderTypeIsContinuous(FxParameterType type)
 - (FxParameterType)bindingTypeForKey:(NSString *)key
 {
 	return FxGripShaderResolvedType([self bindingForKey:key][kFxParameterProperty_Type]);
+}
+
+- (NSUInteger)elementCountForKey:(NSString *)key
+{
+	NSDictionary *record = [self bindingForKey:key];
+	if (record.count > 0 && FxGripShaderResolvedType(record[kFxParameterProperty_Type]) == FxParameterType_Histogram) {
+		return kFxGripShaderHistogramElementCount;
+	}
+	return _valuesByKey[key] != nil ? [record[kFxGripShaderProperty_Count] unsignedIntegerValue] : 0;
 }
 
 - (nullable NSDictionary<NSString *, id> *)parameterWithID:(FxParameterId)parameterID

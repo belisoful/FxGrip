@@ -541,6 +541,9 @@ extern NSString * _Nonnull const FxGripTileableEffectExtKey;
 @property (assign, readwrite, nonatomic) BOOL variesWhenParamsAreStatic;
 /*! Whether the effect changes the output image size. */
 @property (assign, readwrite, nonatomic) BOOL changesOutputSize;
+/*! Whether each image parameter's image at the render time follows the inputs the effect schedules. YES is the default.
+	An effect that asks for its image parameters itself in `scheduleInputs`, or needs no image of one, sets NO. */
+@property (assign, readwrite, nonatomic) BOOL appendsImageParameterRequests;
 /*! The color space the effect wants its source and destination images processed in. */
 @property (assign, readwrite, nonatomic) FxImageColorInfo desiredProcessingColorInfo;
 /*! Whether the effect remaps the timeline time of its input. */
@@ -648,6 +651,16 @@ extern NSString * _Nonnull const FxGripTileableEffectExtKey;
 	@discussion	Introduced in FxGrip 0.1.0. A subclass overrides this to add extensions, and
 				calls super to keep the framework-installed extensions. */
 - (nullable NSMutableArray<id<FxGripExtension>>*)loadExtensions;
+
+/*!
+	@method		installExtension:
+	@abstract	Loads one more extension after the effect has loaded its own.
+	@param		extension	The extension to load.
+	@return		YES when the extension loads; NO when it refuses, and after the parameters were added.
+	@discussion	Introduced in FxGrip 0.1.0. The initializer of FxGripTileableEffect loads what
+				loadExtensions returns, before a subclass's own initializer continues. A property that
+				brings an extension with it calls this from its setter. */
+- (BOOL)installExtension:(nonnull id<FxGripExtension>)extension;
 
 /*!
 	@method		addParametersWithGroupID:error:

@@ -29,6 +29,7 @@
 	BOOL _documentAdded;   // tracked from the AddedToDocument notification
 	BOOL _documentLoaded;  // a pass adopted the manager stored in the document
 	id _resolveObserver;
+	NSPriorityNotificationCenter *_resolveNotifier;	// the effect is already nil in dealloc
 }
 @end
 
@@ -55,8 +56,9 @@
 - (void)dealloc
 {
 	if (_resolveObserver != nil) {
-		[self.effect.notifier removeObserver:_resolveObserver];
+		[_resolveNotifier removeObserver:_resolveObserver];
 		NARC_RELEASE(_resolveObserver);
+		NARC_RELEASE(_resolveNotifier);
 	}
 	NARC_RELEASE(_manager);
 
@@ -70,7 +72,8 @@
 	BOOL loaded = [super extLoadWithEffect:effect];
 	if (loaded && _resolveObserver == nil) {
 		__weak typeof(self) weakSelf = self;
-		_resolveObserver = NARC_RETAIN([self.effect.notifier
+		_resolveNotifier = NARC_RETAIN(self.effect.notifier);
+		_resolveObserver = NARC_RETAIN([_resolveNotifier
 			addObserverForName:FxGripTileableEffectResolveMetaName
 						object:effect
 						 queue:nil

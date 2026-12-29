@@ -155,6 +155,7 @@ static NSMutableDictionary<NSString *, Class> *FxGripLicensingProviderRegistry(v
 	NSTimeInterval _statusDueAt;	// uptime at which a timed status is asked for again; 0 for never
 	NSDate *_statusEndsAt;
 	NSString *_observedProductID;
+	NSNumber *_debugStatus;			// the status the debug menu holds in place of the provider's
 }
 
 @synthesize provider = _provider;
@@ -299,9 +300,24 @@ static NSMutableDictionary<NSString *, Class> *FxGripLicensingProviderRegistry(v
 				band, the effect hook runs, and the status change notification is posted. */
 - (void)providerDidReportStatus:(FxGripLicenseStatus)status
 {
+	if (_debugStatus != nil) {
+		return;
+	}
 	status = [self statusCoveringReleaseDate:status];
 	[self cacheProviderStatus:status];
 	[self applyStatus:status];
+}
+
+- (BOOL)setDebugStatus:(NSNumber *)status
+{
+#if DEBUG
+	_debugStatus = status;
+	[self setCachedStatus:status];
+	[self applyStatus:self.licenseStatus];
+	return YES;
+#else
+	return NO;
+#endif
 }
 
 /*! Writes a status into the toggle and the buttons, and tells the effect and the observers. */
@@ -1435,7 +1451,10 @@ static NSMutableDictionary<NSString *, Class> *FxGripLicensingProviderRegistry(v
 		NSLog(@"Error: The licensing provider '%@' is not registered; %@ loads without licensing. Registered providers: %@.", name, self.pluginDisplayName, [FxGripLicensing registeredProviderNames]);
 		return nil;
 	}
-	id<FxGripLicensingProvider> provider = [[providerClass alloc] init];
+	NSDictionary *settings = self.pluginProperties[kProPlugPlugInX_LicensingProperty];
+	id<FxGripLicensingProvider> provider = [providerClass respondsToSelector:@selector(providerWithSettings:)]
+		? [providerClass providerWithSettings:[settings isKindOfClass:NSDictionary.class] ? settings : @{}]
+		: [[providerClass alloc] init];
 	return [[FxGripLicensing alloc] initWithProvider:provider];
 }
 

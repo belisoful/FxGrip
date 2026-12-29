@@ -14,6 +14,7 @@
 #import "FxGripTileableEffect+Notifications.h"
 #import "FxGripAPINotifications.h"
 #import "FxGripParameterUtility.h"
+#import <BEFoundation/BEMutable.h>
 #import <BEFoundation/NSPriorityNotificationCenter.h>
 #import "FxGrip_ARC.h"
 
@@ -24,7 +25,7 @@
 */
 @implementation FxGripExtensionSystem
 {
-	id<FxGripEffectHost> _host;
+	__weak id<FxGripEffectHost> _host;
 	NSMutableArray<id<FxGripExtension>> *_extensions;
 }
 
@@ -111,16 +112,23 @@
 				replaces it. */
 - (NSMutableArray *)dispatchAddParameters:(NSArray *)parameters
 {
-	NSMutableArray *mutable = [NSMutableArray arrayWithArray:parameters ?: @[]];
+	NSMutableArray *mutable = (parameters ?: @[]).mutableCopyRecursive;
 	NSMutableDictionary *userInfo = @{FxGripTileableEffectParametersKey: mutable}.mutableCopy;
+	__block BOOL flattened = NO;
 	[_host.notifier postNotificationName:FxGripTileableEffectAddParametersName
 								  object:_host
 								userInfo:userInfo
 							   postBlock:^(NSNotification * _Nonnull notification) {
 		[FxGripParameterUtility flattenDictionaryParameters:notification.userInfo.fxEffectParameters];
+		flattened = YES;
 	}];
 	NSMutableArray *result = userInfo.fxEffectParameters;
-	return [result isKindOfClass:NSMutableArray.class] ? result : mutable;
+	result = [result isKindOfClass:NSMutableArray.class] ? result : mutable;
+	// The block runs after each observer, so it does not run without an extension.
+	if (!flattened) {
+		[FxGripParameterUtility flattenDictionaryParameters:result];
+	}
+	return result;
 }
 
 - (void)dispatchFinishInitialSetup

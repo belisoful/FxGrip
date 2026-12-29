@@ -36,7 +36,13 @@ NS_ASSUME_NONNULL_BEGIN
 */
 @interface FxGripMLImageGenerator : FxGripMLImageEffect
 
-/*! The named inputs of a frame's generation request (a prompt, conditioning). Defaults to empty. */
+/*!
+	@method     generatorInputsAtTime:
+	@abstract   The named inputs of a frame's generation request (a prompt, conditioning). Defaults to empty.
+	@discussion Introduced in FxGrip 0.1.0. The plug-in state carries the result to the render as it does
+				inferenceParametersAtTime:. The inputs take part in the cache signature, so a changed
+				prompt runs the model again.
+*/
 - (NSDictionary<NSString *, id> *)generatorInputsAtTime:(CMTime)time;
 
 /*!

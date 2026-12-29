@@ -41,6 +41,29 @@ InferKit's larger surface — async jobs, video and audio assets, typed results,
 Hugging Face hub — belongs to the plugin's direct use of InferKit. A long-running generation
 fits FxPlug's analysis pass or a status and progress parameter rather than a per-frame render.
 
+``FxGripBlockBackend`` makes a backend from one block, for a model that is a few lines of code:
+
+```objc
+effect.inferenceBackend = [FxGripBlockBackend backendWithIdentifier:@"soften" block:
+    ^NSDictionary *(FxGripInferenceRequest *request, NSError **error) {
+        return @{ @"image": [self softened:[request inputForKey:@"image"] device:request.device] };
+    }];
+```
+
+### Parameters, size, and margin
+
+The parameter APIs do not answer while a frame renders. FxGrip calls
+``FxGripMLImageEffect/inferenceParametersAtTime:`` and a generator's
+``FxGripMLImageGenerator/generatorInputsAtTime:`` when the host asks for the plug-in state, and the
+state carries the results to the render. A subclass that encodes a state of its own calls super.
+
+A model often makes an image of its own size. ``FxGripMLImageEffect/fitsOutput`` returns YES to stretch
+the output over the region it was made for. A model that reads around a pixel, such as a blur, returns
+its reach from ``FxGripMLImageEffect/inputMarginForParameters:``. The source tile then grows by the
+margin, and the destination tile shows its part of the output. The margin is in image units.
+``FxGripInferenceRequest/pixelScale`` holds the pixels for each image unit, less than 1 in a proxy, so a
+backend multiplies its reach by it.
+
 ### Whole-clip generation
 
 ``FxGripMLVideoEffect`` is the template for a model that produces a movie rather than a frame.
@@ -49,7 +72,9 @@ generating to ready or failed, and generationStateDidChange lets a subclass mirr
 into a status or progress parameter or drive the run from the analysis pass. While the clip is
 not ready the effect renders its source, so the timeline stays responsive; once ready, each
 frame samples the generated clip through
-renderFrameFromGeneratedClip:toDestinationTile:atTime:error:. The clip output is read as an
+renderFrameFromGeneratedClip:toDestinationTile:atTime:error:. An effect that blends the clip with its
+source overrides renderFrameFromGeneratedClip:sourceTile:toDestinationTile:pluginCoder:atTime:error:
+instead. An error from that method fails the render. The clip output is read as an
 NSURL, a path string, or any object with a fileURL, which admits an InferKit video asset.
 
 The ``FxGripMLClip`` extension saves the clip's URL in a hidden custom parameter. A reopened or
@@ -148,6 +173,7 @@ and parameters. ``FxGripMLImageEffect`` caches each output by frame through the
 media folder when there is one. Switching the backend or changing a parameter clears the cache.
 The signature that decides this holds the exact value of every number and text, and a digest of
 data and coded objects.
+In a generator it holds the generator inputs too, so another prompt runs the model again.
 Each stored output carries a fingerprint of its source pixels
 (`cacheSourceFingerprintForTile:`). A render whose source differs at that frame runs the model
 again and replaces the one output. An output stored without a fingerprint also runs again.
@@ -169,6 +195,7 @@ again and replaces the one output. An output stored without a fingerprint also r
 - ``FxGripInferenceRequest``
 - ``FxGripInferenceResult``
 - ``FxGripPassthroughBackend``
+- ``FxGripBlockBackend``
 
 ### InferKit
 

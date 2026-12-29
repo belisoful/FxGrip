@@ -29,13 +29,22 @@ NS_ASSUME_NONNULL_BEGIN
 				any order, with no stored state.
 
 	The cost is one `updateAtTime:` call per step, so the whole simulation reruns for each
-	frame. A later layer caches the result. Particle systems are not made deterministic
-	this way, because `SCNParticleSystem` has no seed; a deterministic particle effect uses
-	a stateless analytic emitter.
+	frame unless `simulationMode` is the session cache. `SCNParticleSystem` has no seed; an
+	`FxGripParticleSystem` in the scene repeats.
+
+	The session cache stores the pose of each named body. A scene with particle systems, or
+	with a dynamic body whose name is missing or shared, simulates for every frame in either
+	mode. With the cache on, a frame shows the bodies at the step nearest its time.
+	Without it, SceneKit moves them on to the time itself.
+
+	A scene can state the start and the signature of its own simulation, see
+	`SCNScene (FxGripSimulation)`. Those travel with the frame, so concurrent renders with
+	different settings stay apart.
 */
 @interface FxGripSceneKitPhysicsBackend : FxGripSceneKitMetalBackend
 
-/*! The time, in seconds, the simulation starts from. Defaults to 0. */
+/*! The time, in seconds, the simulation starts from. Defaults to 0. A scene's
+	`fxg_simulationStartTime` goes first. */
 @property (nonatomic, assign) CFTimeInterval simulationStartTime;
 
 /*! The fixed physics step, in seconds. Defaults to 1/60. A smaller step is more accurate and more
@@ -58,10 +67,27 @@ NS_ASSUME_NONNULL_BEGIN
 	@abstract   Clears the memoized trajectory.
 	@discussion The session cache is keyed by step index and assumes a stable scene. A subclass or
 				plugin calls this when the bodies, their initial conditions, or the world change, so a
-				stale pose is not replayed. A later layer keys the cache by a simulation signature and
-				invalidates automatically.
+				stale pose is not replayed. A scene with an `fxg_simulationSignature` needs no call:
+				its steps are kept under the signature.
 */
 - (void)resetSimulationCache;
+
+@end
+
+/*!
+	@abstract	What a scene states about its own simulation.
+	@discussion	Introduced in FxGrip 0.1.0. `FxGripSceneKitEffect` sets both from the effect's
+				`simulationStartsAtInput`, `simulationPreroll` and `simulationSignatureFromCoder:layerSize:`.
+*/
+@interface SCNScene (FxGripSimulation)
+
+/*! The time, in seconds, this scene's simulation starts from. Nil takes the backend's `simulationStartTime`.
+	The session cache counts steps from here. */
+@property (nonatomic, copy, nullable) NSNumber *fxg_simulationStartTime;
+
+/*! A string that changes with every setting the simulation depends on. The session cache keeps each
+	signature's steps apart. Nil shares the steps of every scene without one. */
+@property (nonatomic, copy, nullable) NSString *fxg_simulationSignature;
 
 @end
 

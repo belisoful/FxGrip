@@ -378,6 +378,24 @@ static simd_float4 FxGripTexelAtPixel(FxImageTile *tile, int x, int y, id<MTLDev
 	XCTAssertEqualWithAccuracy((1.0f - clip.y / clip.w) * 360.0f, 196.9f, 0.5f);
 }
 
+/*! @abstract A layer of a 2D group gets a depth axis, and the points of its plane stay in place. */
+- (void)testAFlatLayerTransformGetsADepthAxis
+{
+	// The matrix Motion gives a layer of a 2D group, here at half size.
+	Matrix44Data model = { { 0.5, 0, 0, 30 }, { 0, 0.5, 0, -20 }, { 0, 0, 0, 0 }, { 0, 0, -0.000862945, 1 } };
+	NSKeyedArchiver *archiver = [[NSKeyedArchiver alloc] initRequiringSecureCoding:NO];
+	[archiver encodeMatrix44Data:&model forKey:[FxGrip3DCoderCurrentTimeKey stringByAppendingString:FxGrip3DCoderModelMatrixKey]];
+	[archiver finishEncoding];
+	NSKeyedUnarchiver *decoder = [[NSKeyedUnarchiver alloc] initForReadingFromData:archiver.encodedData error:nil];
+	decoder.requiresSecureCoding = NO;
+
+	simd_float4x4 layer;
+	XCTAssertTrue([self.effect decodeLayerTransform:&layer fromCoder:decoder]);
+	XCTAssertTrue(simd_distance(layer.columns[2], simd_make_float4(0.0f, 0.0f, 0.5f, 0.0f)) < 1.0e-6f);
+	const simd_float4 corner = simd_mul(layer, simd_make_float4(100.0f, 60.0f, 0.0f, 1.0f));
+	XCTAssertTrue(simd_distance(corner, simd_make_float4(80.0f, 10.0f, 0.0f, 1.0f)) < 1.0e-4f);
+}
+
 /*! @abstract Without the view-matrix samples the camera motion is zero. */
 - (void)testCameraMotionIsZeroWithoutSamples
 {

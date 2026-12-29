@@ -120,7 +120,7 @@ static const CGFloat kLabelWidth = 78.0;
 
 /*!
 	@method		updateFromCustomData:
-	@abstract	Sets the controls from the tracker value the host pushes.
+	@abstract	Sets the controls from a pushed tracker value.
 	@discussion	Introduced in FxGrip 0.1.0. A value that is not tracker data is ignored. The status
 				line reports the tracked frame count, or that the tracker is not analyzed. */
 - (void)updateFromCustomData:(NSObject<NSSecureCoding,NSCopying> * _Nullable)value

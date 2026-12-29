@@ -102,7 +102,17 @@ FOUNDATION_EXPORT const simd_float4 kFxGripOSCShadowColor;
 /*! Writes a value to a float parameter; returns YES on success. */
 - (BOOL)setFloatValue:(double)value toParameter:(FxParameterId)parameterID atTime:(CMTime)time;
 
-/*! Reads the custom-data object stored in a parameter, or nil when none is set. */
+/*!
+	@method     classesForCustomParameterID:
+	@abstract   Returns the classes in the value of a custom parameter, which the host asks for before it gives the value.
+	@discussion Introduced in FxGrip 0.1.0. The parts name the classes of the parameters they read. For any other
+				parameter the base returns the classes of FxGripDictionary and its interpolating subclass. A control
+				that reads a value of another class overrides this method: the host then gives nil without an error.
+*/
+- (nonnull NSSet<Class> *)classesForCustomParameterID:(UInt32)parameterID;
+
+/*! Reads the custom-data object stored in a parameter, or nil when none is set. The host gives only the classes
+	named by classesForCustomParameterID:. */
 - (nullable NSObject<NSSecureCoding, NSCopying> *)getCustomValueFromParameter:(FxParameterId)parameterID
 																	   atTime:(CMTime)time;
 
@@ -165,6 +175,33 @@ FOUNDATION_EXPORT const simd_float4 kFxGripOSCShadowColor;
 - (void)strokeCanvasPoints:(nonnull const CGPoint *)canvasPoints
 					 count:(NSUInteger)count
 					closed:(BOOL)closed
+					 color:(simd_float4)color
+				withShadow:(BOOL)withShadow
+				canvasSize:(CGSize)canvasSize
+			commandEncoder:(nonnull id<MTLRenderCommandEncoder>)commandEncoder;
+
+/*!
+	@method     strokeCanvasPoints:count:closed:width:dash:color:withShadow:canvasSize:commandEncoder:
+	@abstract   Strokes a polyline with a width and a dash pattern, antialiased.
+	@discussion Introduced in FxGrip 0.1.0. width and the lengths in dash are in points, so a stroke
+				looks equally wide on every display: the control multiplies them by the backing scale
+				factor the host states. The corners are round and the ends are cut straight. A
+				translucent color blends over the drawing below it.
+
+				A width of 0 without a dash pattern draws the line of one canvas pixel that
+				strokeCanvasPoints:count:closed:color:withShadow:canvasSize:commandEncoder: draws.
+				Any other combination is callable only while the control draws, from a part's
+				drawSelected:canvasSize:commandEncoder:atTime: for example.
+
+				dash holds the lengths of the dashes and the gaps, in turn, from the first point on. An odd
+				number of lengths repeats with the dashes and the gaps exchanged. nil, or a pattern with a
+				negative length or with no length above 0, draws a solid stroke.
+*/
+- (void)strokeCanvasPoints:(nonnull const CGPoint *)canvasPoints
+					 count:(NSUInteger)count
+					closed:(BOOL)closed
+					 width:(double)width
+					  dash:(nullable NSArray<NSNumber *> *)dash
 					 color:(simd_float4)color
 				withShadow:(BOOL)withShadow
 				canvasSize:(CGSize)canvasSize

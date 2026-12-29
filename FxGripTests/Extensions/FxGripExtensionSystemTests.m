@@ -174,6 +174,20 @@
 	XCTAssertEqualObjects(self.extension.calls, (@[@"finishInitialSetup", @"addedToDocument"]));
 }
 
+/*! @abstract A system with no extension still flattens a group that nests its parameters, and leaves the input alone. */
+- (void)testNestedGroupParametersFlattenWithoutAnExtension
+{
+	FxGripExtensionSystem *system = [FxGripExtensionSystem.alloc initWithHost:(id)self.host];
+	NSArray *records = @[ @{ @"id": @1, @"type": kFxParameterType_Group, @"name": @"Group", kFxParameterProperty_GroupParameters: @[ @{ @"id": @2, @"type": kFxParameterType_Float, @"name": @"Child" } ] } ];
+
+	NSArray<NSDictionary *> *result = [system dispatchAddParameters:records];
+
+	XCTAssertEqual(result.count, (NSUInteger)2);
+	XCTAssertEqualObjects(result[1][kFxParameterProperty_ParentId], @1);
+	XCTAssertEqual(records.count, (NSUInteger)1);
+	XCTAssertNotNil(records[0][kFxParameterProperty_GroupParameters]);
+}
+
 /*! @abstract The parameter-clicked dispatch delivers the clicked parameter ID. */
 - (void)testTheParameterClickedDispatchDeliversTheParameterID
 {

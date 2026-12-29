@@ -60,6 +60,8 @@ extern NSString* const _Nonnull FxGripAboutEntryKindKey;			// one of the FxGripA
 extern NSString* const _Nonnull FxGripAboutEntryUrlKey;				// NSString primary URL for a link entry
 /*! The ordered fallback URLs tried when the primary URL fails. */
 extern NSString* const _Nonnull FxGripAboutEntryFallbacksKey;		// NSArray<NSString*> of fallback URLs
+/*! The text a dialog entry shows. Without one it shows the menu's FxGripAboutMenuWarningDialogTextKey. */
+extern NSString* const _Nonnull FxGripAboutEntryDialogTextKey;		// NSString shown when a dialog entry is chosen
 /*! The parameter ID of a Bool parameter that gates the entry's display. */
 extern NSString* const _Nonnull FxGripAboutEntryDisplayIdKey;		// NSNumber(FxParameterId) of a Bool that gates the entry
 

@@ -9,6 +9,7 @@
 */
 
 #import <XCTest/XCTest.h>
+#import "FxGripParameterClassTestSupport.h"
 #import <FxGrip/FxGripPhysicsBake.h>
 #import <FxGrip/FxGripSpaceEffect.h>
 #import <FxGrip/FxGripFrameData.h>
@@ -59,6 +60,38 @@
 {
 	self.installedStore = store;
 	return self.acceptsStore;
+}
+
+@end
+
+/*! Adds the project API the frame data asks for its media folder; a host may not have it. */
+@interface FxGripBakeTestAPIManager : FxGripParamClassTestAPIManager
+@property (nonatomic, strong, nullable) id projectAPIv1;
+@end
+
+@implementation FxGripBakeTestAPIManager
+@end
+
+/*! Turns the bake on in its initializer, as a plug-in does. */
+@interface FxGripBakeSaveTestEffect : FxGripBakeTestEffect
+@property (nonatomic, strong, nullable) FxGripParamClassTestAPIManager *stubAPIManager;
+@end
+
+@implementation FxGripBakeSaveTestEffect
+
+- (instancetype)initWithAPIManager:(id<PROAPIAccessing>)apiManager
+{
+	self = [super initWithAPIManager:apiManager];
+	if (self != nil) {
+		self.acceptsStore = YES;
+		self.physicsBakeEnabled = YES;
+	}
+	return self;
+}
+
+- (id)apiManager
+{
+	return self.stubAPIManager ?: [super apiManager];
 }
 
 @end
@@ -254,6 +287,52 @@
 	XCTAssertNil(effect.physicsBakeData);
 	XCTAssertFalse(effect.hasPhysicsBake);
 	XCTAssertNil([effect extensionForClass:FxGripPhysicsBake.class]);
+}
+
+#pragma mark Saving
+
+/*! @abstract A save writes a copy of the frames to the bake parameter. */
+- (void)testASaveWritesTheFramesToTheParameter
+{
+	FxGripBakeSaveTestEffect *effect = [FxGripBakeSaveTestEffect.alloc initWithAPIManager:(id _Nonnull)nil];
+	effect.stubAPIManager = [FxGripBakeTestAPIManager.alloc init];
+	effect.stubAPIManager.paramSetAPIv5.succeeds = YES;
+	XCTAssertTrue(effect.hasPhysicsBake);
+	FxGripPhysicsBake *bake = (FxGripPhysicsBake *)[effect extensionForClass:FxGripPhysicsBake.class];
+	[bake extAddedToDocument:[NSNotification notificationWithName:FxGripTileableEffectAddedToDocumentName object:effect userInfo:@{}]];
+	[effect.installedStore setTransforms:@{ @"body": [NSData dataWithBytes:"x" length:1] } forStep:4 signature:@"a"];
+
+	XCTAssertTrue([effect savePhysicsBake]);
+	NSDictionary *write = effect.stubAPIManager.paramSetAPIv5.writes.lastObject;
+	XCTAssertEqualObjects(write[@"id"], @(kFxParameterId_PhysicsBake));
+	FxGripFrameData *written = write[@"value"];
+	XCTAssertEqualObjects(written.frameIndexes, @[ @4 ]);
+	XCTAssertNotEqual(written, effect.physicsBakeData);
+
+	effect.stubAPIManager.paramSetAPIv5.succeeds = NO;
+	XCTAssertFalse([effect savePhysicsBake]);
+}
+
+/*! @abstract An effect without the extension has nothing to save. */
+- (void)testASaveWithoutTheExtensionReportsNo
+{
+	XCTAssertFalse([self.effect savePhysicsBake]);
+}
+
+/*! @abstract The flag set in an initializer loads the extension, with its parameter, once. */
+- (void)testTheFlagSetInAnInitializerLoadsTheExtension
+{
+	FxGripBakeSaveTestEffect *effect = [FxGripBakeSaveTestEffect.alloc initWithAPIManager:(id _Nonnull)nil];
+	XCTAssertEqual([effect extensionsForClass:FxGripPhysicsBake.class].count, 1u);
+	XCTAssertEqual(((FxGripPhysicsBake *)[effect extensionForClass:FxGripPhysicsBake.class]).effect, effect);
+	effect.physicsBakeEnabled = YES;
+	XCTAssertEqual([effect extensionsForClass:FxGripPhysicsBake.class].count, 1u);
+
+	NSMutableArray *parameters = NSMutableArray.new;
+	[effect.notifier postNotificationName:FxGripTileableEffectAddParametersName object:effect
+								 userInfo:@{FxGripTileableEffectParametersKey: parameters}];
+	NSPredicate *isBake = [NSPredicate predicateWithFormat:@"%K == %@", kFxParameterProperty_Id, @(kFxParameterId_PhysicsBake)];
+	XCTAssertEqual([parameters filteredArrayUsingPredicate:isBake].count, 1u);
 }
 
 @end

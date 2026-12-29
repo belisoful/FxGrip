@@ -30,19 +30,24 @@
 				(a body transform per dynamic body per frame), so they stay inline in the parameter
 				with no media-folder spill.
 
+	The host does not announce a save, so the frames reach the project when the effect calls
+	`savePhysicsBake`: from a push button, or when an analysis ends.
+
 	The extension names no render engine. Each 3D Space engine implements
 	`installPhysicsSimulationStore:` for its own backend, so the same bake serves the
 	SceneKit engine and the RealityKit one. An engine whose backend does not simulate
 	refuses the store, which leaves the bake inert.
 
-	A space effect opts in by adding this extension in `loadExtensions`
-	(`newPhysicsBakeExtension`). Without it, a physics backend uses its default in-memory
-	session cache.
+	A space effect opts in with `physicsBakeEnabled`. Without it, a physics backend uses its
+	default in-memory session cache.
 */
 @interface FxGripPhysicsBake : FxGripCustomExtension
 
 /*! The per-frame bake store; created on demand, never nil once accessed. */
 @property (readonly, nonatomic, nonnull) FxGripFrameData *frameData;
+
+/*! Writes the simulation used last to the parameter; NO when the host refuses the write. */
+- (BOOL)save;
 
 @end
 
@@ -59,6 +64,17 @@
 
 /*! YES when the FxGripPhysicsBake extension is loaded. */
 @property (readonly, nonatomic) BOOL hasPhysicsBake;
+
+/*!
+	@method		savePhysicsBake
+	@abstract	Writes the simulated frames to the hidden parameter, which the project saves.
+	@return		YES when the host takes the value; NO without the extension or when the host refuses.
+	@discussion	Introduced in FxGrip 0.1.0. Call it where a parameter can be written: in
+				parameterClicked: for a push button, in parameterChanged:, or at the end of an analysis.
+				Inside a custom view, open an out-of-band context first. The parameter gets the steps
+				simulated so far. With a simulation signature it gets those of the signature used last,
+				in place of the ones it held. The write is one undoable change. */
+- (BOOL)savePhysicsBake;
 
 /*!
 	@method		newPhysicsBakeExtension

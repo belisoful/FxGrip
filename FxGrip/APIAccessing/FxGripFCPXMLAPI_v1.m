@@ -24,6 +24,7 @@
 #import <FxGrip/FxGripFCPXMLLibrary.h>
 #import <FxGrip/FxGripErrors.h>
 #import <FxGrip/NSDictionary+FxGripTileableEffect.h>
+#import "FxGripEffectHost.h"
 #import "FxGrip_ARC.h"
 
 /*! The custom value class lookup an effect answers for the host. No header declares it. */
@@ -196,7 +197,8 @@ static NSString *FxGripFCPXMLDisplayNameString(id displayName)
 	if (type == FxParameterType_None) {
 		type = self.effect.effectBase.parameters[@(parameterID)].parameterType;
 	}
-	return type;
+	// The value of an FxGrip control or of an own class is the value of its host control.
+	return type > FxParameterType_Group ? FxGripHostParameterControlType(self.effect, parameterID) : type;
 }
 
 - (NSNumber *)parameterIDForKey:(NSString *)key

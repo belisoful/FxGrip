@@ -83,15 +83,33 @@ FxGripShaderTile FxGripShaderMakeTile(FxGripShaderGeometry geometry,
 									  NSUInteger textureCount,
 									  simd_float2 pixelScale);
 
+/*! The tile for a destination whose texture 0 covers a region of another tile's image, in the pixels of that tile. */
+FxGripShaderTile FxGripShaderMakeRegionTile(FxImageTile *destinationImage, FxImageTile *regionTile, FxRect region);
+
+/*! The bounds of an image-space rectangle in the shader's destination pixels, with y up. */
+CGRect FxGripShaderPixelRectForImageRect(CGRect rect, FxImageTile *destinationImage);
+
+/*! The number of components a key binds to a uniform member, or to each element of an array: 4 for a histogram, and
+	FxGripShaderComponentCountForType otherwise. */
+NSUInteger FxGripShaderBoundComponentCount(FxGripShaderMetadata *metadata, NSString *key);
+
+/*! Writes the value of a key into a uniform member: arrayLength elements, stride bytes apart, or one value for an arrayLength of 0. */
+void FxGripShaderWriteValue(FxGripShaderValues *values, NSString *key, MTLDataType scalar, NSUInteger count, NSUInteger arrayLength, NSUInteger stride, uint8_t *destination);
+
+/*! The buffer of a key: its data, padded with zeros to at least minimumLength bytes. */
+id<MTLBuffer> _Nullable FxGripShaderDataBuffer(FxGripShaderValues *values, NSString *key, NSUInteger minimumLength, id<MTLDevice> device);
+
 /*! Names a bound record in an error: `parameter 3`, `frame "previous"`, or `value "color"`. */
 NSString *FxGripShaderBindingLabel(NSDictionary *record);
 
-/*!
-	The source tile a texture key binds: an image parameter's tile by its parameter ID, or a declared
-	frame's. The tiles with no parameter ID are the clip's: the current frame, then the declared frames
-	in order. nil when the key names neither or the tile is missing.
-*/
-FxImageTile *_Nullable FxGripShaderSourceTileForKey(FxGripShaderMetadata *metadata, NSString *key, NSArray<FxImageTile *> *_Nullable sourceImages);
+/*! Says how many elements a binding has: `one value` for 0, or `an array of 9`. */
+NSString *FxGripShaderElementLabel(NSUInteger elements);
+
+/*! YES when the metadata names a texture: a frame, a parameter or value, or a texture the effect makes. */
+BOOL FxGripShaderBindsTexture(FxGripShaderMetadata *metadata, NSString *name);
+
+/*! Why a texture argument of the name and number of elements cannot bind; nil when it can, or when the metadata does not name it. */
+NSString *_Nullable FxGripShaderTextureBindingProblem(FxGripShaderMetadata *metadata, NSString *name, NSUInteger arrayLength);
 
 /*! The keys of the metadata's constant parameters and values, sorted. */
 NSArray<NSString *> *FxGripShaderConstantKeys(FxGripShaderMetadata *metadata);

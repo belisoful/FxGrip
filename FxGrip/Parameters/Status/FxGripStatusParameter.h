@@ -41,6 +41,17 @@
 */
 @interface FxGripStatusParameter : FxGripCustomParameter
 
+/*!
+	@method		setText:state:
+	@abstract	Shows a text with a colored dot.
+	@param		text	The label. nil shows none.
+	@param		state	The color of the dot, a BEDotState.
+	@return		YES when the status shows the text; NO when the host did not take the value.
+	@discussion	Introduced in FxGrip 0.1.0. Call it where the host allows parameter changes, such as
+				`parameterChanged:atTime:error:`, or inside an FxGripOOBParameterAccess. The method writes
+				nothing when the status shows the text already. */
+- (BOOL)setText:(nullable NSString *)text state:(NSInteger)state;
+
 @end
 
 #endif

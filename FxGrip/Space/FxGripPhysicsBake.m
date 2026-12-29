@@ -31,6 +31,7 @@
 @implementation FxGripPhysicsBake
 {
 	FxGripFrameData *_frameData;
+	FxGripPhysicsFrameDataStore *_store;
 }
 
 - (instancetype)init
@@ -130,7 +131,24 @@
 	}
 	FxGripSpaceEffect *effect = (FxGripSpaceEffect *)self.effect;
 	FxGripPhysicsFrameDataStore *store = [[FxGripPhysicsFrameDataStore alloc] initWithFrameData:self.frameData];
+	@synchronized (self) {
+		_store = store;
+	}
 	[effect installPhysicsSimulationStore:store];
+}
+
+- (BOOL)save
+{
+	FxGripPhysicsFrameDataStore *store = nil;
+	@synchronized (self) {
+		store = _store;
+	}
+	[store keepLastSimulation];
+	// Renders go on filling the store, and the host may compare the value with the one it holds.
+	FxGripFrameData *snapshot = [self.frameData copy];
+	return [self.effect.apiManager.paramSetAPIv5 setCustomParameterValue:snapshot
+															 toParameter:self.parameterID
+																  atTime:kCMTimeZero];
 }
 
 @end
@@ -153,6 +171,11 @@
 - (BOOL)hasPhysicsBake
 {
 	return [self extensionForClass:FxGripPhysicsBake.class] != nil;
+}
+
+- (BOOL)savePhysicsBake
+{
+	return [(FxGripPhysicsBake *)[self extensionForClass:FxGripPhysicsBake.class] save];
 }
 
 /*! @abstract Creates the physics-bake extension instance for the loader to install. */

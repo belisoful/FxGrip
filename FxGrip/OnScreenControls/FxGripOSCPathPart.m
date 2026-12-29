@@ -14,15 +14,6 @@
 #import "FxGripEventModifiers.h"
 #import "FxGrip_ARC.h"
 
-// The stock handle drawing, implemented on FxGripOSCPart.
-@interface FxGripOSCPart (FxGripHandleDrawing)
-- (void)fxDrawHandleAtCanvasPoint:(CGPoint)center
-						 halfSide:(double)halfSide
-						 selected:(BOOL)selected
-					   canvasSize:(CGSize)canvasSize
-				   commandEncoder:(nonnull id<MTLRenderCommandEncoder>)commandEncoder;
-@end
-
 typedef NS_ENUM(NSInteger, FxGripOSCPathActiveKind) {
 	FxGripOSCPathActiveNone = 0,
 	FxGripOSCPathActiveVertex,
@@ -132,6 +123,11 @@ static CGPoint FxGripOSCPathToObject(CGPoint pixelVector, NSSize inputSize)
 - (NSInteger)selectedVertexIndex
 {
 	return _selectedVertexIndex;
+}
+
+- (nullable NSSet<Class> *)customValueClassesForParameter:(FxParameterId)parameterID
+{
+	return self.usesCustomData && parameterID == self.pathParameterID ? [NSSet setWithObject:FxGripPathData.class] : nil;
 }
 
 - (BOOL)usesCustomData
@@ -472,7 +468,15 @@ static BOOL FxGripOSCPathStyleHasTangents(FxPathStyle style)
 		return NO;
 	}
 	if ((self.options & FxGripOSCPathOptionEditable) && _lastHitKind == FxGripOSCPathActiveSegment) {
-		return [self insertVertexAtObjectPoint:objectPoint atTime:time];
+		if (![self insertVertexAtObjectPoint:objectPoint atTime:time]) {
+			return NO;
+		}
+		// The rest of the gesture shapes the new vertex. A path with a body drag keeps moving as a whole.
+		if (!(self.options & FxGripOSCPathOptionBodyDrag)) {
+			_activeKind = FxGripOSCPathActiveVertex;
+			_activeIndex = _selectedVertexIndex;
+		}
+		return YES;
 	}
 	return NO;
 }
@@ -757,6 +761,8 @@ static BOOL FxGripOSCPathStyleHasTangents(FxPathStyle style)
 	[self.control strokeCanvasPoints:points
 							   count:count
 							  closed:closed
+							   width:self.strokeWidth
+							    dash:self.strokeDash
 							   color:self.color
 						  withShadow:YES
 						  canvasSize:canvasSize
@@ -799,7 +805,7 @@ static BOOL FxGripOSCPathStyleHasTangents(FxPathStyle style)
 	if (self.options & FxGripOSCPathOptionVertexHandles) {
 		for (NSUInteger index = 0; index < vertexCount; index++) {
 			CGPoint canvasVertex = [self.control canvasPointFromObjectPoint:vertices[index].location];
-			[self fxDrawHandleAtCanvasPoint:canvasVertex
+			[self drawHandleAtCanvasPoint:canvasVertex
 								   halfSide:self.handleRadius
 								   selected:((NSInteger)index == _selectedVertexIndex)
 								 canvasSize:canvasSize
@@ -822,7 +828,7 @@ static BOOL FxGripOSCPathStyleHasTangents(FxPathStyle style)
 																	   location.y + tangentVector.y)];
 	CGPoint stem[2] = { canvasVertex, tip };
 	[self strokeCanvasPoints:stem count:2 closed:NO canvasSize:canvasSize commandEncoder:commandEncoder];
-	[self fxDrawHandleAtCanvasPoint:tip halfSide:self.handleRadius selected:NO
+	[self drawHandleAtCanvasPoint:tip halfSide:self.handleRadius selected:NO
 						 canvasSize:canvasSize commandEncoder:commandEncoder];
 }
 

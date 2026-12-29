@@ -96,6 +96,15 @@ with `-parameterClassWithTypeString:` and a numeric type with
 type string the built-in map does not know. `-registerParameterType:` maps each
 class into the type-to-class map by both its numeric type and its type-key string.
 
+An FxGrip control uses a control of the host: a presets menu is a host menu, and an analyzer is a host
+button. The record keeps the declared type, so the object has the class of the declaration, also when a
+project is opened again. A project that was saved before the type was kept gets it from the plug-in's
+configuration.
+
+The effect holds its parameters, and a parameter's ``FxGripParameterBase-protocol/effect`` is weak. Code
+that keeps a parameter, such as a view, reads the effect once into a variable and does nothing when it is
+nil.
+
 A removed host parameter drops its object, and `effect[id]` returns nil for it.
 
 ## Custom values and the typed API

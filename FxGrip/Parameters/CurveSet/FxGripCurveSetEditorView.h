@@ -39,7 +39,7 @@
 */
 @interface FxGripCurveSetEditorView : NSView <FxGripCustomViewDataDelegate, FxGripCurveEditorDelegate>
 
-@property (nonatomic, assign, nullable) id<FxGripEffectHost> parameterEffect;
+@property (nonatomic, weak, nullable) id<FxGripEffectHost> parameterEffect;
 @property (nonatomic, assign) FxParameterId parameterID;
 
 /*! The working curve set: the last pushed value plus uncommitted edits. */

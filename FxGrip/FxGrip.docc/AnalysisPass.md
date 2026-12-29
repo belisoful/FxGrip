@@ -32,7 +32,9 @@ The pass calls `analyzeImageTile:atTime:frameIndex:error:` once for each analyze
 }
 ```
 
-The return value is any secure-codable, copyable object: a boxed scalar, a dictionary, or an `FxGripImageBuffer`. A non-nil result is stored at `frameIndex`. The base supplies `averageColorOfImageTile:red:green:blue:alpha:` and `averageLuminanceOfImageTile:` as compute helpers over the tile's average color.
+Read no parameter here. Motion refuses every parameter read from the start of the pass until `cleanupAnalysis:`. Keep the values the hook needs before calling `startForwardAnalysisAtLocation:error:`.
+
+The return value is any secure-codable, copyable object: a boxed scalar, a dictionary, or an `FxGripImageBuffer`. A non-nil result is stored at `frameIndex`. The base supplies `averageColorOfImageTile:red:green:blue:alpha:` and `averageLuminanceOfImageTile:` as compute helpers over the tile's average color. `fxg_CIImage` on the tile returns the frame as an upright Core Image image for Vision or a Core Image filter; an image made from the tile's surface alone is upside down when the tile's `imageOrigin` is bottom-left.
 
 At render the effect reads the stored value for the current time:
 

@@ -19,9 +19,12 @@
 
 #import <Foundation/Foundation.h>
 #import <BEFoundation/NSCoder+AtIndex.h>
+#import <FxGrip/FxGripTypes.h>
 #import <CoreMedia/CMTime.h>
 #import <simd/simd.h>
 #import <FxPlug/FxLightingAPI.h>
+
+@class FxGripPathData;
 
 /*! The key the coder stores the quality level under. */
 #define kFxPlugCoderQualityLevelKey @"_pluginStateQualityLevel"
@@ -112,10 +115,47 @@ extern NSString * _Nonnull const FxGrip3DCoderCurrentTimeKey;
 - (void)encodeFxLightingAPI:(nonnull id<FxLightingAPI_v3>)api;
 /*!
 	@method		encodeFxLightingAPI:atTime:forKey:
-	@abstract	Encodes the light count and every FxLight under key.
+	@abstract	Encodes the light count and every FxLight, with its color, under key.
 	@discussion	Introduced in FxGrip 0.1.0. A current-time key with a mismatched time is skipped.
 				A light the host cannot supply is logged and omitted. */
 - (void)encodeFxLightingAPI:(nonnull id<FxLightingAPI_v3>)api atTime:(CMTime)time forKey:(nonnull NSString *)key;
+
+/*!
+	@method		decodePoint:atIndex:
+	@abstract	The value of a point parameter in the plug-in state.
+	@param		point	Receives the point. It stays as it is when the state has none.
+	@param		index	The parameter's ID.
+	@return		YES when the state has a point there.
+	@discussion	Introduced in FxGrip 0.1.0. */
+- (BOOL)decodePoint:(nonnull FxGripPoint *)point atIndex:(uint64_t)index;
+/*!
+	@method		decodeColor:atIndex:
+	@abstract	The value of an RGB or RGBA color parameter in the plug-in state.
+	@param		color	Receives the color. It stays as it is when the state has none.
+	@param		index	The parameter's ID.
+	@return		YES when the state has a color there.
+	@discussion	Introduced in FxGrip 0.1.0. An RGB parameter has no alpha of its own. Its color has the alpha of
+				FxGripRGBParameter, which is 0 unless the effect sets it or binds an alpha parameter. */
+- (BOOL)decodeColor:(nonnull FxGripColor *)color atIndex:(uint64_t)index;
+/*!
+	@method		decodeHistogram:atIndex:
+	@abstract	The value of a histogram parameter in the plug-in state.
+	@param		histogram	Receives every channel. It stays as it is when the state has none.
+	@param		index		The parameter's ID.
+	@return		YES when the state has a histogram there.
+	@discussion	Introduced in FxGrip 0.1.0. */
+- (BOOL)decodeHistogram:(nonnull FxGripHistogram *)histogram atIndex:(uint64_t)index;
+
+/*! Encodes the path of a path parameter, beside the identifier that is encoded at the same index. */
+- (void)encodePath:(nullable FxGripPathData *)path atIndex:(uint64_t)index;
+/*!
+	@method		decodePathAtIndex:
+	@abstract	The path of a `path` or `pathdata` parameter in the plug-in state.
+	@param		index	The parameter's ID.
+	@return		The path, or nil when the parameter has none.
+	@discussion	Introduced in FxGrip 0.1.0. The path of a `path` parameter is in pixels of the full-size
+				image. That of a `pathdata` parameter is in the coordinates its record or control uses. */
+- (nullable FxGripPathData *)decodePathAtIndex:(uint64_t)index;
 
 /*! The FxPoint2D for a key; zero when absent or the wrong size. */
 - (FxPoint2D)decodeFxPoint2D:(NSString *_Null_unspecified)key;
@@ -192,12 +232,14 @@ extern NSString * _Nonnull const FxGrip3DCoderCurrentTimeKey;
 - (long)decodeFxLightCount:(NSString *_Null_unspecified)key;
 /*! An inner pointer to the FxLight at an index under the current-time key; nil when out of range. */
 - (nullable struct FxLight *)decodeFxLight:(long)lightIndex;// NS_INTERNAL_POINTER;
-/*! An inner pointer to the FxLight at an index under a scene key prefix; nil when out of range. */
+/*! An inner pointer to the FxLight at an index under a scene key prefix; nil when out of range. The
+	pointer and the light's color are valid while the coder is. */
 - (nullable struct FxLight *)decodeFxLight:(long)lightIndex forKey:(NSString *_Null_unspecified)key;
 
 /*! Copies the FxLight at an index under the current-time key into light; NO when out of range. */
 - (BOOL)decodeFxLight:(nonnull struct FxLight *)light index:(long)lightIndex;
-/*! Copies the FxLight at an index under a scene key prefix into light; NO when out of range. */
+/*! Copies the FxLight at an index under a scene key prefix into light; NO when out of range. The
+	light's color is valid while the coder is. */
 - (BOOL)decodeFxLight:(nonnull struct FxLight *)light forKey:(NSString *_Null_unspecified)key index:(long)lightIndex;
 
 /*! Narrows a 4x4 double matrix to a matrix_float4x4 through simd vector loads, keeping the element order. The rows

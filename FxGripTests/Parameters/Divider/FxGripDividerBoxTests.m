@@ -83,7 +83,7 @@
 - (void)testANewBoxCarriesTheGoldenRatioDefaults
 {
 	XCTAssertEqual(self.box.boxType, NSBoxSeparator);
-	XCTAssertEqualWithAccuracy(self.box.percentWidth, phi - 1.0, 1e-12);
+	XCTAssertEqualWithAccuracy(self.box.percentWidth, kFxGripPhi - 1.0, 1e-12);
 	XCTAssertEqual(self.box.marginTop, (uint16)7);
 	XCTAssertEqual(self.box.marginBottom, (uint16)12);
 	XCTAssertEqual(self.box.parameterHeight, (uint16)(7 + kFxGripBoxDividerHeight + 12));
@@ -103,7 +103,7 @@
 {
 	[self containerOfWidth:200];
 
-	CGFloat expectedWidth = 200.0 * (phi - 1.0);
+	CGFloat expectedWidth = 200.0 * (kFxGripPhi - 1.0);
 	XCTAssertEqualWithAccuracy(self.box.frame.size.width, expectedWidth, 1e-9);
 	XCTAssertEqualWithAccuracy(self.box.frame.origin.x, (200.0 - expectedWidth) / 2.0, 1e-9);
 	XCTAssertEqualWithAccuracy(self.box.frame.origin.y, 12.0, 1e-9, @"the bottom margin lifts the line");
@@ -217,7 +217,7 @@
 {
 	[self.box updateFromCustomData:(id)@{@"marginBottom": @(2)}];
 
-	XCTAssertEqualWithAccuracy(self.box.percentWidth, phi - 1.0, 1e-12);
+	XCTAssertEqualWithAccuracy(self.box.percentWidth, kFxGripPhi - 1.0, 1e-12);
 	XCTAssertEqual(self.box.marginTop, (uint16)7);
 	XCTAssertEqual(self.box.marginBottom, (uint16)2);
 }
@@ -228,7 +228,7 @@
 	NSView *container = self.box.topView;
 	CGFloat height = container.frame.size.height;
 
-	[self.box updateFromCustomData:[self dataWithPercentWidth:phi - 1.0 top:7 bottom:12]];
+	[self.box updateFromCustomData:[self dataWithPercentWidth:kFxGripPhi - 1.0 top:7 bottom:12]];
 
 	XCTAssertEqual(self.box.parameterHeight, (uint16)(7 + kFxGripBoxDividerHeight + 12));
 	XCTAssertEqualWithAccuracy(container.frame.size.height, height, 1e-9);
@@ -239,7 +239,7 @@
 {
 	[self.box updateFromCustomData:(id)@"not a divider"];
 
-	XCTAssertEqualWithAccuracy(self.box.percentWidth, phi - 1.0, 1e-12);
+	XCTAssertEqualWithAccuracy(self.box.percentWidth, kFxGripPhi - 1.0, 1e-12);
 	XCTAssertEqual(self.box.marginTop, (uint16)7);
 	XCTAssertEqual(self.box.marginBottom, (uint16)12);
 }

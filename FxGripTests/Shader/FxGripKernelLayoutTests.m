@@ -122,7 +122,7 @@
 }
 
 /*! @abstract A struct member that is not a scalar or vector has no scalar type and no components. */
-- (void)testAnArrayMemberHasNoScalarType
+- (void)testAnArrayOfStructsHasNoScalarType
 {
 	NSData *data = FxGripKernelTestEditedLayoutData(@"GripBlur", ^(NSMutableDictionary *root) {
 		// The tile's struct, renamed, reads as the uniforms, with its array member.

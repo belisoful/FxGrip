@@ -23,5 +23,13 @@
 
 #include "FxGripToggleParameterLibrary.m"
 
+/*! @abstract Adds a keyframe at the time when asked to, and writes the boolean value there. */
+- (void)setValue:(BOOL)value atTime:(CMTime)time addingKey:(BOOL)addingKey
+{
+	if (addingKey) {
+		[self addKeyframeAtTime:time];
+	}
+	[self setValue:value atTime:time];
+}
 
 @end

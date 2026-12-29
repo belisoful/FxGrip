@@ -101,12 +101,12 @@ open class FxGripRealityKitEffect: FxGripSpaceEffect {
 
 	/// Runs a deterministic physics simulation and persists the bake with the document.
 	///
-	/// Introduced in FxGrip 0.1.0. Defaults to false. Set it at setup, before rendering. When set,
-	/// `defaultRealityBackend()` becomes an `FxGripRealityKitPhysicsBackend` in session-cache mode,
-	/// and the effect loads an `FxGripPhysicsBake` extension that backs the driver's store with the
-	/// document, so the simulation fills lazily as frames render and survives a reopen. A driver the
-	/// plugin installed itself is left in place.
-	open var physicsBakeEnabled: Bool = false {
+	/// Introduced in FxGrip 0.1.0. Defaults to false. Set it in the initializer, after super's. When
+	/// set, `defaultRealityBackend()` becomes an `FxGripRealityKitPhysicsBackend` in session-cache
+	/// mode, and the effect loads an `FxGripPhysicsBake` extension that backs the driver's store, so
+	/// the simulation fills lazily as frames render. `savePhysicsBake()` writes it to the document. A
+	/// driver the plugin installed itself is left in place.
+	open override var physicsBakeEnabled: Bool {
 		didSet {
 			guard physicsBakeEnabled != oldValue else {
 				return
@@ -131,15 +131,6 @@ open class FxGripRealityKitEffect: FxGripSpaceEffect {
 		physics.simulationStore = store
 		physics.simulationMode = .sessionCache
 		return true
-	}
-
-	/// Adds the physics-bake extension to the loaded set when `physicsBakeEnabled` is set.
-	open override func loadExtensions() -> NSMutableArray? {
-		let extensions = super.loadExtensions() ?? NSMutableArray()
-		if physicsBakeEnabled {
-			extensions.add(newPhysicsBakeExtension())
-		}
-		return extensions
 	}
 
 	// MARK: - The render seam
@@ -172,7 +163,7 @@ open class FxGripRealityKitEffect: FxGripSpaceEffect {
 				try self.buildFrame(renderer, from: coder, sourceTile: sourceTile, at: renderTime)
 			}
 			if !effects.isEmpty {
-				try applyCameraEffects(effects, to: texture, from: coder, at: renderTime, cameraMotion: motion)
+				try applyCameraEffects(effects, to: texture, from: coder, sourceTile: sourceTile, at: renderTime, cameraMotion: motion)
 			}
 			try flipTextureVertically(texture)
 		} catch {
@@ -203,7 +194,7 @@ open class FxGripRealityKitEffect: FxGripSpaceEffect {
 			root.addChild(light)
 		}
 
-		if rendersSourceLayerPlane, let sourceTile {
+		if rendersSourceLayerPlane, depthProxy == nil, let sourceTile {
 			if let plane = try layerPlane(for: sourceTile, from: coder) {
 				root.addChild(plane)
 			}
@@ -226,6 +217,18 @@ open class FxGripRealityKitEffect: FxGripSpaceEffect {
 							from: coder,
 							at: renderTime,
 							cameraMotion: cameraMotion(from: coder))
+
+		var layerSize = CGSize.zero
+		if let sourceTile, let picture = layerEntity(for: sourceTile, from: coder) {
+			layerSize = picture.size
+			root.addChild(picture.entity)
+			updateLayerContents(picture.entity, size: picture.size, from: coder, at: renderTime)
+		}
+
+		if let physics = realityBackend as? FxGripRealityKitPhysicsBackend {
+			physics.frameStartTime = decodedSimulationStart(from: coder)
+			physics.frameSignature = simulationSignature(from: coder, layerSize: layerSize)
+		}
 
 		try updateParticleSystems(in: root, camera: camera, from: coder, at: CMTimeGetSeconds(renderTime))
 
@@ -254,6 +257,17 @@ open class FxGripRealityKitEffect: FxGripSpaceEffect {
 								  from coder: NSCoder,
 								  at renderTime: CMTime,
 								  cameraMotion: FxGripCameraMotion) {
+	}
+
+	/// Adds entities placed by the source picture. The default does nothing.
+	///
+	/// Introduced in FxGrip 0.1.0. `layer` is an empty entity of the frame whose origin is the center
+	/// of the picture. Its x axis runs to the picture's right, its y axis up, and its z axis out of
+	/// the front. `size` is the picture's size in the entity's units, the same at every render
+	/// resolution. The hook runs on the main actor after `updateSceneContents`, for a frame that has a
+	/// source and a layer transform. A frame with depth of field runs both hooks twice.
+	@MainActor
+	open func updateLayerContents(_ layer: Entity, size: CGSize, from coder: NSCoder, at renderTime: CMTime) {
 	}
 
 	/// An authored entity FxGrip clones into every frame. The default returns nil.
@@ -321,6 +335,7 @@ open class FxGripRealityKitEffect: FxGripSpaceEffect {
 	private func applyCameraEffects(_ effects: FxGripRealityKitCameraEffects,
 									to texture: any MTLTexture,
 									from coder: NSCoder,
+									sourceTile: FxImageTile?,
 									at renderTime: CMTime,
 									cameraMotion: FxGripCameraMotion) throws {
 		let pass = try postPass(for: texture.device)
@@ -336,7 +351,7 @@ open class FxGripRealityKitEffect: FxGripSpaceEffect {
 			proxy = scratch
 			pass.clear(scratch)
 			try realityBackend.render(into: scratch, atTime: CMTimeGetSeconds(renderTime)) { renderer in
-				try self.buildFrame(renderer, from: coder, sourceTile: nil, at: renderTime, depthProxy: camera)
+				try self.buildFrame(renderer, from: coder, sourceTile: sourceTile, at: renderTime, depthProxy: camera)
 			}
 		}
 		defer {
@@ -432,6 +447,12 @@ open class FxGripRealityKitEffect: FxGripSpaceEffect {
 		let carriers = particleCarriers(in: root)
 		if carriers.isEmpty {
 			return
+		}
+
+		if let start = decodedSimulationStart(from: coder) {
+			for system in carriers.compactMap({ $0.fxgParticleSystem }) where system.simulationStartTime != start {
+				system.simulationStartTime = start
+			}
 		}
 
 		var fields: [FxGripRealityKitParticleField] = []
@@ -538,6 +559,25 @@ open class FxGripRealityKitEffect: FxGripSpaceEffect {
 	private func decodedLayerTransform(from coder: NSCoder) -> simd_float4x4? {
 		var transform = matrix_identity_float4x4
 		return decodeLayerTransform(&transform, from: coder) ? transform : nil
+	}
+
+	/// The time the frame's simulation starts from, when the effect counts it from the input.
+	private func decodedSimulationStart(from coder: NSCoder) -> TimeInterval? {
+		var start: TimeInterval = 0.0
+		return decodeSimulationStartTime(&start, from: coder) ? start : nil
+	}
+
+	/// An empty entity at the center of the picture, with the picture's size.
+	@MainActor
+	private func layerEntity(for sourceTile: FxImageTile, from coder: NSCoder) -> (entity: Entity, size: CGSize)? {
+		guard var transform = decodedLayerTransform(from: coder) else {
+			return nil
+		}
+		let picture = layerMesh(forSourceTile: sourceTile, from: coder)?.bounds ?? layerRect(forSourceTile: sourceTile)
+		transform.columns.3 = transform * SIMD4<Float>(Float(picture.midX), Float(picture.midY), 0.0, 1.0)
+		let entity = Entity()
+		entity.transform = Transform(matrix: transform)
+		return (entity, picture.size)
 	}
 
 	private func decodedFrustum(from coder: NSCoder) -> FxGripHostFrustum? {

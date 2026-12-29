@@ -22,6 +22,11 @@
 #import <BEFoundation/FxTime.h>
 #import "FxGrip_ARC.h"
 
+/*! FxGripTileableEffect+CustomUI.m shows a value in the parameter's view. */
+@protocol FxGripCustomValueShowing <NSObject>
+- (void)fxg_showCustomValue:(nullable NSObject<NSSecureCoding, NSCopying> *)value ofParameter:(FxParameterId)parameterID;
+@end
+
 /*!
 	@abstract	FxGrip's wrapper around the host FxParameterSettingAPI_v5.
 	@discussion	Introduced in FxGrip 0.1.0. Custom parameters mutate through FxGripMutableParameter
@@ -105,6 +110,9 @@
 			}
 		};
 		[self.effect.notifier postNotificationName:FxGripNotifyAPI_ParameterSetCustomValueName object:self.effect userInfo:userInfo];
+		if ([self.effect respondsToSelector:@selector(fxg_showCustomValue:ofParameter:)]) {
+			[(id<FxGripCustomValueShowing>)self.effect fxg_showCustomValue:value ofParameter:parameterID];
+		}
 	}
 	
 	return success;

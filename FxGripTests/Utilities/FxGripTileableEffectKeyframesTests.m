@@ -16,6 +16,11 @@
 #import <FxGrip/FxGripTileableEffect.h>
 #import <FxGrip/FxGripTileableEffect+Keyframes.h>
 #import <FxGrip/FxGripAPINotifications.h>
+#import <FxGrip/FxGripAngleParameter.h>
+#import <FxGrip/FxGripIntParameter.h>
+#import <FxGrip/FxGripToggleParameter.h>
+#import <FxGrip/FxGripPointParameter.h>
+#import <FxGrip/FxGripColorParameter.h>
 #import "FxGripParameterClassTestSupport.h"
 
 static const FxParameterId kKeyframesTestFloat = 11;
@@ -26,6 +31,7 @@ static const FxParameterId kKeyframesTestString = 13;
 @interface FxGripKeyframesTestHost : NSObject
 @property (nonatomic, strong) NSMutableArray<NSString *> *calls;
 @property (nonatomic, strong) NSArray<NSNumber *> *channelCounts;
+@property (nonatomic, assign) NSUInteger keyedChannel;
 @property (nonatomic, assign) CMTime duration;
 @property (nonatomic, copy, nullable) NSString *refusedCall;
 @end
@@ -38,6 +44,7 @@ static const FxParameterId kKeyframesTestString = 13;
 	if (self) {
 		_calls = NSMutableArray.new;
 		_channelCounts = @[@1];
+		_keyedChannel = NSNotFound;
 		_duration = CMTimeMake(300, 30);
 	}
 	return self;
@@ -52,6 +59,12 @@ static const FxParameterId kKeyframesTestString = 13;
 - (NSError *)channelCount:(NSUInteger *)count forParameter:(NSUInteger)parameterID
 {
 	*count = self.channelCounts.count;
+	return nil;
+}
+
+- (NSError *)parameter:(NSUInteger)parameterID channel:(NSUInteger)channel hasKeyframe:(BOOL *)hasKeyframe atTime:(CMTime)time
+{
+	*hasKeyframe = channel == self.keyedChannel;
 	return nil;
 }
 
@@ -80,6 +93,21 @@ static const FxParameterId kKeyframesTestString = 13;
 - (BOOL)setIntValue:(int)value toParameter:(UInt32)parameterID atTime:(CMTime)time
 {
 	return [self record:@"int" detail:[NSString stringWithFormat:@"%u %.2f %d", parameterID, CMTimeGetSeconds(time), value]] == nil;
+}
+
+- (BOOL)setBoolValue:(BOOL)value toParameter:(UInt32)parameterID atTime:(CMTime)time
+{
+	return [self record:@"bool" detail:[NSString stringWithFormat:@"%u %.2f %d", parameterID, CMTimeGetSeconds(time), value]] == nil;
+}
+
+- (BOOL)setXValue:(double)x YValue:(double)y toParameter:(UInt32)parameterID atTime:(CMTime)time
+{
+	return [self record:@"point" detail:[NSString stringWithFormat:@"%u %.2f %.2f %.2f", parameterID, CMTimeGetSeconds(time), x, y]] == nil;
+}
+
+- (BOOL)setRedValue:(double)red greenValue:(double)green blueValue:(double)blue alphaValue:(double)alpha toParameter:(UInt32)parameterID atTime:(CMTime)time
+{
+	return [self record:@"color" detail:[NSString stringWithFormat:@"%u %.2f %.2f %.2f %.2f %.2f", parameterID, CMTimeGetSeconds(time), red, green, blue, alpha]] == nil;
 }
 
 - (BOOL)startUndoGroup:(NSString *)name
@@ -305,6 +333,63 @@ static const FxParameterId kKeyframesTestString = 13;
 	XCTAssertTrue([self.effect removeKeyframesOfParameter:kKeyframesTestFloat error:NULL]);
 
 	XCTAssertEqualObjects(self.host.calls, (@[@"remove 11.0", @"remove 11.2"]));
+}
+
+#pragma mark One keyframe
+
+/*! @abstract Each kind of parameter writes its value on a new linear keyframe, or alone without the key. */
+- (void)testAParameterWritesItsValueOnAKeyframe
+{
+	NSDictionary<NSString *, id> *classes = @{ kFxParameterType_Angle: FxGripAngleParameter.class, kFxParameterType_Integer: FxGripIntParameter.class,
+											   kFxParameterType_Toggle: FxGripToggleParameter.class, kFxParameterType_Point: FxGripPointParameter.class,
+											   kFxParameterType_RGBA: FxGripColorParameter.class };
+	NSDictionary<NSString *, NSString *> *written = @{ kFxParameterType_Angle: @"float 20 1.00 0.50", kFxParameterType_Integer: @"int 20 1.00 4",
+													   kFxParameterType_Toggle: @"bool 20 1.00 1", kFxParameterType_Point: @"point 20 1.00 0.25 0.75",
+													   kFxParameterType_RGBA: @"color 20 1.00 0.10 0.20 0.30 0.40" };
+	CMTime time = CMTimeMake(30, 30);
+	for (NSString *type in classes) {
+		for (NSNumber *addingKey in @[ @YES, @NO ]) {
+			BOOL adds = addingKey.boolValue;
+			[self.host.calls removeAllObjects];
+			id parameter = [[classes[type] alloc] initWithDictionary:FxGripParamClassTestConfig(20, type, @"Value", nil) effect:self.effect];
+			FxGripPoint point = { 0.25, 0.75 };
+			FxGripColor color = { 0.1, 0.2, 0.3, 0.4 };
+			if ([parameter isKindOfClass:FxGripFloatParameter.class]) {
+				[(FxGripFloatParameter *)parameter setValue:0.5 atTime:time addingKey:adds];
+			} else if ([parameter isKindOfClass:FxGripIntParameter.class]) {
+				[(FxGripIntParameter *)parameter setValue:4 atTime:time addingKey:adds];
+			} else if ([parameter isKindOfClass:FxGripToggleParameter.class]) {
+				[(FxGripToggleParameter *)parameter setValue:YES atTime:time addingKey:adds];
+			} else if ([parameter isKindOfClass:FxGripPointParameter.class]) {
+				[(FxGripPointParameter *)parameter setValue:&point atTime:time addingKey:adds];
+			} else {
+				[(FxGripColorParameter *)parameter setValue:&color atTime:time addingKey:adds];
+			}
+			NSArray<NSString *> *expected = adds ? @[ @"add 20.0 1.00 style 1 v3", written[type] ] : @[ written[type] ];
+			XCTAssertEqualObjects(self.host.calls, expected, @"%@", type);
+		}
+	}
+}
+
+/*! @abstract A keyframe goes to each channel without one, and a refusal or a missing API is reported. */
+- (void)testAKeyframeGoesToEachChannelWithoutOne
+{
+	FxGripPointParameter *parameter = [[FxGripPointParameter alloc] initWithDictionary:FxGripParamClassTestConfig(20, kFxParameterType_Point, @"Place", nil) effect:(id)self.effect];
+	self.host.channelCounts = @[ @0, @0, @0 ];
+	self.host.keyedChannel = 1;
+	XCTAssertTrue([parameter addKeyframeAtTime:CMTimeMake(30, 30)]);
+	XCTAssertEqualObjects(self.host.calls, (@[ @"add 20.0 1.00 style 1 v3", @"add 20.2 1.00 style 1 v3" ]));
+
+	self.host.refusedCall = @"add";
+	XCTAssertFalse([parameter addKeyframeAtTime:CMTimeMake(30, 30)]);
+
+	[self.host.calls removeAllObjects];
+	self.effect.stubAPIManager.keyframeAPIv3 = nil;
+	XCTAssertFalse([parameter addKeyframeAtTime:CMTimeMake(30, 30)]);
+	FxGripPoint point = { 0.5, 0.5 };
+	[parameter setValue:&point atTime:CMTimeMake(30, 30) addingKey:YES];
+	[parameter setValue:NULL atTime:CMTimeMake(30, 30) addingKey:YES];
+	XCTAssertEqualObjects(self.host.calls, (@[ @"point 20 1.00 0.50 0.50" ]), @"the value alone");
 }
 
 @end

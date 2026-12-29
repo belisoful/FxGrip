@@ -16,6 +16,8 @@
 #define FxGripInferenceRequest_h
 
 #import <Foundation/Foundation.h>
+#import <Metal/Metal.h>
+#import <simd/simd.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -45,6 +47,21 @@ NS_ASSUME_NONNULL_BEGIN
 
 /*! The scalar controls a backend reads. */
 @property (nonatomic, readonly, copy) NSDictionary<NSString *, id> *parameters;
+
+/*! The Metal device the caller draws the output on; nil when the request has none. A backend that makes its
+	output texture makes it there. The device takes no part in equality. */
+@property (nonatomic, readonly, strong, nullable) id<MTLDevice> device;
+
+/*! The pixels for each image unit in the input image, less than 1 in a proxy. A backend multiplies a length
+	in image units, such as a blur radius, by it to get the length in pixels of the input. 1 when the request
+	has no tile. The scale takes no part in equality. */
+@property (nonatomic, readonly) simd_float2 pixelScale;
+
+/*! Creates a request with the given inputs, parameters, Metal device, and pixels for each image unit. */
++ (instancetype)requestWithInputs:(NSDictionary<NSString *, id> *)inputs
+					   parameters:(nullable NSDictionary<NSString *, id> *)parameters
+						   device:(nullable id<MTLDevice>)device
+					   pixelScale:(simd_float2)pixelScale;
 
 /*! Creates a request with the given inputs and parameters. A nil parameters value becomes empty. */
 + (instancetype)requestWithInputs:(NSDictionary<NSString *, id> *)inputs

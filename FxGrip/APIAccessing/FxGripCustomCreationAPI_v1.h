@@ -144,7 +144,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable instancetype)initWithEffect:(id<FxGripEffectHost>)effect;
 
 /*! The effect host the created parameters are registered with. */
-@property (readonly, nonnull, assign) id<FxGripEffectHost> effect;
+@property (weak, readonly, nullable) id<FxGripEffectHost> effect;
 
 /*! A styled section header spanning the inspector width. */
 - (BOOL)addSectionWithName:(NSString *)name

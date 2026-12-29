@@ -31,6 +31,11 @@
 	comes from the runtime parameter instance's newParameterView, and the
 	created view is attached to the parameter (attachCustomView:) so data
 	pushes can reach it.
+
+	No host tells a view about a value. FxGrip calls the view's
+	updateFromCustomData: when the parameter changes, when the effect sets the
+	value through the setting API, and with the stored value after the view is
+	created, unless the parameter's class turns that off in viewShowsStoredValue.
 */
 @interface FxGripTileableEffect (CustomUI)
 

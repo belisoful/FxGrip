@@ -36,6 +36,14 @@ NS_ASSUME_NONNULL_BEGIN
 /*! The values snapshot the plugin state holds; an empty snapshot when it holds none. */
 - (FxGripShaderValues *)shaderValuesInCoder:(NSCoder *)pluginCoder;
 
+/*! The values of a render: the snapshot, the values that describe an image, and what prepareShaderValues: adds; nil with
+	the error of that method when it fails. */
+- (nullable FxGripShaderValues *)shaderRenderValuesInCoder:(NSCoder *)pluginCoder
+										  destinationImage:(FxImageTile *)destinationImage
+											  sourceImages:(nullable NSArray<FxImageTile *> *)sourceImages
+													atTime:(CMTime)renderTime
+													 error:(NSError * _Nullable *)outError;
+
 /*! The texture of each keyed gradient, decoded from the plugin state the gradient parameter encodes itself into. */
 - (NSDictionary<NSString *, id<MTLTexture>> *)shaderGradientTexturesInCoder:(NSCoder *)pluginCoder
 														   destinationImage:(FxImageTile *)destinationImage;

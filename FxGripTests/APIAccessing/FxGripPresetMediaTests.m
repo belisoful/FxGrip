@@ -129,6 +129,25 @@
 	XCTAssertNil(preset.previewURL);
 }
 
+/*! @abstract Resources without folders still have the pictures, found by their file names after the media folder. */
+- (void)testMediaIsFoundInFlatResources
+{
+	FxGripPreset *preset = [[FxGripPreset alloc] init];
+	preset.name = @"Glow";
+	preset.thumbnailPath = @"thumbs/Look.png";
+	preset.flatMediaDirectoryURL = self.folderURL;
+	XCTAssertNil(preset.thumbnailURL);
+	NSURL *flat = [self.folderURL URLByAppendingPathComponent:@"Look.png"];
+	XCTAssertTrue([NSData.data writeToURL:flat atomically:YES]);
+	XCTAssertEqualObjects(preset.thumbnailURL.lastPathComponent, @"Look.png");
+
+	NSURL *media = [self.folderURL URLByAppendingPathComponent:@"media" isDirectory:YES];
+	XCTAssertTrue([NSFileManager.defaultManager createDirectoryAtURL:[media URLByAppendingPathComponent:@"thumbs"] withIntermediateDirectories:YES attributes:nil error:NULL]);
+	XCTAssertTrue([NSData.data writeToURL:[media URLByAppendingPathComponent:@"thumbs/Look.png"] atomically:YES]);
+	preset.mediaDirectoryURL = media;
+	XCTAssertTrue([preset.thumbnailURL.path hasSuffix:@"media/thumbs/Look.png"], @"the media folder comes first");
+}
+
 #pragma mark Lookup
 
 /*! @abstract A file beside the preset with its base name and a media extension is found. */

@@ -69,6 +69,8 @@ static NSMutableDictionary *FxGripPDataTestParameterUserInfo(FxParameterId param
 @interface FxGripPDataTestStubSetAPI : NSObject
 @property (nonatomic, strong) NSMutableArray *values;
 @property (nonatomic, strong) NSMutableArray<NSNumber *> *parameterIDs;
+@property (nonatomic, assign) BOOL refuses;
+@property (nonatomic, assign) NSUInteger refusedCount;
 @end
 
 @implementation FxGripPDataTestStubSetAPI
@@ -87,6 +89,10 @@ static NSMutableDictionary *FxGripPDataTestParameterUserInfo(FxParameterId param
 					toParameter:(UInt32)parameterID
 						 atTime:(CMTime)time
 {
+	if (self.refuses) {
+		self.refusedCount += 1;
+		return NO;
+	}
 	[self.values addObject:value ?: NSNull.null];
 	[self.parameterIDs addObject:@(parameterID)];
 	return YES;
@@ -648,6 +654,71 @@ static NSMutableDictionary *FxGripPDataTestParameterUserInfo(FxParameterId param
 	[self.extension setObject:@"value" forKey:@"custom" toParameter:kPDataTestParamA];
 	[self.extension extFlush:flush];
 	XCTAssertEqual(self.setAPI.values.count, (NSUInteger)2);
+}
+
+/*! Runs the blocks waiting on the main queue. */
+- (void)runMainQueue
+{
+	XCTestExpectation *ran = [self expectationWithDescription:@"main queue"];
+	dispatch_async(dispatch_get_main_queue(), ^{
+		[ran fulfill];
+	});
+	[self waitForExpectations:@[ran] timeout:5];
+}
+
+/*! @abstract A change made where the host takes no value is written once from the main queue, as Motion needs for a change made in pluginInstanceAddedToDocument. */
+- (void)testAChangeTheHostRefusesIsWrittenAfterwards
+{
+	[self seedParameter:kPDataTestParamA];
+	[self attachToLiveParameter];
+	FxGripPDataTestStubSetAPI *setAPI = self.setAPI;
+	self.effect.apiManager.paramSetAPIv5 = nil;
+
+	[self.extension setObject:@"value" forKey:@"custom" toParameter:kPDataTestParamA];
+	[self.extension extFlush:FxGripPDataTestNotification(FxGripTileableEffectFlushName, self.effect, nil)];
+	XCTAssertTrue(self.extension.isCacheDirty, @"a refused change is not saved");
+
+	self.effect.apiManager.paramSetAPIv5 = setAPI;
+	[self runMainQueue];
+	XCTAssertEqual(setAPI.values.count, (NSUInteger)1);
+	XCTAssertEqualObjects([(NSDictionary *)setAPI.values.lastObject objectForKey:@(kPDataTestParamA)][@"custom"], @"value");
+	XCTAssertFalse(self.extension.isCacheDirty);
+
+	[self runMainQueue];
+	XCTAssertEqual(setAPI.values.count, (NSUInteger)1);
+}
+
+/*! @abstract A host that keeps refusing gets one repeated write, and the change waits for the next flush. */
+- (void)testAHostThatKeepsRefusingIsAskedOnceMore
+{
+	[self seedParameter:kPDataTestParamA];
+	[self attachToLiveParameter];
+	self.setAPI.refuses = YES;
+	const NSUInteger before = self.setAPI.refusedCount;
+
+	[self.extension setObject:@"value" forKey:@"custom" toParameter:kPDataTestParamA];
+	[self.extension extFlush:FxGripPDataTestNotification(FxGripTileableEffectFlushName, self.effect, nil)];
+	[self runMainQueue];
+	[self runMainQueue];
+	XCTAssertEqual(self.setAPI.refusedCount - before, (NSUInteger)2);
+
+	self.setAPI.refuses = NO;
+	[self.extension extFlush:FxGripPDataTestNotification(FxGripTileableEffectFlushName, self.effect, nil)];
+	XCTAssertEqualObjects([(NSDictionary *)self.setAPI.values.lastObject objectForKey:@(kPDataTestParamA)][@"custom"], @"value");
+}
+
+/*! @abstract The records of the add pass are made again on every open, so a refusal of them leaves an untouched document alone. */
+- (void)testRefusedRecordsOfTheAddPassAreNotWrittenAfterwards
+{
+	self.setAPI.refuses = YES;
+	[self seedParameter:kPDataTestParamA];
+	[self.extension extFlush:FxGripPDataTestNotification(FxGripTileableEffectFlushName, self.effect, nil)];
+	self.setAPI.refuses = NO;
+	[self attachToLiveParameter];
+	[self.extension extFlush:FxGripPDataTestNotification(FxGripTileableEffectFlushName, self.effect, nil)];
+	[self runMainQueue];
+
+	XCTAssertEqual(self.setAPI.values.count, (NSUInteger)0);
 }
 
 /*! @abstract Flush writes nothing before anything is loaded. */

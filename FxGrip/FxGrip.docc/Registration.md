@@ -128,6 +128,18 @@ control UUID that names no registered plugin logs an error and is skipped. See
 <doc:OnScreenControls> for the control class and a full plist example with both
 entries.
 
+## Registration records in a test
+
+An effect finds its record by its UUID in the bundle's plug-in list. A test bundle has no such list, so the
+effect in it has no properties, meta, tags, or parameter data. A test gives the record before it creates
+the effect:
+
+```objc
+FxGripPluginInfo.testRegistrations = @[ [MyEffect registeredPlugInInformation:nil] ];
+```
+
+The records come before those of the bundle. Set the property to nil when the test ends.
+
 ## Choosing a registrar
 
 - Static plugin list in the `Info.plist` → ``FxGripConfigRegistrar``.

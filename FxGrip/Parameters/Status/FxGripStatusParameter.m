@@ -157,18 +157,32 @@ static const CGFloat kFxGripStatusGap = 6.0;
 					parameterFlags: parameter.parameterFlags | kFxParameterFlag_CUSTOM_UI | kFxParameterFlag_NOSTATE];
 }
 
+- (BOOL)setText:(nullable NSString *)text state:(NSInteger)state
+{
+	FxGripDictionary *status = [FxGripDictionary dictionaryWithDictionary:@{
+		kCustomAPI_IntKey: @(state),
+		kCustomAPI_StringKey: text ?: @"",
+	}];
+	NSDictionary *current = (NSDictionary *)self.value;
+	if ([current isKindOfClass:NSDictionary.class]
+		&& [current[kCustomAPI_IntKey] isEqual:status[kCustomAPI_IntKey]]
+		&& [current[kCustomAPI_StringKey] isEqual:status[kCustomAPI_StringKey]]) {
+		return YES;
+	}
+	return [self writeValue:status atTime:kCMTimeZero];
+}
+
 /*!
 	@method		newParameterView
 	@abstract	Creates the status view and seeds it from the declared default value.
 	@return		A new FxGripStatusView.
-	@discussion	Introduced in FxGrip 0.1.0. The host pushes the live value after attaching, so the
-				view seeds from the declared default. */
+	@discussion	Introduced in FxGrip 0.1.0. The view starts with the declared default, and FxGrip
+				then shows the stored value. */
 - (NSView *_Nullable)newParameterView
 {
 	FxGripStatusView *view = [FxGripStatusView.alloc initWithFrame:NSMakeRect(0, 0, 200, 20)];
 	NSDictionary *declared = _data.parameterDefaultValue;
 	if ([declared isKindOfClass:NSDictionary.class]) {
-		// The host pushes the live value after attaching; seed from the declared default.
 		[view updateFromCustomData:[FxGripDictionary dictionaryWithDictionary:declared]];
 	}
 	return view;

@@ -25,6 +25,8 @@
 #import "FxGripMeta.h"
 #import "FxGripErrors.h"
 #import <BEFoundation/BEPathWatcher.h>
+#import "FxGripEffectHost.h"
+#import "FxGripCustomParameter.h"
 #import "FxGrip_ARC.h"
 
 
@@ -218,6 +220,46 @@ static NSString *FxGripFolderNameString(NSString *name)
 
 #pragma mark Capture
 
+/*! The FxGrip controls whose value is what they show, and no setting of the user's. */
+static BOOL FxGripParameterTypeOnlyShows(FxParameterType type)
+{
+	switch (type) {
+		case FxParameterType_Section:
+		case FxParameterType_Banner:
+		case FxParameterType_Status:
+		case FxParameterType_Progress:
+		case FxParameterType_Divider:
+		case FxParameterType_WebView:
+		case FxParameterType_VideoView:
+		case FxParameterType_LiveImage:
+			return YES;
+		default:
+			return NO;
+	}
+}
+
+/*! A captured value as the preset holds it: a custom value in the property-list form its class gives.
+	The records FxGrip keeps of an instance's parameters belong to that instance and are left out. A
+	control with no property-list form is left out, so that the preset can be saved. */
+- (nullable id)presetValue:(nullable id)value ofParameter:(FxParameterId)parameterID
+{
+	if (parameterID == kFxParameterId_ParameterData) {
+		return nil;
+	}
+	id<FxGripEffectHost> effect = self.effect;
+	FxParameterType type = FxGripHostParameterType(effect, parameterID);
+	if (value == nil || FxGripHostParameterControlType(effect, parameterID) != FxParameterType_Custom) {
+		return value;
+	}
+	if (FxGripParameterTypeOnlyShows(type)) {
+		return nil;
+	}
+	Class parameterClass = FxGripHostParameterClass(effect, parameterID);
+	id propertyList = [parameterClass respondsToSelector:@selector(propertyListWithCustomValue:)]
+		? [parameterClass propertyListWithCustomValue:value] : value;
+	return propertyList ?: (type == FxParameterType_Custom ? value : nil);
+}
+
 /*!
 	@method		generatePreset:fromLabel:
 	@abstract	Captures the effect's current parameter state as a preset.
@@ -254,7 +296,8 @@ static NSString *FxGripFolderNameString(NSString *name)
 
 		id value = nil;
 		if (!flagNoValue(parameterFlags)
-			&& [FxGripPreset getParameterValue:&value toParameter:parameterID atTime:kCMTimeZero withAPI:setterAPI] && value != nil) {
+			&& [FxGripPreset getParameterValue:&value toParameter:parameterID atTime:kCMTimeZero withAPI:setterAPI]) {
+			value = [self presetValue:value ofParameter:parameterID];
 			values[pid.stringValue] = value;
 		}
 
@@ -281,6 +324,7 @@ static NSString *FxGripFolderNameString(NSString *name)
 	generated.parameterValues = values;
 	generated.parameterTags = tags.count > 0 ? tags : nil;
 	generated.parameterMeta = meta.count > 0 ? meta : nil;
+	generated.replacesCustomValues = YES;
 
 	generated.pluginUuid = FxGripHostPluginUUID(effect);
 	generated.pluginLocalizedName = FxGripHostPluginProperties(effect)[kProPlugPlugIn_DisplayNameProperty];
@@ -436,12 +480,15 @@ static NSString *FxGripFolderNameString(NSString *name)
 	preset.framework = @"FxGrip";
 	preset.pluginUuid = FxGripHostPluginUUID(effect);
 	preset.parameterValues = definition[kFxParameterProperty_TargetPresetValues];
+	NSNumber *replaces = definition[kFxParameterProperty_TargetPresetReplaces];
+	preset.replacesCustomValues = [replaces respondsToSelector:@selector(boolValue)] && replaces.boolValue;
 	preset.parameterTags = definition[kFxParameterProperty_TargetPresetTags];
 	preset.parameterMeta = definition[kFxParameterProperty_TargetPresetMeta];
 	preset.category = [self stringForKey:kFxPresetProperty_Category inDefinition:definition];
 	preset.thumbnailPath = [self stringForKey:kFxPresetProperty_Thumbnail inDefinition:definition];
 	preset.previewPath = [self stringForKey:kFxPresetProperty_Preview inDefinition:definition];
 	preset.mediaDirectoryURL = [self pluginPresetURL:tag];
+	preset.flatMediaDirectoryURL = [NSBundle bundleForClass:effect.class].resourceURL;
 	return preset;
 }
 

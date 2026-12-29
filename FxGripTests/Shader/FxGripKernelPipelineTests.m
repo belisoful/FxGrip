@@ -976,4 +976,132 @@ static FxImageTile *FxGripKernelScaledTile(FxRect bounds, double scaleX, double 
 	[NSFileManager.defaultManager removeItemAtURL:directory error:NULL];
 }
 
+#pragma mark Arrays, frames, textures, and buffers
+
+/*! Renders one mode of the resources kernel over an 8 by 8 tile and gives the pixel at (2, 3). */
+- (simd_float4)resourcePixelInMode:(NSInteger)mode sources:(NSArray<FxImageTile *> *)sources values:(FxGripShaderValues *)values
+{
+	[values setDouble:mode forKey:@"MODE"];
+	FxImageTile *destination = FxGripShaderTestFloatTile((FxRect){ 0, 0, 8, 8 }, simd_make_float4(9.0f, 9.0f, 9.0f, 9.0f));
+	[self renderPipeline:[self pipelineNamed:@"GripResources"] destination:destination sources:sources keyedTextures:nil
+				  values:values hostPrimaries:kFxColorPrimaries_Rec709 colorInfo:kFxImageColorInfo_RGB_LINEAR];
+	return FxGripShaderTestPixel(destination, 2, 3);
+}
+
+/*! @abstract A kernel receives array values, an array of frames, a texture and a buffer of the effect, and the address mode. */
+- (void)testAKernelReceivesTheResourcesOfItsMetadata
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	FxGripShaderValues *values = [FxGripShaderValues new];
+	[values setArrayComponents:@[ @1, @2, @3, @4, @5, @6, @7, @8, @9 ] forKey:@"cells"];
+	[values setArrayComponents:@[ @-1, @-2 ] forKey:@"offsets"];
+	const float points[4] = { 1.0f, 2.0f, 3.0f, 4.0f };
+	[values setData:[NSData dataWithBytes:points length:sizeof(points)] forKey:@"points"];
+	MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA32Float width:1 height:1 mipmapped:NO];
+	id<MTLTexture> curves = [FxGripShaderTestDevice() newTextureWithDescriptor:descriptor];
+	const float color[4] = { 0.5f, 0.25f, 0.0f, 1.0f };
+	[curves replaceRegion:MTLRegionMake2D(0, 0, 1, 1) mipmapLevel:0 withBytes:color bytesPerRow:sizeof(color)];
+	[values setTexture:curves forKey:@"curves"];
+
+	FxRect bounds = { 0, 0, 8, 8 };
+	FxImageTile *source = FxGripShaderTestFloatTile(bounds, simd_make_float4(0.25f, 0.5f, 0.0f, 0.5f));
+	NSArray *sources = @[ source, FxGripShaderTestFloatTile(bounds, simd_make_float4(0.125f, 0.0f, 0.0f, 1.0f)),
+						  FxGripShaderTestFloatTile(bounds, simd_make_float4(0.75f, 0.0f, 0.0f, 1.0f)) ];
+
+	[self assertPixel:[self resourcePixelInMode:0 sources:sources values:values] equals:simd_make_float4(7.0f, 8.0f, 9.0f, 1.0f) accuracy:0.0f];
+	[self assertPixel:[self resourcePixelInMode:1 sources:sources values:values] equals:simd_make_float4(0.125f, 0.75f, 0.0f, 0.0f) accuracy:0.0f];
+	[self assertPixel:[self resourcePixelInMode:2 sources:sources values:values] equals:simd_make_float4(0.5f, 0.25f, 3.0f, 4.0f) accuracy:0.0f];
+	[self assertPixel:[self resourcePixelInMode:3 sources:sources values:values] equals:simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f) accuracy:0.0f];
+	[self assertPixel:[self resourcePixelInMode:4 sources:sources values:values] equals:simd_make_float4(0.25f, 0.5f, 0.0f, 0.5f) accuracy:1e-6f];
+	[self assertPixel:[self resourcePixelInMode:7 sources:sources values:values] equals:simd_make_float4(0.5f, 1.0f, 0.0f, 0.5f) accuracy:1e-6f];
+}
+
+/*! @abstract The levels of the kernel module map black, white, and gamma, first by channel and then for red, green, and blue. */
+- (void)testAKernelAppliesTheLevelsOfAHistogram
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	const float neutral[5] = { 0.0f, 0.0f, 1.0f, 1.0f, 1.0f };
+	NSMutableArray<NSNumber *> *levels = [NSMutableArray array];
+	for (int level = 0; level < 10; level++) {
+		for (int channel = 0; channel < 4; channel++) {
+			[levels addObject:@(neutral[level % 5])];
+		}
+	}
+	levels[8] = @0.5;		// The red channel's white in.
+	levels[5 * 4 + 3 * 4] = @0.5;	// The white out red shares.
+	FxGripShaderValues *values = [FxGripShaderValues new];
+	[values setArrayComponents:levels forKey:@"levels"];
+	FxImageTile *source = FxGripShaderTestFloatTile((FxRect){ 0, 0, 8, 8 }, simd_make_float4(0.25f, 0.25f, 0.0f, 1.0f));
+
+	[self assertPixel:[self resourcePixelInMode:5 sources:@[ source ] values:values] equals:simd_make_float4(0.25f, 0.25f, 0.0f, 1.0f) accuracy:1e-5f];
+}
+
+/*! @abstract An array of textures binds at the index of the reflection, which the Metal source leaves out. */
+- (void)testAnArrayOfTexturesKeepsItsIndex
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	NSString *metal = FxGripKernelTestMetalSource(@"GripResources");
+	XCTAssertTrue([metal containsString:@"int(3)> trail_1,"], @"slangc writes the index itself; the pipeline need not");
+	NSError *error = nil;
+	FxGripShaderValues *values = [FxGripShaderValues new];
+	[values setDouble:0 forKey:@"MODE"];
+	// Index 6 is not the free index Metal would give the array.
+	NSData *moved = FxGripKernelTestEditedLayoutData(@"GripResources", ^(NSMutableDictionary *root) {
+		for (NSMutableDictionary *parameter in root[@"parameters"]) {
+			if ([parameter[@"name"] isEqual:@"trail"]) {
+				parameter[@"binding"][@"index"] = @6;
+			}
+		}
+	});
+	FxGripKernelPipeline *pipeline = FxGripKernelTestPipeline(@"GripResources", nil, moved, nil);
+	id<MTLFunction> function = [[pipeline libraryForDevice:FxGripShaderTestDevice() error:&error] newFunctionWithName:@"fxGripKernel"
+		constantValues:[MTLFunctionConstantValues new] error:&error];
+	MTLComputePipelineReflection *reflection = nil;
+	[FxGripShaderTestDevice() newComputePipelineStateWithFunction:function options:MTLPipelineOptionBindingInfo reflection:&reflection error:&error];
+	NSUInteger bound = NSNotFound;
+	for (id<MTLBinding> binding in reflection.bindings) {
+		bound = [binding.name hasPrefix:@"trail"] ? binding.index : bound;
+	}
+	XCTAssertEqual(bound, (NSUInteger)6, @"%@", error);
+	XCTAssertEqual([pipeline.layout textureNamed:@"trail"].arrayLength, (NSUInteger)3);
+	XCTAssertEqual([pipeline.layout memberNamed:@"cells"].arrayLength, (NSUInteger)4);
+	XCTAssertEqual([pipeline.layout memberNamed:@"cells"].arrayStride, (NSUInteger)16);
+	XCTAssertEqual([pipeline.layout memberNamed:@"offsets"].arrayStride, (NSUInteger)4);
+	XCTAssertEqualObjects([pipeline.layout.buffers valueForKey:@"name"], @[ @"points" ]);
+}
+
+/*! @abstract A structured buffer the metadata does not name refuses the state. */
+- (void)testAnUnnamedBufferRefusesTheState
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	FxGripShaderMetadata *metadata = [FxGripShaderMetadata metadataWithSource:FxGripShaderTestSource(@"{}", @"") error:NULL];
+	FxGripKernelPipeline *pipeline = FxGripKernelTestPipeline(@"GripResources", nil, nil, metadata);
+	NSError *error = [self stateFailureOfPipeline:pipeline values:[FxGripShaderValues new] code:kFxGripError_ShaderBindingInvalid];
+	XCTAssertTrue([error.localizedDescription containsString:@"points"], @"%@", error);
+}
+
+/*! @abstract The build script leaves no directory of the build machine in the Metal source. */
+- (void)testTheBuildScriptWritesNoDirectories
+{
+	NSString *slangc = FxGripKernelTestSlangcPath();
+	XCTSkipIf(slangc == nil, @"No slangc: set FXGRIP_SLANGC or add slangc to the PATH.");
+	NSString *script = [[[[@__FILE__ stringByDeletingLastPathComponent] stringByDeletingLastPathComponent] stringByDeletingLastPathComponent]
+						stringByAppendingPathComponent:@"Scripts/fxgrip-slang.sh"];
+	XCTSkipIf(![NSFileManager.defaultManager isExecutableFileAtPath:script], @"The script is not beside the tests.");
+	NSURL *directory = [NSFileManager.defaultManager.temporaryDirectory URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
+	[NSFileManager.defaultManager createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:NULL];
+	NSTask *task = [NSTask new];
+	task.executableURL = [NSURL fileURLWithPath:script];
+	task.arguments = @[ @"--slangc", slangc, @"--output-dir", directory.path, FxGripKernelTestFixtureURL(@"GripBlur", @"slang").path ];
+	XCTAssertTrue([task launchAndReturnError:NULL]);
+	[task waitUntilExit];
+	XCTAssertEqual(task.terminationStatus, 0);
+	NSString *metal = [NSString stringWithContentsOfURL:[directory URLByAppendingPathComponent:@"GripBlur.metal"] encoding:NSUTF8StringEncoding error:NULL];
+	XCTAssertTrue([metal containsString:@"\"GripKernel.slang\""]);
+	for (NSString *line in [metal componentsSeparatedByString:@"\n"]) {
+		XCTAssertFalse([line hasPrefix:@"#line"] && [line containsString:@"/"], @"%@", line);
+	}
+	[NSFileManager.defaultManager removeItemAtURL:directory error:NULL];
+}
+
 @end

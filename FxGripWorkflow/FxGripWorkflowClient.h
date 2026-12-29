@@ -86,6 +86,16 @@ typedef void (^FxGripWorkflowClientChangeHandler)(FxGripWorkflowClient *client);
 											name:(nullable NSString *)name
 										   error:(NSError * _Nullable * _Nullable)error;
 
+/*! Queues a preset for one instance. */
+- (nullable FxGripWorkflowMessage *)sendPreset:(FxGripPreset *)preset
+									toInstance:(FxGripWorkflowInstanceRecord *)instance
+										 error:(NSError * _Nullable * _Nullable)error;
+
+/*! Queues a preset for every live instance of a plug-in, as a document broadcast does. */
+- (nullable FxGripWorkflowMessage *)sendPreset:(FxGripPreset *)preset
+								  toPluginUUID:(NSString *)pluginUUID
+										 error:(NSError * _Nullable * _Nullable)error;
+
 /*! Removes broadcast messages older than an age in seconds; returns the count removed. Each
 	live instance applies a broadcast once and a relay removes it after its lifetime, so a sender
 	calls this to clear one sooner. */

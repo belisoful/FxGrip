@@ -37,6 +37,16 @@ into a Metal library by default, so set the file's type to Plain Text in the Fil
 to Copy Bundle Resources. A subclass that builds its shader text overrides
 ``FxGripShaderEffect/shaderSource`` instead.
 
+Shaders of one bundle share code through a quoted include. The effect puts the text of the named
+resource in place of the line, once for each file, and an included file can include others:
+
+```metal
+#include "Noise.metal"
+```
+
+The metadata block belongs in the shader file itself. Set the type of an included file to Plain Text
+too. A name the bundle does not have is left for the compiler, which reports the line.
+
 A generator subclasses ``FxGripShaderGenerator`` in place of ``FxGripShaderEffect``. The output then
 covers the destination image, and only the image parameters supply source pixels.
 
@@ -86,8 +96,9 @@ fragment float4 fxGripShaderFragment(FxGripShaderVertexOut in [[stage_in]],
 }
 ```
 
-A source may hold several blocks. Their `parameters`, `values`, `frames`, `placements`, and
-`drawAreas` arrays concatenate in source order, and any other top-level key may appear in one block only. Top-level keys the scanner does not recognize
+A source may hold several blocks. Their `parameters`, `values`, `frames`, `placements`,
+`drawAreas`, `textures`, and `buffers` arrays concatenate in source order, and any other top-level key
+may appear in one block only. Top-level keys the scanner does not recognize
 pass through in ``FxGripShaderMetadata/properties``.
 
 ### Parameter records
@@ -105,6 +116,15 @@ vocabulary:
 The `id` is the parameter's identity in saved projects, and `key` is its binding to the shader.
 Renaming a shader symbol changes `key` and leaves saved values intact. IDs run from 1 through
 ``kFxGripShaderParameterIdMaximum``. FxGrip and the host reserve the IDs above it.
+
+The default of an `rgb` or `rgba` parameter has one of these forms:
+
+- An object → `default: { red: 1, green: 0.5, blue: 0 }`, with an optional `alpha` and `colorspace`.
+- An array or a string of three or four numbers → `default: [1, 0.5, 0]`.
+- The channels in the record itself → `red: 1, green: 0.5, blue: 0`.
+
+``FxGripShaderMetadata/parameters`` holds the object in each case. A default of any other shape fails
+the scan with its line.
 
 ### Values the plug-in computes
 
@@ -145,6 +165,93 @@ A value binds to the shader the way a parameter with the same `key` does. A unif
 value is not set stays zero, and a required constant whose value is not set refuses the pipeline.
 The kernel path binds values the same way.
 
+A value with a `count` is an array of up to ``kFxGripShaderElementLimit`` elements, and
+``FxGripShaderValues/setArrayComponents:forKey:`` takes its numbers, element after element. A value with
+a `from` list takes the components of the parameters it names in order, with no code:
+
+```metal
+values: [
+    { key: "cells", type: "rgb", count: 9 },
+    { key: "scale", type: "point", from: ["scaleX", "scaleY"] },
+],
+```
+
+The uniform member of the first is `float3 cells[9]`. An array is no function constant and takes no
+`pixelUnits`.
+
+### Values of a render
+
+Some values are known only while a tile renders: a number of samples that follows the size of a source,
+or a buffer of points. ``FxGripShaderEffect/prepareShaderValues:destinationImage:sourceImages:pluginCoder:atTime:error:``
+runs before each tile of a fragment or kernel effect, and what it sets reaches the shader:
+
+```objc
+- (BOOL)prepareShaderValues:(FxGripShaderValues *)values
+           destinationImage:(FxImageTile *)destinationImage
+               sourceImages:(NSArray<FxImageTile *> *)sourceImages
+                pluginCoder:(NSCoder *)pluginCoder
+                     atTime:(CMTime)renderTime
+                      error:(NSError **)outError
+{
+    double radius = [values componentsForKey:@"radius"].firstObject.doubleValue * destinationImage.pixelScale.width;
+    [values setDouble:ceil(radius / 2.0) forKey:@"STEPS"];
+    return YES;
+}
+```
+
+The parameter APIs do not answer there, so the values and the coder supply every setting. The host has
+delivered the inputs by then: a changed offset, placement, or margin does not change them.
+
+Some facts about an image need no code. A value names the image in `image`, which is `source` for the
+effect's clip or the `key` of an image parameter or frame:
+
+```metal
+values: [
+    { key: "hasMatte", type: "toggle", image: "matte" },
+    { key: "matteBounds", type: "rgba", image: "matte" },
+],
+```
+
+- `toggle` → whether the image has pixels. It is false for an empty image well.
+- `rgba` → the left, bottom, right, and top of the whole image where the output shows it, in the space of
+  `imagePixel`. The bounds of an absent image are zero.
+- `float` → the weight of a frame between two, see <doc:Shaders#Frames-at-other-times>.
+
+For a frame with an array of offsets, a value with the same `count` holds the fact of each frame. A value
+without a `count` describes the first one:
+
+```metal
+values: [
+    { key: "echoes", type: "float", count: 16 },
+    { key: "hasEcho", type: "toggle", image: "trail", count: 16 },
+],
+frames: [{ key: "trail", offset: "echoes" }],
+```
+
+### Textures and buffers of the effect
+
+`textures` and `buffers` name what the effect makes itself, such as a curve table and a list of points:
+
+```metal
+/* FxGripShader
+{
+    textures: ["curve"],
+    buffers: ["points"],
+}
+*/
+
+fragment float4 fxGripShaderFragment(FxGripShaderVertexOut in [[stage_in]],
+                                     texture2d<float> source [[texture(0)]],
+                                     texture2d<float> curve [[texture(1)]],
+                                     constant float2 *points [[buffer(2)]])
+```
+
+The effect sets them with ``FxGripShaderValues/setTexture:forKey:`` and
+``FxGripShaderValues/setData:forKey:``. Bytes can also be set in
+``FxGripShaderEffect/shaderValuesAtTime:``, since the plug-in state carries them, and a texture is set
+in the render. A texture binds as it is, with no conversion of its primaries. A name without content
+binds transparent black, or zeros.
+
 ### Frames at other times
 
 A temporal effect reads the source clip at times other than the render time. The `frames` array
@@ -180,9 +287,79 @@ A frame has these keys, and any other key fails the scan:
 
 - `key` → the C identifier of the texture argument the frame binds to.
 - `offset` → the number of frames from the render time, a nonzero integer. A negative offset is
-  earlier.
+  earlier. The `key` of a float or integer parameter or value takes the offset from there.
 - `offsetParameter` → the `key` of an integer parameter or value the offset is multiplied by. With
-  `offset: -1` and a Width of 3, `previous` is the frame three frames earlier. It is optional.
+  `offset: -1` and a Width of 3, `previous` is the frame three frames earlier. It is optional, and
+  belongs to an `offset` that is a number.
+- `round` → `nearest`, `down`, or `up`, for an `offset` that is a key. `nearest` is the default, and takes the
+  later frame for an offset halfway between two.
+- `image` → the `key` of an image parameter. The frame comes from that image in place of the clip, and
+  the host delivers the image at the render time only when a frame with an `offset` of 0 asks for it.
+
+`current: false` beside `frames` leaves out the clip's frame at the render time, for an effect that
+shows other frames alone. Texture 0 is then the first declared frame. The output still covers the clip. When
+every frame lies outside the clip, no other frame has its size, so the effect asks for the frame at the
+render time after all and loads none of its pixels.
+
+An offset between two frames blends its neighbors. A `float` value that names one of the two frames is its
+weight, and the weights of the two add up to 1. At a whole offset the frame that rounds down has a weight of 1:
+
+```metal
+current: false,
+values: [{ key: "blend", type: "float", image: "after" }],
+frames: [
+    { key: "before", offset: "offset", round: "down" },
+    { key: "after", offset: "offset", round: "up" },
+],
+```
+
+```metal
+return mix(earlier, later, values.blend);
+```
+
+The effect computes the weight in double precision. A shader that subtracts `floor(offset)` itself loses the
+fraction of a far offset, because its `offset` is a `float`.
+
+An offset that names an array value declares one frame for each number the array holds, so a parameter
+sets how many frames the host delivers. The argument is an array of textures as long as the value's
+`count`, at most ``kFxGripShaderFrameElementLimit``. Elements past the numbers the effect set are
+transparent black:
+
+```metal
+values: [{ key: "echoes", type: "float", count: 16 }],
+frames: [{ key: "trail", offset: "echoes" }],
+```
+
+```metal
+array<texture2d<float>, 16> trail [[texture(1)]]
+```
+
+A `shutter` fills such an array with the samples of a motion blur, as many as the user asks for and the array
+holds:
+
+```metal
+parameters: [
+    { id: 1, type: "float", name: "Shutter", key: "shutter", default: 0.5, minimum: 0, maximum: 100 },
+    { id: 2, type: "integer", name: "Samples", key: "samples", default: 8, minimum: 1, maximum: 64 },
+],
+values: [
+    { key: "times", type: "float", count: 64, shutter: { length: "shutter", samples: "samples" } },
+    { key: "seen", type: "toggle", image: "trail", count: 64 },
+],
+frames: [{ key: "trail", offset: "times" }],
+```
+
+- `length` → how long the shutter is open, in frames. An `angle` parameter counts a whole turn as one frame.
+- `phase` → where the open time lies around the frame: 0 centered, 1 start, 2 end, 3 custom, as the values of
+  ``FxGripShutterPhase``. It is optional and centered by default.
+- `offset` → when a custom shutter opens, in frames from the render time. It is optional.
+- `samples` → how many frames it averages. It is optional, and the `count` by default.
+
+Each is the `key` of a parameter or value, or a number. The shader averages the frames `seen` marks, so a frame
+outside the clip has no part in it. ``FxGripShutter`` makes the same samples in code, and the parameters that set them.
+
+Every frame of a clip covers the same image, so the coordinate of the first element serves all of them.
+Frames whose offset is a key share the request of an equal earlier frame, the current one included.
 
 The source images arrive in this order: the current frame, each declared frame in metadata order,
 then the image parameters. A frame outside the clip arrives with no image and reads as transparent
@@ -192,8 +369,8 @@ frame duration fails the plug-in state with ``kFxGripError_ShaderRenderFailed``.
 
 A subclass that implements `scheduleInputs:pluginCoder:atTime:error:` replaces these requests, so it
 starts its list with ``FxGripShaderEffect/shaderInputRequestsWithPluginCoder:atTime:``. A generator
-has no source clip, and an ``FxGripShaderGenerator`` whose shader declares frames refuses parameter
-creation. A kernel declares frames the same way, and each binds the `Texture2D` its key names.
+has no source clip, and an ``FxGripShaderGenerator`` whose shader declares a frame without an `image`
+refuses parameter creation. A kernel declares frames the same way, and each binds the `Texture2D` its key names.
 
 ### Placing an image
 
@@ -227,16 +404,112 @@ fragment float4 fxGripShaderFragment(FxGripShaderVertexOut in [[stage_in]],
 
 A placement has these keys, and any other key fails the scan:
 
-- `image` → the `key` of the image parameter. An image has one placement.
+- `image` → the `key` of the image parameter, or `source` for the effect's clip. An image has one
+  placement.
 - `position` → the `key` of a point parameter or value, the center of the image. A point is a fraction
   of the source clip's image, or of the frame in a generator.
-- `scale` → the `key` of a float or percent parameter or value, 1 for the image's own size. It is
-  optional. A scale of 0 or less hides the image.
+- `scale` → the `key` of a float or percent parameter or value, 1 for the image's own size. A scale of
+  0 or less hides the image. A point holds a scale along x and one along y, where a negative one mirrors
+  the image and 0 hides it.
+- `anchor` → the `key` of a point, the place of the image that lies at `position`, as a fraction of the
+  image. The default is its center. The image scales and turns about it.
+- `skew` → the `key` of a point. Each point of the image moves along x by its height above the anchor
+  times the first number, and along y by its distance to the right times the second.
+- `rotation` → the `key` of an angle, counterclockwise.
+- `translation` → the `key` of a point in image-space units, added to the position.
+- `grows` → `false` keeps the image from enlarging the output. The default is `true`.
+
+Only `image` and `position` are required. The image is scaled, skewed, turned, and moved, in that order.
 
 `fxGripShaderTexCoord` returns the coordinate in the placed image, below 0 or above 1 where the output
 does not show it, so a sampler that clamps to zero draws nothing there. The output grows to hold the
 placed image, and each output tile loads the region of the image it shows. A kernel reads the same
 coordinate from `gripTexCoord`.
+
+A placement of `source` moves the clip itself. A move, a turn, and two scales need no arithmetic in the
+shader:
+
+```metal
+/* FxGripShader
+{
+    parameters: [
+        { id: 1, type: "point", name: "Center", key: "center", x: 0.5, y: 0.5 },
+        { id: 2, type: "angle", name: "Rotation", key: "rotation" },
+        { id: 3, type: "percent", name: "Scale X", key: "scaleX", default: 1 },
+        { id: 4, type: "percent", name: "Scale Y", key: "scaleY", default: 1 },
+    ],
+    values: [
+        { key: "scale", type: "point", from: ["scaleX", "scaleY"] },
+    ],
+    placements: [
+        { image: "source", position: "center", rotation: "rotation", scale: "scale" },
+    ],
+}
+*/
+
+fragment float4 fxGripShaderFragment(FxGripShaderVertexOut in [[stage_in]],
+                                     texture2d<float> source [[texture(0)]])
+{
+    return fxGripShaderSampleCubic(source, in.texCoord);
+}
+```
+
+The tile of a placed image has 2 more pixels on each side than the output tile shows, which is what
+`fxGripShaderSampleCubic` reads beside a position. A shader that reads the image at `in.texCoord` with a
+filter of the prelude or of a sampler declares no margin. An image without a placement gets no such
+pixels: a cubic read between its pixels declares `marginPixels: 2`.
+
+### The margin and the size of the output
+
+Five keys state what the shader reads and covers, in place of a geometry callback:
+
+- `margin` → how far the shader reads beside each pixel, in image-space units: a number, or the `key` of a
+  float or integer parameter or value. Each source tile grows by it on every side. The length shrinks with
+  the picture on a proxy, and it is converted to pixels and rounded up there.
+- `marginPixels` → the same in pixels of the image, whatever its scale, in the same two forms. A shader that
+  reads a fixed number of pixels, such as a 7 by 7 convolution with a reach of 3, declares it here. With both
+  keys the reaches add up.
+- `grow` → a border the output adds around its images and areas, in the forms of `margin`. A blur or a glow
+  that leaves the image uses both keys.
+- `output: "clip"` → the output covers the source clip, whatever the size of the image in a well. A
+  placed image still grows it, unless its placement says `grows: false`.
+- `mask` → keeps the output over the clip, see below.
+
+```metal
+margin: "radius",
+grow: "radius",
+```
+
+A source tile never reaches past its image, so a sampler that clamps to zero reads transparent black
+there. A shader whose reads follow another rule, such as a displaced copy, overrides
+`sourceTileRect:sourceImageIndex:sourceImages:destinationTileRect:destinationImage:pluginCoder:atTime:error:`.
+
+### Mask and mix
+
+The `mask` object blends the result of the shader over the source clip, so the shader draws the full
+effect and reads no mask:
+
+```metal
+/* FxGripShader
+{
+    parameters: [
+        { id: 1, type: "imageref", name: "Mask", key: "maskImage" },
+        { id: 2, type: "toggle", name: "Invert Mask", key: "invertMask" },
+        { id: 3, type: "percent", name: "Mix", key: "mix", default: 1, minimum: 0, maximum: 1 },
+    ],
+    mask: { image: "maskImage", invert: "invertMask", mix: "mix" },
+}
+*/
+```
+
+- `image` → the `key` of an image parameter. The alpha of the image is the strength of the effect, and
+  outside the image the strength is 0. An empty well leaves the whole effect.
+- `invert` → the `key` of a toggle that applies the effect outside the mask in place of inside.
+- `mix` → the `key` of a float or percent, 0 for the source and 1 for the effect.
+
+A mask needs `image` or `mix`. The source shows where the clip is, also when a placement moves it. The
+mask image does not enlarge the output. The blend works in the host's color space and serves a kernel
+the same way.
 
 ### Draw areas
 
@@ -314,7 +587,7 @@ does not register.
 The pipeline compiles the source with a prelude in front of it. The prelude includes
 `metal_stdlib`, declares `FxGripShaderVertexOut` and `FxGripShaderTile`, and supplies the
 `fxGripShaderTexCoord` and `fxGripShaderImageCoord` functions, the shape functions (see "Shapes"),
-and the vertex function. A `#line` directive at its end restores the source's own line numbers, so
+the color and sampling functions (see "Colors and sampling"), and the vertex function. A `#line` directive at its end restores the source's own line numbers, so
 a compiler error names the line in the shader file. The effect renders the fragment function named
 ``kFxGripShaderFragmentFunctionName``, and a subclass names another through
 ``FxGripShaderEffect/shaderFragmentFunctionName``.
@@ -328,6 +601,8 @@ The fragment function receives these bindings:
   transparent black.
 - A texture argument named by an image or gradient parameter's `key` → that parameter's image
   (see "Images and gradients").
+- An `array<texture2d<float>, n>` or a texture or buffer argument named in the metadata → see "Frames at
+  other times" and "Textures and buffers of the effect".
 - `[[buffer(0)]]` → the uniform struct.
 - `[[buffer(1)]]` `FxGripShaderTile` → the destination bounds, the image bounds, the pixel scale,
   and the coordinate maps (see "Coordinates and pixel transforms").
@@ -401,6 +676,18 @@ return mix(color, float4(1.0, 0.5, 0.0, 1.0), coverage);
 The coverage of a point depends on `imagePixel` alone, so a shape that crosses two render tiles meets
 at the seam.
 
+### Colors and sampling
+
+The host delivers premultiplied colors. These prelude functions serve the common steps:
+
+- `fxGripShaderStraight(color)` → the color divided by its alpha, and 0 where the alpha is 0.
+- `fxGripShaderPremultiplied(color)` → the color multiplied by its alpha.
+- `fxGripShaderSampleCubic(texture, texCoord)` → a Catmull-Rom read of a `texture2d<float>`, sharper than
+  bilinear filtering for an image that turns or grows. It reads transparent black outside the texture.
+- `fxGripShaderLevels(color, uniforms.levels)` → the color through the levels of a histogram parameter.
+  The member is `float4 levels[10]`: black in, black out, white in, white out, and gamma of each channel,
+  then the same five that red, green, and blue share.
+
 ### Images and gradients
 
 A texture argument whose name matches the `key` of an image or gradient parameter binds that
@@ -426,7 +713,8 @@ order of the members is independent of the order of the records. A member with n
 parameter stays zero, and a parameter with no matching member is unused.
 
 A member bound by key must be a scalar or vector whose component count matches the parameter,
-as ``FxGripShaderComponentCountForType`` reports. The scalar type converts the value:
+as ``FxGripShaderComponentCountForType`` reports. An array value binds an array of its `count`
+elements. The scalar type converts the value:
 
 - `float` or `half` → the value.
 - An integer type → the value rounded to the nearest integer and clamped to the type's range.
@@ -476,7 +764,7 @@ the plug-in computes").
 When the declared primaries differ from the host's working primaries, the pipeline converts. A
 conversion pass converts each source texture into the declared primaries, the fragment function
 renders into an intermediate texture, and a final pass converts the result back into the
-destination. Every bound texture converts, keyed images and gradients included. A gamma-encoded
+destination. Every bound image and gradient converts, and the textures the effect makes do not. A gamma-encoded
 image is unpremultiplied, decoded with the sRGB transfer, converted, encoded, and premultiplied
 again. Equal primaries render with no conversion pass.
 
@@ -513,6 +801,9 @@ a broken shader reports the same error on every render without compiling again.
 - ``kFxGripShaderBlockSentinel``
 - ``kFxGripShaderMetadataVersion``
 - ``kFxGripShaderParameterIdMaximum``
+- ``kFxGripShaderElementLimit``
+- ``kFxGripShaderFrameElementLimit``
+- ``kFxGripShaderHistogramElementCount``
 
 ### The effect
 
@@ -547,10 +838,30 @@ a broken shader reports the same error on every render without compiling again.
 - ``kFxGripShaderProperty_Frames``
 - ``kFxGripShaderProperty_Offset``
 - ``kFxGripShaderProperty_OffsetParameter``
+- ``kFxGripShaderProperty_Round``
+- ``kFxGripShaderProperty_Current``
+- ``kFxGripShaderProperty_Count``
+- ``kFxGripShaderProperty_From``
+- ``kFxGripShaderProperty_Textures``
+- ``kFxGripShaderProperty_Buffers``
 - ``kFxGripShaderProperty_Placements``
 - ``kFxGripShaderProperty_Image``
 - ``kFxGripShaderProperty_Position``
 - ``kFxGripShaderProperty_Scale``
+- ``kFxGripShaderProperty_Anchor``
+- ``kFxGripShaderProperty_Translation``
+- ``kFxGripShaderProperty_Rotation``
+- ``kFxGripShaderProperty_Skew``
+- ``kFxGripShaderProperty_Grows``
+- ``kFxGripShaderProperty_Margin``
+- ``kFxGripShaderProperty_MarginPixels``
+- ``kFxGripShaderProperty_Grow``
+- ``kFxGripShaderProperty_Output``
+- ``kFxGripShaderProperty_Mask``
+- ``kFxGripShaderProperty_Invert``
+- ``kFxGripShaderProperty_Mix``
+- ``kFxGripShaderProperty_Sampler``
+- ``kFxGripShaderProperty_Address``
 - ``kFxGripShaderProperty_DrawAreas``
 - ``kFxGripShaderProperty_Corners``
 - ``kFxGripShaderProperty_Center``
@@ -570,3 +881,14 @@ a broken shader reports the same error on every render without compiling again.
 - ``kFxGripShaderPrimaries_Host``
 - ``kFxGripShaderPrimaries_Rec709``
 - ``kFxGripShaderPrimaries_Rec2020``
+
+### Other values
+
+- ``kFxGripShaderImage_Source``
+- ``kFxGripShaderOutput_Clip``
+- ``kFxGripShaderRound_Nearest``
+- ``kFxGripShaderRound_Down``
+- ``kFxGripShaderRound_Up``
+- ``kFxGripShaderAddress_ClampToEdge``
+- ``kFxGripShaderAddress_ClampToZero``
+- ``kFxGripShaderAddress_Repeat``

@@ -68,17 +68,6 @@ NS_ASSUME_NONNULL_BEGIN
 - (id<FxGripSceneKitBackend>)defaultSpaceBackend;
 
 /*!
-	@property   physicsBakeEnabled
-	@abstract   Runs a deterministic physics simulation and persists the bake with the document.
-	@discussion Defaults to NO. Set at setup, before rendering. When set, `defaultSpaceBackend`
-				becomes an `FxGripSceneKitPhysicsBackend` in session-cache mode, and the effect loads an
-				`FxGripPhysicsBake` extension that backs the backend's store with the document, so the
-				simulation fills lazily as frames render and survives a reopen. A custom `spaceBackend`
-				that the plugin set is left in place; the bake applies only to a physics backend.
-*/
-@property (nonatomic, assign) BOOL physicsBakeEnabled;
-
-/*!
 	@method     updateSceneContents:cameraNode:fromCoder:atTime:cameraMotion:
 	@abstract   A subclass hook, called once per render, to add the plugin's nodes to the per-render
 				scene.
@@ -97,6 +86,25 @@ NS_ASSUME_NONNULL_BEGIN
 				  fromCoder:(NSCoder *)coder
 					 atTime:(CMTime)renderTime
 			   cameraMotion:(FxGripCameraMotion)cameraMotion;
+
+/*!
+	@method     updateLayerContents:inScene:size:fromCoder:atTime:
+	@abstract   A subclass hook, called once per render, to add nodes placed by the picture.
+	@discussion Introduced in FxGrip 0.1.0. The default does nothing. `layerNode` is an empty node of
+				the per-render scene whose origin is the center of the source picture. Its x axis runs to
+				the picture's right, its y axis up, and its z axis out of the front. `size` is the
+				picture's size in the node's units, the same at every render resolution. `scene` is the
+				per-render scene the node belongs to, for settings of the whole scene such as the gravity
+				of its physics world; these are in world units, and `layerNode` converts a direction with
+				`convertVector:toNode:`. The hook runs
+				after `updateSceneContents:cameraNode:fromCoder:atTime:cameraMotion:`, for a frame that has
+				a source and a layer transform.
+*/
+- (void)updateLayerContents:(SCNNode *)layerNode
+					inScene:(SCNScene *)scene
+					   size:(CGSize)size
+				  fromCoder:(NSCoder *)coder
+					 atTime:(CMTime)renderTime;
 
 /*!
 	@method     sceneTemplateNodeAtTime:

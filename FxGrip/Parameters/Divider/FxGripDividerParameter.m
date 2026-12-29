@@ -60,6 +60,12 @@
 									| kFxParameterFlag_NOSTATE];
 }
 
+/*! @abstract NO: the value is the control's configuration. */
++ (BOOL)viewShowsStoredValue
+{
+	return NO;
+}
+
 /*!
 	@method		newParameterView
 	@abstract	Creates the divider box, seeds it from the declared configuration, and returns its container.

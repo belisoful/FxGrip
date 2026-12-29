@@ -87,4 +87,65 @@ static NSDictionary<NSString *, NSData *> *SampleRecord(void)
 	XCTAssertNil([store transformsForStep:0]);
 }
 
+#pragma mark Several simulations
+
+- (NSDictionary<NSString *, NSData *> *)poseWithByte:(uint8_t)byte
+{
+	return @{ @"body": [NSData dataWithBytes:&byte length:1] };
+}
+
+/*! @abstract Steps of two signatures stay apart in either store. */
+- (void)testStepsOfTwoSignaturesStayApart
+{
+	for (id<FxGripPhysicsSimulationStore> store in @[ [FxGripPhysicsMemoryStore.alloc init],
+			[FxGripPhysicsFrameDataStore.alloc initWithFrameData:[FxGripFrameData.alloc init]] ]) {
+		[store setTransforms:[self poseWithByte:1] forStep:5 signature:@"a"];
+		[store setTransforms:[self poseWithByte:2] forStep:5 signature:@"b"];
+		XCTAssertEqualObjects([store transformsForStep:5 signature:@"a"], [self poseWithByte:1]);
+		XCTAssertEqualObjects([store transformsForStep:5 signature:@"b"], [self poseWithByte:2]);
+		XCTAssertNil([store transformsForStep:5 signature:@"c"]);
+		XCTAssertNil([store transformsForStep:5]);
+		[store invalidate];
+		XCTAssertNil([store transformsForStep:5 signature:@"a"]);
+	}
+}
+
+/*! @abstract The memory store drops the simulation that was used the longest ago. */
+- (void)testTheMemoryStoreDropsTheOldestSimulation
+{
+	FxGripPhysicsMemoryStore *store = [FxGripPhysicsMemoryStore.alloc init];
+	for (NSString *signature in @[ @"a", @"b", @"c", @"d" ]) {
+		[store setTransforms:[self poseWithByte:1] forStep:0 signature:signature];
+	}
+	[store transformsForStep:0 signature:@"a"];
+	[store setTransforms:[self poseWithByte:1] forStep:0 signature:@"e"];
+	XCTAssertNotNil([store transformsForStep:0 signature:@"a"]);
+	XCTAssertNil([store transformsForStep:0 signature:@"b"]);
+}
+
+/*! @abstract The frame data changes to another simulation only when that is kept. */
+- (void)testTheFrameDataHoldsTheSimulationThatWasKept
+{
+	FxGripFrameData *data = [FxGripFrameData.alloc init];
+	FxGripPhysicsFrameDataStore *store = [FxGripPhysicsFrameDataStore.alloc initWithFrameData:data];
+	[store setTransforms:[self poseWithByte:1] forStep:0 signature:@"a"];
+	[store setTransforms:[self poseWithByte:1] forStep:1 signature:@"a"];
+	XCTAssertEqual(data.frameIndexes.count, 0u);
+	[store keepLastSimulation];
+	XCTAssertEqual(data.frameIndexes.count, 2u);
+
+	[store setTransforms:[self poseWithByte:2] forStep:0 signature:@"b"];
+	XCTAssertEqualObjects([store transformsForStep:1 signature:@"a"], [self poseWithByte:1]);
+	XCTAssertEqual(data.frameIndexes.count, 2u);
+
+	// The next session reads the same frame data.
+	FxGripPhysicsFrameDataStore *reopened = [FxGripPhysicsFrameDataStore.alloc initWithFrameData:[data copy]];
+	XCTAssertEqualObjects([reopened transformsForStep:1 signature:@"a"], [self poseWithByte:1]);
+
+	[store transformsForStep:0 signature:@"b"];
+	[store keepLastSimulation];
+	XCTAssertEqualObjects(data.frameIndexes, @[ @0 ]);
+	XCTAssertEqualObjects([store transformsForStep:0 signature:@"b"], [self poseWithByte:2]);
+}
+
 @end

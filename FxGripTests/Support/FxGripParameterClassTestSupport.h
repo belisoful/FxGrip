@@ -117,6 +117,9 @@ NSNotificationCenter *FxGripParamClassTestMakePriorityCenter(void);
 @property (nonatomic, strong, nullable) FxGripParamClassTestSettingAPI *paramSetAPIv6;
 @property (nonatomic, strong, nullable) FxGripParamClassTestDynamicAPI *dynamicParamAPIv3;
 @property (nonatomic, strong, nullable) FxGripParamClassTestTimingAPI *timingAPIv4;
+/*! Absent unless a test supplies them, as in a host without the APIs. */
+@property (nonatomic, strong, nullable) id keyframeAPIv3;
+@property (nonatomic, strong, nullable) id undoAPIv1;
 @end
 
 #pragma mark - Effect

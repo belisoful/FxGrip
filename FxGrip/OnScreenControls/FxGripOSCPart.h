@@ -82,11 +82,33 @@ typedef NS_OPTIONS(NSUInteger, FxGripOSCShapeOptions) {
 /*! The gaussian blur radius of the shadow, in canvas pixels. Defaults to 0 (a crisp shadow). */
 @property (nonatomic, assign) double shadowBlur;
 
+/*!
+	@property   strokeWidth
+	@abstract   The width of the lines the part draws, in points.
+	@discussion Introduced in FxGrip 0.1.0. The default, 0, draws lines of one canvas pixel. Any other
+				width draws antialiased lines that look equally wide on every display. The outline of a
+				handle keeps its one pixel. A part of your own follows it by passing it to strokeCanvasPoints:count:closed:width:dash:color:withShadow:canvasSize:commandEncoder:
+				of the control.
+*/
+@property (nonatomic, assign) double strokeWidth;
+
+/*! The dash pattern of the lines the part draws: the lengths of the dashes and the gaps, in turn, in
+	points. Defaults to nil, a solid line. */
+@property (nonatomic, copy, nullable) NSArray<NSNumber *> *strokeDash;
+
 /*! YES when the part casts a visible shadow: a nonzero shadow alpha with a nonzero offset or blur. */
 @property (nonatomic, readonly) BOOL castsShadow;
 
 /*! The designated initializer, assigning the part number. */
 - (nonnull instancetype)initWithPartID:(NSInteger)partID;
+
+/*!
+	@method     customValueClassesForParameter:
+	@abstract   Returns the classes in the value of a custom parameter the part reads, or nil for any other parameter.
+	@discussion Introduced in FxGrip 0.1.0. The host gives a control no custom value whose classes the control
+				does not name. The base returns nil.
+*/
+- (nullable NSSet<Class> *)customValueClassesForParameter:(FxParameterId)parameterID;
 
 /*! YES when the point falls on this part. The base part answers no hit. */
 - (BOOL)hitTestObjectPoint:(CGPoint)objectPoint canvasPoint:(CGPoint)canvasPoint atTime:(CMTime)time;
@@ -102,6 +124,20 @@ typedef NS_OPTIONS(NSUInteger, FxGripOSCShapeOptions) {
 		  canvasSize:(CGSize)canvasSize
 	  commandEncoder:(nonnull id<MTLRenderCommandEncoder>)commandEncoder
 			  atTime:(CMTime)time;
+
+/*!
+	@method     drawHandleAtCanvasPoint:halfSide:selected:canvasSize:commandEncoder:
+	@abstract   Draws the standard square handle around a canvas point.
+	@discussion Introduced in FxGrip 0.1.0. The stock handle parts draw with this method, so a
+				part of your own that calls it from drawSelected:canvasSize:commandEncoder:atTime:
+				looks the same, shadow included. halfSide is in canvas pixels; the stock handles
+				use 4.
+*/
+- (void)drawHandleAtCanvasPoint:(CGPoint)center
+					   halfSide:(double)halfSide
+					   selected:(BOOL)selected
+					 canvasSize:(CGSize)canvasSize
+				 commandEncoder:(nonnull id<MTLRenderCommandEncoder>)commandEncoder;
 
 /*!
 	@method     mouseDownAtObjectPoint:canvasPoint:modifiers:atTime:
@@ -517,7 +553,8 @@ typedef NS_ENUM(NSInteger, FxGripOSCRectCorner) {
 	@discussion Introduced in FxGrip 0.1.0. The radius parameter is in input-image pixels; hit testing and
 				drawing normalize it against the input bounds, correcting for the
 				image's aspect ratio. A drag moves the center by the object-space
-				delta.
+				delta. With a verticalRadiusParameterID the part is an ellipse, and
+				radiusParameterID is its horizontal radius.
 */
 @interface FxGripOSCCirclePart : FxGripOSCPart
 
@@ -526,6 +563,9 @@ typedef NS_ENUM(NSInteger, FxGripOSCRectCorner) {
 
 /*! The circle's radius parameter, in input-image pixels. */
 @property (nonatomic, assign) FxParameterId radiusParameterID;
+
+/*! An ellipse's vertical radius parameter, in input-image pixels. 0 (the default) draws a circle. */
+@property (nonatomic, assign) FxParameterId verticalRadiusParameterID;
 
 /*! The rim segments drawn. Defaults to 24; clamped to at least 3. */
 @property (nonatomic, assign) NSUInteger segmentCount;
@@ -559,6 +599,15 @@ typedef NS_ENUM(NSInteger, FxGripOSCRectCorner) {
 										   radiusParameterID:(FxParameterId)radiusParameterID
 											angleParameterID:(FxParameterId)angleParameterID;
 
+/*! The movable ellipse with a handle for each radius: the body, a handle at the right end that
+	sets the horizontal radius, and a handle at the top that sets the vertical radius. */
++ (nonnull NSArray<FxGripOSCPart *> *)ellipsePartsWithBodyID:(NSInteger)bodyID
+										  horizontalHandleID:(NSInteger)horizontalHandleID
+											verticalHandleID:(NSInteger)verticalHandleID
+										   centerParameterID:(FxParameterId)centerParameterID
+								 horizontalRadiusParameterID:(FxParameterId)horizontalRadiusParameterID
+								   verticalRadiusParameterID:(FxParameterId)verticalRadiusParameterID;
+
 @end
 
 /*!
@@ -580,6 +629,10 @@ typedef NS_ENUM(NSInteger, FxGripOSCRectCorner) {
 
 /*! The handle's position on the rim, radians counterclockwise from +x. Defaults to 0. */
 @property (nonatomic, assign) double rimAngle;
+
+/*! YES writes only the part of the pointer's distance that lies along rimAngle, so a sideways
+	move changes nothing. An ellipse's handles use it. Defaults to NO, the full distance. */
+@property (nonatomic, assign) BOOL measuresAlongRimAngle;
 
 /*! The hit radius around the handle, in canvas pixels. Defaults to 10. */
 @property (nonatomic, assign) double hitRadius;
@@ -750,8 +803,9 @@ typedef NS_ENUM(NSInteger, FxGripOSCRectCorner) {
 				an optional background panel, so the readout stays the same size at every
 				zoom. The part answers no hit and ignores drags. Content is either the
 				static text property or, when set, textBlock evaluated at the draw time.
-				The anchor is the object point named by anchorParameterID converted to
-				canvas pixels; when anchorParameterID is 0 the fixed canvasAnchor is used.
+				The anchor is the object point that objectAnchorBlock returns, or else the
+				object point named by anchorParameterID, converted to canvas pixels; with
+				neither, the fixed canvasAnchor is used.
 				The text's top-left sits at the anchor plus canvasOffset.
 */
 @interface FxGripOSCHUDPart : FxGripOSCPart
@@ -765,13 +819,17 @@ typedef NS_ENUM(NSInteger, FxGripOSCRectCorner) {
 /*! An object-space anchor point parameter; 0 (the default) uses canvasAnchor. */
 @property (nonatomic, assign) FxParameterId anchorParameterID;
 
-/*! The screen-space anchor, in canvas pixels, used when anchorParameterID is 0. Defaults to (20, 20). */
+/*! Supplies an object-space anchor at draw time, for a readout at a place of the image that no
+	parameter holds. The shadow and the readout both ask it, so they stay together. Defaults to nil. */
+@property (nonatomic, copy, nullable) CGPoint (^objectAnchorBlock)(CMTime time);
+
+/*! The screen-space anchor, in canvas pixels, used without an object-space anchor. Defaults to (20, 20). */
 @property (nonatomic, assign) CGPoint canvasAnchor;
 
 /*! Canvas-pixel offset added to the resolved anchor before drawing. Defaults to (0, 0). */
 @property (nonatomic, assign) CGPoint canvasOffset;
 
-/*! The text point size. Defaults to 12. */
+/*! The text size in points, which a Retina display draws with twice the pixels. Defaults to 12. */
 @property (nonatomic, assign) CGFloat fontSize;
 
 /*! The text color. Defaults to white. */

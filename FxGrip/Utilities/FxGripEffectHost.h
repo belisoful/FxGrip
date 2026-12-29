@@ -151,6 +151,28 @@ FOUNDATION_EXPORT FxGripParameterData * _Nullable FxGripHostParameterData(id<FxG
 */
 FOUNDATION_EXPORT FxParameterType FxGripHostParameterType(id<FxGripEffectHost> _Nullable host, FxParameterId parameterID);
 
+/*!
+	@function	FxGripHostParameterClass
+	@abstract	The class of a host's parameter.
+	@param		host		The parameter's owner, or nil.
+	@param		parameterID	The parameter to look up.
+	@return		The class of the parameter object, else the class registered for the configured type, or Nil.
+	@discussion	Introduced in FxGrip 0.1.0.
+*/
+FOUNDATION_EXPORT Class _Nullable FxGripHostParameterClass(id<FxGripEffectHost> _Nullable host, FxParameterId parameterID);
+
+/*!
+	@function	FxGripHostParameterControlType
+	@abstract	The type of the FxPlug control that holds a parameter's value.
+	@param		host		The parameter's owner, or nil.
+	@param		parameterID	The parameter to look up.
+	@return		One of the FxPlug types, or what FxGripHostParameterType answers when none is found.
+	@discussion	Introduced in FxGrip 0.1.0. The value of a parameter is read and written by its
+				control: a switch and a class of the plug-in's own are custom parameters, a presets menu
+				is a menu. The control's type is that of the nearest superclass with an FxPlug type.
+*/
+FOUNDATION_EXPORT FxParameterType FxGripHostParameterControlType(id<FxGripEffectHost> _Nullable host, FxParameterId parameterID);
+
 NS_ASSUME_NONNULL_END
 
 #endif /* FxGripEffectHost_h */

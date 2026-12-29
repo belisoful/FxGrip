@@ -32,6 +32,7 @@
 @implementation FxGripParameterTagsAPI_v1
 
 #define hasMeta(returnValue) { if (!self.hostHasMeta) return (returnValue); }
+#define keepsMeta(returnValue) { if (!self.hostKeepsMeta) return (returnValue); }
 #define noMetaError(parameterID) ([NSError errorWithDomain:FxGripPlugErrorDomain \
 	code:kFxError_ThirdPartyDeveloperStart + (parameterID) \
 	userInfo:@{ NSLocalizedDescriptionKey : [NSString stringWithFormat:@"No meta manager for parameter (%u).", (parameterID)] }])
@@ -100,14 +101,14 @@
 /*! @abstract Replaces a parameter's tags; returns a no-meta error when the host carries no meta manager. */
 - (NSError* _Nullable)setTags:(NSArray<NSString*>*_Nonnull)tags toParameter:(FxParameterId)parameterID
 {
-	hasMeta(noMetaError(parameterID));
+	keepsMeta(noMetaError(parameterID));
 	return [self.hostMeta setTags:tags toParameter:parameterID];
 }
 
 /*! @abstract Adds one tag to a parameter; returns a no-meta error when the host carries no meta manager. */
 - (NSError* _Nullable)addTag:(NSString*_Nullable)tag toParameter:(FxParameterId)parameterID
 {
-	hasMeta(noMetaError(parameterID));
+	keepsMeta(noMetaError(parameterID));
 	return [self.hostMeta addTag:tag toParameter:parameterID];
 }
 
@@ -244,6 +245,18 @@ static void FxGripParseFlagSpec(id spec, FxParameterFlags *add, FxParameterFlags
 	*remove = names.negativeFxParameterFlags;
 }
 
+/*! The parameter's flags: the ones FxGrip stores, or the host's when the plug-in stores no parameter data. */
+- (FxParameterFlags)flagsOfParameter:(FxParameterId)parameterID
+{
+	FxGripParameterData *stored = self.hostParameterData;
+	if (stored != nil) {
+		return [stored storedFlags:parameterID];
+	}
+	FxParameterFlags flags = kFxParameterFlag_DEFAULT;
+	[self.effect.apiManager.paramGetAPIv6 getParameterFlags:&flags fromParameter:parameterID];
+	return flags;
+}
+
 /*!
 	@method		applyPreset:atTime:options:presetFlags:source:tag:
 	@abstract	Applies a preset definition to the effect's parameters.
@@ -291,6 +304,8 @@ static void FxGripParseFlagSpec(id spec, FxParameterFlags *add, FxParameterFlags
 	NSDictionary *values = preset[kFxParameterProperty_TargetPresetValues];
 	if ((options & FxGripPresetValues) && [values isKindOfClass:NSDictionary.class]) {
 		id<FxParameterSettingAPI_v5> setterAPI = effect.apiManager.paramSetAPIv5;
+		NSNumber *replaces = preset[kFxParameterProperty_TargetPresetReplaces];
+		BOOL replacing = [replaces respondsToSelector:@selector(boolValue)] && replaces.boolValue;
 		for (NSNumber *pid in FxGripSectionParameterIDs(values)) {
 			if (!passesBoundary(pid)) {
 				continue;
@@ -298,6 +313,7 @@ static void FxGripParseFlagSpec(id spec, FxParameterFlags *add, FxParameterFlags
 			if (![FxGripPreset setParameterValue:FxGripSectionEntry(values, pid)
 									 toParameter:pid.unsignedIntValue
 										  atTime:time
+									   replacing:replacing
 										 withAPI:setterAPI]) {
 				NSLog(@"%s Error: could not set the preset value for parameter %@.", __func__, pid);
 				record([self.class errorForParameter:pid.unsignedIntValue
@@ -316,7 +332,7 @@ static void FxGripParseFlagSpec(id spec, FxParameterFlags *add, FxParameterFlags
 			FxParameterFlags add = 0, remove = 0;
 			FxGripParseFlagSpec(FxGripSectionEntry(flagSpecs, pid), &add, &remove);
 
-			FxParameterFlags current = [self.hostParameterData storedFlags:pid.unsignedIntValue];
+			FxParameterFlags current = [self flagsOfParameter:pid.unsignedIntValue];
 			FxParameterFlags updated = (current | add) & ~remove;
 			if (updated == current) {
 				continue;
@@ -335,7 +351,7 @@ static void FxGripParseFlagSpec(id spec, FxParameterFlags *add, FxParameterFlags
 			if (!passesBoundary(pid)) {
 				continue;
 			}
-			if (flagNoTags([self.hostParameterData storedFlags:pid.unsignedIntValue])) {
+			if (flagNoTags([self flagsOfParameter:pid.unsignedIntValue])) {
 				continue;
 			}
 			id spec = FxGripSectionEntry(tagSpecs, pid);
@@ -363,7 +379,7 @@ static void FxGripParseFlagSpec(id spec, FxParameterFlags *add, FxParameterFlags
 			if (!passesBoundary(pid)) {
 				continue;
 			}
-			if (flagNoMeta([self.hostParameterData storedFlags:pid.unsignedIntValue])) {
+			if (flagNoMeta([self flagsOfParameter:pid.unsignedIntValue])) {
 				continue;
 			}
 			NSDictionary *entries = FxGripSectionEntry(metaSpecs, pid);

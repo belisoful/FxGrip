@@ -104,6 +104,46 @@
 
 @end
 
+/*! Sets the resources kernel's mode while it renders. */
+@interface FxGripKernelPreparingTestEffect : FxGripKernelTestEffect
+@property (nonatomic, strong, nullable) NSError *stagedFailure;
+@end
+
+@implementation FxGripKernelPreparingTestEffect
+
+- (CMTime)frameDuration
+{
+	return FxGripParamClassTestTime(1, 24);
+}
+
+- (BOOL)prepareShaderValues:(FxGripShaderValues *)values destinationImage:(FxImageTile *)destinationImage sourceImages:(NSArray<FxImageTile *> *)sourceImages
+				pluginCoder:(NSCoder *)pluginCoder atTime:(CMTime)renderTime error:(NSError **)outError
+{
+	[values setDouble:6 forKey:@"MODE"];
+	if (self.stagedFailure != nil && outError != NULL) {
+		*outError = self.stagedFailure;
+	}
+	return self.stagedFailure == nil;
+}
+
+@end
+
+/*! Adds a mask block to the metadata of its kernel. */
+@interface FxGripKernelMaskedTestEffect : FxGripKernelTestEffect
+@end
+
+@implementation FxGripKernelMaskedTestEffect
+
+- (NSString *)shaderSource
+{
+	NSString *source = [super shaderSource];
+	NSRange first = [source rangeOfString:@"parameters: ["];
+	return first.length == 0 ? source : [source stringByReplacingCharactersInRange:first withString:
+		@"mask: { mix: \"blend\" }, parameters: [ { id: 90, type: \"float\", name: \"Blend\", key: \"blend\", default: 1 },"];
+}
+
+@end
+
 @interface FxGripKernelEffectTests : XCTestCase
 @end
 
@@ -437,6 +477,56 @@
 										   atTime:FxGripParamClassTestTime(0, 1) error:&error]);
 
 	XCTAssertEqual(error.code, (NSInteger)kFxGripError_ShaderCompileFailed);
+}
+
+#pragma mark Values of a render, and the mask
+
+/*! @abstract The hook and the image values reach a kernel, and a failure of the hook fails the render. */
+- (void)testPrepareShaderValuesReachesAKernel
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	FxGripKernelPreparingTestEffect *effect = [[FxGripKernelPreparingTestEffect alloc] initWithAPIManager:(id _Nonnull)nil];
+	effect.stagedURL = FxGripKernelTestFixtureURL(@"GripResources", @"slang");
+	effect.stubColorPrimaries = kFxColorPrimaries_Rec709;
+	XCTAssertNil(effect.shaderMetadataError);
+	XCTAssertNil(effect.kernelError);
+	FxImageTile *source = FxGripShaderTestFloatTile((FxRect){ 0, 0, 8, 6 }, simd_make_float4(0.5f, 0.0f, 0.0f, 1.0f));
+	FxImageTile *destination = FxGripShaderTestFloatTile((FxRect){ 0, 0, 8, 6 }, simd_make_float4(9.0f, 9.0f, 9.0f, 9.0f));
+	NSData *state = [self pluginStateOfEffect:effect];
+	NSError *error = nil;
+
+	XCTAssertTrue([effect renderDestinationImage:destination sourceImages:@[ source ] pluginState:state atTime:FxGripParamClassTestTime(0, 1) error:&error], @"%@", error);
+	XCTAssertTrue(simd_all(FxGripShaderTestPixel(destination, 3, 3) == simd_make_float4(0.0f, 0.0f, 8.0f, 6.0f)));
+
+	effect.stagedFailure = [NSError errorWithDomain:@"test" code:9 userInfo:nil];
+	XCTAssertFalse([effect renderDestinationImage:destination sourceImages:@[ source ] pluginState:state atTime:FxGripParamClassTestTime(0, 1) error:&error]);
+	XCTAssertEqual(error.code, (NSInteger)9);
+}
+
+/*! @abstract The mask block blends the output of a kernel with the source. */
+- (void)testTheMaskBlendsAKernelsResult
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	FxGripKernelMaskedTestEffect *effect = [[FxGripKernelMaskedTestEffect alloc] initWithAPIManager:(id _Nonnull)nil];
+	effect.stagedURL = FxGripKernelTestFixtureURL(@"GripBlur", @"slang");
+	effect.stubColorPrimaries = kFxColorPrimaries_Rec709;
+	XCTAssertNotNil(effect.shaderMetadata.properties[kFxGripShaderProperty_Mask], @"%@", effect.shaderMetadataError);
+	[self createParametersOfEffect:effect];
+	FxGripParamClassTestRetrievalAPI *retrieval = [self stageRetrievalOnEffect:effect];
+	FxRect bounds = { 0, 0, 8, 8 };
+	FxImageTile *source = FxGripShaderTestFloatTile(bounds, simd_make_float4(0.5f, 0.25f, 0.125f, 1.0f));
+	simd_float4 pixels[3];
+	const double mixes[3] = { 1.0, 0.0, 0.5 };
+	for (int index = 0; index < 3; index++) {
+		retrieval.floatValue = mixes[index];
+		FxImageTile *destination = FxGripShaderTestFloatTile(bounds, simd_make_float4(9.0f, 9.0f, 9.0f, 9.0f));
+		NSError *error = nil;
+		XCTAssertTrue([effect renderDestinationImage:destination sourceImages:@[ source ] pluginState:[self pluginStateOfEffect:effect]
+											  atTime:FxGripParamClassTestTime(0, 1) error:&error], @"%@", error);
+		pixels[index] = FxGripShaderTestPixel(destination, 4, 4);
+	}
+	XCTAssertLessThan(simd_length(pixels[1] - simd_make_float4(0.5f, 0.25f, 0.125f, 1.0f)), 1e-5f);
+	XCTAssertGreaterThan(simd_length(pixels[0] - pixels[1]), 0.1f, @"the kernel changes the picture");
 }
 
 @end

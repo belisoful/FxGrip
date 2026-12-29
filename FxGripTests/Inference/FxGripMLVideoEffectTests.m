@@ -18,6 +18,8 @@
 #import <FxGrip/FxGripInferenceRequest.h>
 #import <FxGrip/FxGripInferenceResult.h>
 #import <FxGrip/FxGripErrors.h>
+#import "FxPlugStub.h"
+#import "FxGripShaderTestSupport.h"
 
 static CMTime FxGripMLVideoTestTime(void)
 {
@@ -214,6 +216,34 @@ static CMTime FxGripMLVideoTestTime(void)
 
 @end
 
+/*! Takes the source and the plug-in state with the clip, and answers as staged. */
+@interface FxGripMLVideoBlendingTestEffect : FxGripMLVideoTestEffect
+@property (nonatomic, strong, nullable) FxImageTile *seenSource;
+@property (nonatomic, assign) int64_t seenValue;
+@property (nonatomic, strong, nullable) NSError *stagedClipError;
+@end
+
+@implementation FxGripMLVideoBlendingTestEffect
+
+- (BOOL)pluginCoder:(NSCoder *)coder atTime:(CMTime)renderTime quality:(FxQuality)quality error:(NSError **)error
+{
+	[coder encodeInt64:42 forKey:@"mix"];
+	return [super pluginCoder:coder atTime:renderTime quality:quality error:error];
+}
+
+- (BOOL)renderFrameFromGeneratedClip:(NSURL *)clipURL sourceTile:(FxImageTile *)sourceTile toDestinationTile:(FxImageTile *)destinationTile
+						 pluginCoder:(NSCoder *)pluginCoder atTime:(CMTime)time error:(NSError **)outError
+{
+	self.seenSource = sourceTile;
+	self.seenValue = [pluginCoder decodeInt64ForKey:@"mix"];
+	if (outError != NULL) {
+		*outError = self.stagedClipError;
+	}
+	return self.clipRenderReturns;
+}
+
+@end
+
 #pragma mark - Tests
 
 @interface FxGripMLVideoEffectTests : XCTestCase
@@ -387,6 +417,39 @@ static CMTime FxGripMLVideoTestTime(void)
 	XCTAssertTrue([self.effect renderMLFromSourceTile:nil toDestinationTile:nil
 											   atTime:FxGripMLVideoTestTime() error:&error]);
 	XCTAssertEqualObjects(self.effect.capturedOutput, @"SOURCE");
+}
+
+/*! @abstract The clip hook gets the source and the state; its error fails the render, and a refusal without one falls back. */
+- (void)testTheClipHookGetsTheSourceAndTheState
+{
+	XCTSkipIf(FxGripShaderTestDevice() == nil, @"No Metal device.");
+	FxGripMLVideoBlendingTestEffect *effect = [FxGripMLVideoBlendingTestEffect.alloc initWithAPIManager:(id _Nonnull)nil];
+	effect.generationQueue = self.effect.generationQueue;
+	effect.inferenceBackend = self.backend;
+	self.backend.stagedResult = [FxGripInferenceResult resultWithOutputs:@{ @"video": [NSURL fileURLWithPath:@"/tmp/generated.mov"] }];
+	effect.terminalExpectation = [self expectationWithDescription:@"ready"];
+	[effect beginGenerationAtTime:FxGripMLVideoTestTime()];
+	[self waitForExpectations:@[ effect.terminalExpectation ] timeout:4.0];
+
+	FxImageTile *source = FxGripShaderTestFloatTile((FxRect){ 0, 0, 4, 4 }, simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f));
+	FxImageTile *destination = FxGripShaderTestFloatTile((FxRect){ 0, 0, 4, 4 }, simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f));
+	NSData *state = nil;
+	NSError *error = nil;
+	XCTAssertTrue([effect pluginState:&state atTime:FxGripMLVideoTestTime() quality:kFxQuality_HIGH error:&error], @"%@", error);
+
+	effect.clipRenderReturns = YES;
+	XCTAssertTrue([effect renderDestinationImage:destination sourceImages:@[ source ] pluginState:state atTime:FxGripMLVideoTestTime() error:&error], @"%@", error);
+	XCTAssertEqual(effect.seenSource, source);
+	XCTAssertEqual(effect.seenValue, 42);
+	XCTAssertNil(effect.capturedOutput);
+
+	effect.clipRenderReturns = NO;
+	XCTAssertTrue([effect renderDestinationImage:destination sourceImages:@[ source ] pluginState:state atTime:FxGripMLVideoTestTime() error:&error], @"%@", error);
+	XCTAssertEqualObjects(effect.capturedOutput, @"SOURCE");
+
+	effect.stagedClipError = [NSError errorWithDomain:@"test" code:5 userInfo:nil];
+	XCTAssertFalse([effect renderDestinationImage:destination sourceImages:@[ source ] pluginState:state atTime:FxGripMLVideoTestTime() error:&error]);
+	XCTAssertEqual(error.code, (NSInteger)5);
 }
 
 /*! @abstract Resetting a ready effect returns it to idle and clears the clip URL. */

@@ -14,6 +14,8 @@
 #import <FxGrip/FxGripInferenceBackend.h>
 #import <FxGrip/FxGripInferenceRequest.h>
 #import <FxGrip/FxGripInferenceResult.h>
+#import <FxGrip/FxGripFrameData.h>
+#import <FxGrip/FxGripMLCache.h>
 #import <FxGrip/FxGripTypes.h>
 #import "FxPlugStub.h"
 
@@ -204,6 +206,73 @@ static CMTime FxGripMLGenTestTime(void)
 											 atTime:FxGripMLGenTestTime() error:&error]);
 	XCTAssertEqualObjects(generator.lastClipRendered, clip);
 	XCTAssertEqual(generator.placeholderWrites, 1u, @"no placeholder once the clip renders");
+}
+
+@end
+
+#pragma mark - The frame cache
+
+/*! Keeps the shipped cache over a frame-data store of its own, and writes outputs nowhere. */
+@interface FxGripMLCachedTestImageGenerator : FxGripMLTestImageGenerator
+@property (nonatomic, strong) FxGripFrameData *suppliedCache;
+@end
+
+@implementation FxGripMLCachedTestImageGenerator
+
+- (id)effectBase { return self; }
+
+- (FxGripFrameData *)mlCacheData { return self.suppliedCache; }
+
+@end
+
+@interface FxGripMLGeneratorCacheTests : XCTestCase
+@property (nonatomic, strong) FxGripMLCachedTestImageGenerator *generator;
+@property (nonatomic, strong) FxGripMLGenStubBackend *backend;
+@property (nonatomic, strong) FxImageTile *destination;
+@end
+
+@implementation FxGripMLGeneratorCacheTests
+
+- (void)setUp
+{
+	[super setUp];
+	id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+	XCTSkipIf(device == nil, @"No Metal device.");
+	self.generator = [FxGripMLCachedTestImageGenerator.alloc initWithAPIManager:(id _Nonnull)nil];
+	self.generator.suppliedCache = [FxGripFrameData new];
+	self.backend = [FxGripMLGenStubBackend new];
+	self.generator.inferenceBackend = self.backend;
+	self.destination = [FxImageTile stubTileWithPixelBounds:(FxRect){ 0, 0, 8, 8 } pixelFormat:kCVPixelFormatType_64RGBAHalf device:device];
+	self.backend.stagedResult = [FxGripInferenceResult resultWithOutputs:@{ @"image": [self.destination metalTextureForDevice:device] }];
+}
+
+- (void)render
+{
+	NSError *error = nil;
+	XCTAssertTrue([self.generator renderMLFromSourceTile:nil toDestinationTile:self.destination atTime:FxGripMLGenTestTime() error:&error], @"%@", error);
+}
+
+/*! @abstract Other generator inputs at a cached frame run the model again. */
+- (void)testOtherGeneratorInputsRunTheModelAgain
+{
+	self.generator.stagedInputs = @{ @"prompt": @"a sunset" };
+	[self render];
+	[self render];
+	XCTAssertEqual(self.backend.runCount, 1u, @"the same inputs are served from the cache");
+
+	self.generator.stagedInputs = @{ @"prompt": @"a sunrise" };
+	Matrix44Data proxy = { { 0.5, 0, 0, 0 }, { 0, 0.5, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, 0, 1 } };
+	self.destination.pixelTransform = [[FxMatrix44 alloc] initWithMatrix44Data:proxy];
+	[self render];
+	XCTAssertEqual(self.backend.lastRequest.pixelScale.x, 0.5f);
+	XCTAssertEqual(self.backend.runCount, 2u);
+	XCTAssertEqualObjects([self.backend.lastRequest inputForKey:@"prompt"], @"a sunrise");
+}
+
+/*! @abstract A generator without inputs keeps the signature its saved cache holds. */
+- (void)testNoGeneratorInputsKeepTheInheritedSignature
+{
+	XCTAssertEqualObjects([self.generator cacheSignatureForParametersAtTime:FxGripMLGenTestTime()], @"gen-stub|m0()");
 }
 
 @end

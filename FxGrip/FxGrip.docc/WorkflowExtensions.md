@@ -55,8 +55,15 @@ kProPlugPlugInX_WorkflowProperty: @{
     @"undo":             @YES,   // one undo group per applied document
     @"keyframes":        @YES,   // apply keyframe animations
     @"broadcastLifetime": @60,   // seconds a broadcast stays in the inbox; 0 → the sender clears it
+    @"folder":           @"Example/Link", // a mailbox folder in place of the App Group's
+    @"statusParameterID": @7,    // a Status parameter that shows the link's state
 }
 ```
+
+A message carries an FCPXML document or a preset. The extension sends a preset with the client's
+`sendPreset:toInstance:error:`, and the relay applies it through ``FxGripPresetsAPI_v1-class``, which
+refuses a preset of another plug-in. `presetHandler` vets presets as `documentHandler` vets
+documents.
 
 A `documentHandler` block vets each document before it applies; answering NO leaves the message in
 place. `publishCaptureNamed:options:error:` captures the effect and drops the document in the
@@ -66,14 +73,36 @@ outbox for the extension.
 
 ``FxGripWorkflowRelay/status`` is the capability indicator a Status control shows:
 
-- `FxGripWorkflowLinkStatusUnavailable` → the process has no App Group container; the plug-in's
-  extension carries no `com.apple.security.application-groups` entitlement.
+- `FxGripWorkflowLinkStatusUnavailable` → the process has no App Group container, and the settings
+  name no folder; the plug-in's extension carries no `com.apple.security.application-groups`
+  entitlement.
 - `FxGripWorkflowLinkStatusIdle` → the mailbox exists and no extension has reported itself
   within the presence window.
 - `FxGripWorkflowLinkStatusConnected` → an extension refreshed its presence record recently.
 
 ``FxGripWorkflowRelayStatusChangedName`` is posted on the effect's notifier when the status moves,
-and `statusDescription` is the sentence to show.
+and `statusDescription` is the sentence to show. With `statusParameterID` in the settings the relay
+writes both to a Status parameter itself: gray without a mailbox, yellow while no extension is
+present, and green while one is. It writes out of band on the main queue, and only when the
+parameter shows something else.
+
+## A companion without an App Group
+
+A tool or a companion of another host has no App Group in common with the plug-in. The `folder`
+setting names a mailbox folder instead: an absolute path, or a path relative to the plug-in's
+Application Support folder. A sandboxed plug-in has that folder in its container, so a tool outside
+the sandbox opens the mailbox there:
+
+```objc
+NSString *path = @"~/Library/Containers/com.example.Grip.XPC/Data/Library/Application Support/Example/Link";
+NSURL *root = [NSURL fileURLWithPath:path.stringByExpandingTildeInPath isDirectory:YES];
+FxGripWorkflowClient *client = [[FxGripWorkflowClient alloc]
+    initWithMailbox:[[FxGripWorkflowMailbox alloc] initWithRootURL:root]];
+[client start];
+```
+
+macOS asks the user before one application reads another's container. Final Cut Pro's own workflow
+extensions are sandboxed and use the App Group.
 
 ## Entitlements
 
@@ -89,6 +118,7 @@ with the extension target's build settings.
 - ``FxGripWorkflowRelay``
 - ``FxGripWorkflowLinkStatus``
 - ``FxGripWorkflowDocumentHandler``
+- ``FxGripWorkflowPresetHandler``
 - ``kProPlugPlugInX_WorkflowProperty``
 
 ### The mailbox

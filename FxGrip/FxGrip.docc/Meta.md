@@ -21,6 +21,9 @@ The extension owns the manager's lifecycle across the effect lifecycle:
   momentary reset value.
 - Flush → persists the manager to the custom parameter.
 
+An effect keeps its meta when it finds its registration record. Without one, as in a test, FxGrip logs a
+line at the first write; <doc:Registration> tells how a test gives the record.
+
 ## Seeding and merge
 
 As each parameter registers, the extension transfers the configuration's tags, meta entries,

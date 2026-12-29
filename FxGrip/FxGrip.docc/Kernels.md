@@ -43,9 +43,14 @@ framework binds each global by its role:
   scalar type.
 - One `ConstantBuffer<GripTile>` → the tile, found by its struct name. The kernel may omit it.
 - A `Texture2D<float4>` whose name matches an image or gradient parameter's `key` → that
-  parameter's image. One whose name matches a declared frame's `key` → that frame. Every other `Texture2D<float4>` → the source images in declaration order.
+  parameter's image. One whose name matches a declared frame's `key` → that frame, and a
+  `Texture2D<float4> trail[16]` takes the frames of an offset that is an array. One named under
+  `textures` → the texture the effect makes. Every other `Texture2D<float4>` → the source images in declaration order.
 - Exactly one `RWTexture2D<float4>` → the destination tile.
-- A `SamplerState` → bilinear filtering with clamp-to-edge addressing.
+- A `StructuredBuffer<T>` named under `buffers` → the bytes the effect sets. A `float2` element takes 8
+  bytes there, and a `float3` 12.
+- A `SamplerState` → bilinear filtering with clamp-to-edge addressing. `sampler: { address: "clampToZero" }`
+  in the metadata reads transparent black outside a texture instead, and `"repeat"` repeats the texture.
 - A `[SpecializationConstant]` whose name matches a record with `constant: true` → that
   parameter's value, set as the Metal function constant at the JSON index. Slang restricts a
   specialization constant to a scalar, so a constant record has one component: integer, toggle,
@@ -78,13 +83,21 @@ the tile, and the kernel returns early outside it through `gripInsideTile`.
 - `gripRect(imagePixel, corner, oppositeCorner)`, `gripCircle(imagePixel, center, radius)`, and
   `gripEllipse(imagePixel, center, radii)` → the part of the pixel the shape covers, from 0 through
   1 (see "Shapes" in <doc:Shaders>).
+- `gripStraight(color)`, `gripPremultiplied(color)`, `gripSampleCubic(texture, texCoord)`, and
+  `gripLevels(color, uniforms.levels)` → the functions of "Colors and sampling" in <doc:Shaders>.
 - `gripTexCoord(tile, index, imagePixel)` → the normalized coordinate in texture `index` of the
   destination pixel. `index` is the texture's binding index, which `slangc` assigns in declaration
   order across every texture global, the destination included.
 
 Through `gripImagePixel`, `gripImageCoord`, `gripTexCoord`, `pixelUnits`, and `pixelScale` keep the meaning they
 have in the fragment path (see "Coordinates and pixel transforms" in <doc:Shaders>). `gripTexCoord`
-follows the image the metadata places (see "Placing an image" in <doc:Shaders>).
+follows the image the metadata places (see "Placing an image" in <doc:Shaders>). `GripTile` has a map
+for each index below 16. The elements of an array of frames share the map of the first.
+
+The other parts of the metadata serve a kernel as they serve a fragment function: array and composed
+values, values that describe an image, the margin and the size of the output, and the mask.
+``FxGripShaderEffect/prepareShaderValues:destinationImage:sourceImages:pluginCoder:atTime:error:`` runs
+before each tile. Kernels share code through Slang's own `import`.
 
 ### The worked example
 
@@ -234,6 +247,7 @@ Compile and binding failures are cached with the library or state they belong to
 - ``FxGripKernelLayout``
 - ``FxGripKernelMember``
 - ``FxGripKernelTexture``
+- ``FxGripKernelBuffer``
 - ``FxGripKernelSampler``
 - ``FxGripKernelConstant``
 - ``FxGripKernelScalarType``

@@ -156,6 +156,31 @@ FxRect FxGripPixelBoundsForImageRect(CGRect imageRect, FxMatrix44 *transform)
 	return [self metalTextureForDevice:self.device];
 }
 
+- (BOOL)firstRowIsTop
+{
+	if (self.imageOrigin == kFxImageOrigin_TOP_LEFT) {
+		return YES;
+	}
+	FxMatrix44 *transform = self.pixelTransform;
+	if (transform == nil) {
+		return NO;
+	}
+	const FxPoint2D origin = [transform transform2DPoint:(FxPoint2D){ 0.0, 0.0 }];
+	const FxPoint2D right = [transform transform2DPoint:(FxPoint2D){ 1.0, 0.0 }];
+	const FxPoint2D up = [transform transform2DPoint:(FxPoint2D){ 0.0, 1.0 }];
+	return (right.x - origin.x) * (up.y - origin.y) - (right.y - origin.y) * (up.x - origin.x) < 0.0;
+}
+
+- (nullable CIImage *)fxg_CIImage
+{
+	IOSurfaceRef surface = (__bridge IOSurfaceRef)self.ioSurface;
+	CIImage *image = surface != NULL ? [CIImage imageWithIOSurface:surface] : nil;
+	if (self.firstRowIsTop) {
+		return image;
+	}
+	return [image imageByApplyingCGOrientation:kCGImagePropertyOrientationDownMirrored];
+}
+
 - (CGPoint)imagePointFromPixelPoint:(CGPoint)pixelPoint
 {
 	return [self.inversePixelTransform transform2DPoint:pixelPoint];

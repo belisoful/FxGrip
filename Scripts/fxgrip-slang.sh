@@ -100,6 +100,11 @@ cd "$kernel_dir"
 	-target metal -entry "$entry" -stage compute -line-directive-mode standard \
 	-reflection-json "$output_dir/$base.json" -o "$output_dir/$base.metal"
 
+# slangc names the module by the -I path in its #line directives; only the file name stays.
+escaped_dir="$(printf '%s' "$module_dir" | sed 's/[][\\.*^$|]/\\&/g')"
+sed "s|^\\(#line [0-9]* \"\\)$escaped_dir/|\\1|" "$output_dir/$base.metal" > "$output_dir/$base.metal.tmp"
+mv "$output_dir/$base.metal.tmp" "$output_dir/$base.metal"
+
 if [[ "$copy_source" == "yes" && "$kernel_dir" != "$output_dir" ]]; then
 	cp "$kernel_name" "$output_dir/$base.slang"
 fi

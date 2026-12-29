@@ -13,6 +13,7 @@
 
 #import "FxGripEffectHost.h"
 #import "FxGripTileableEffect+Notifications.h"
+#import "FxGripTileableEffect+Parameters.h"
 #import "FxGripParameter.h"
 #import "NSDictionary+FxGripTileableEffect.h"
 #import <BEFoundation/NSPriorityNotificationCenter.h>
@@ -80,4 +81,39 @@ FxParameterType FxGripHostParameterType(id<FxGripEffectHost> _Nullable host, FxP
 	}
 	NSDictionary *configuration = FxGripHostConfigurationForParameter(host, parameterID);
 	return configuration ? configuration.parameterType : FxParameterType_None;
+}
+
+Class _Nullable FxGripHostParameterClass(id<FxGripEffectHost> _Nullable host, FxParameterId parameterID)
+{
+	if (host == nil || parameterID == 0) {
+		return Nil;
+	}
+	if ([host respondsToSelector:@selector(objectAtIndexedSubscript:)]) {
+		NSObject *parameter = (NSObject *)[host objectAtIndexedSubscript:(NSInteger)parameterID];
+		if (parameter != nil) {
+			return parameter.class;
+		}
+	}
+	if (![host respondsToSelector:@selector(parameterClassWithType:)]) {
+		return Nil;
+	}
+	return [(FxGripTileableEffect *)host parameterClassWithType:FxGripHostParameterType(host, parameterID)];
+}
+
+FxParameterType FxGripHostParameterControlType(id<FxGripEffectHost> _Nullable host, FxParameterId parameterID)
+{
+	FxParameterType type = FxGripHostParameterType(host, parameterID);
+	if (type <= FxParameterType_Group) {
+		return type;
+	}
+	Class parameterClass = FxGripHostParameterClass(host, parameterID);
+	// The root classes have no type of their own.
+	for (Class candidate = parameterClass; candidate != Nil && candidate != FxGripParameter.class
+		 && [candidate isSubclassOfClass:FxGripParameter.class]; candidate = [candidate superclass]) {
+		FxParameterType controlType = [candidate parameterType];
+		if (controlType > FxParameterType_None && controlType <= FxParameterType_Group) {
+			return controlType;
+		}
+	}
+	return type;
 }

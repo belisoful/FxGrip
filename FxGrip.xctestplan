@@ -66,6 +66,22 @@
         "identifier" : "7A5F00000000000000000062",
         "name" : "FxGripWorkflowTests"
       }
+    },
+    {
+      "parallelizable" : true,
+      "target" : {
+        "containerPath" : "container:FxGrip.xcodeproj",
+        "identifier" : "7A6000000000000000000062",
+        "name" : "FxGripOfxAdapterTests"
+      }
+    },
+    {
+      "parallelizable" : true,
+      "target" : {
+        "containerPath" : "container:FxGrip.xcodeproj",
+        "identifier" : "7A6100000000000000000062",
+        "name" : "FxGripAEAdapterTests"
+      }
     }
   ],
   "version" : 1

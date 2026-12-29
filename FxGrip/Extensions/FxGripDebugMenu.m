@@ -18,6 +18,7 @@
 #import "FxGripAPINotifications.h"
 #import "FxGripParameterFlags.h"
 #import "FxGripPluginInfo.h"
+#import "FxGripLicensing.h"
 #import "NSDictionary+FxGripTileableEffect.h"
 #import <BEFoundation/NSNotification+MutableUserInfo.h>
 
@@ -33,6 +34,9 @@ typedef NS_ENUM(NSUInteger, FxGripDebugCommand) {
 	FxGripDebugCommand_ToggleAll,
 	FxGripDebugCommand_ToggleActivatorValue,
 	FxGripDebugCommand_RemoveDebug,
+	FxGripDebugCommand_LicenseOfProvider,
+	// The license commands follow in the order of FxGripLicenseStatus.
+	FxGripDebugCommand_LicenseStatus = 100,
 };
 
 static NSString *const FxGripDebugLayoutLabelKey = @"label";
@@ -67,6 +71,11 @@ NSString*	const _Nonnull FxGripDebugMenuExtensionKey = @"FxGripDebugMenu";
 		return FxGripExtensionDefaultPriority + 2;
 	}
 	return [super ncPriority:aName];
+}
+
+- (nullable FxGripLicensing *)licensing
+{
+	return self.effect.effectBase.licensing;
 }
 
 // The effect owns the debug gate so a plugin's compiled override, not just the Info.plist,
@@ -297,7 +306,12 @@ NSString*	const _Nonnull FxGripDebugMenuExtensionKey = @"FxGripDebugMenu";
 	if (![self.effect.apiManager.paramGetAPIv6 getIntValue:&selection fromParameter:paramID atTime:time])
 		return NO;
 
-	switch([self commandForSelection:selection]) {
+	FxGripDebugCommand command = [self commandForSelection:selection];
+	if (command > FxGripDebugCommand_LicenseStatus) {
+		[self.licensing setDebugStatus:@(command - FxGripDebugCommand_LicenseStatus)];
+		return YES;
+	}
+	switch (command) {
 		case FxGripDebugCommand_None:
 		case FxGripDebugCommand_Main:
 			break;
@@ -349,6 +363,11 @@ NSString*	const _Nonnull FxGripDebugMenuExtensionKey = @"FxGripDebugMenu";
 					return NO;
 			}
 			break;
+		case FxGripDebugCommand_LicenseOfProvider:
+			[self.licensing setDebugStatus:nil];
+			break;
+		case FxGripDebugCommand_LicenseStatus:
+			break;
 		case FxGripDebugCommand_RemoveDebug:
 			if (self.hasDebugMenu) {
 				if (self.isDebugUnhiding && ![self debugUnhide:NO]) {
@@ -395,6 +414,17 @@ NSString*	const _Nonnull FxGripDebugMenuExtensionKey = @"FxGripDebugMenu";
 	}
 	row(@"-", FxGripDebugCommand_None);
 	row(@"FxGrip::DebugMenu::ToggleDebugMenu", FxGripDebugCommand_ToggleActivatorValue);
+#if DEBUG
+	if (self.licensing != nil) {
+		// Only a DEBUG build of FxGrip can hold a status, so only it has the rows.
+		row(@"-", FxGripDebugCommand_None);
+		row(@"License: Provider's Status", FxGripDebugCommand_LicenseOfProvider);
+		row(@"License: Licensed", FxGripDebugCommand_LicenseStatus + (NSInteger)FxGripLicenseStatusLicensed);
+		row(@"License: Trial", FxGripDebugCommand_LicenseStatus + (NSInteger)FxGripLicenseStatusTrial);
+		row(@"License: Expired", FxGripDebugCommand_LicenseStatus + (NSInteger)FxGripLicenseStatusExpired);
+		row(@"License: Unlicensed", FxGripDebugCommand_LicenseStatus + (NSInteger)FxGripLicenseStatusUnlicensed);
+	}
+#endif
 	row(@"-", FxGripDebugCommand_None);
 	row(@"FxGrip::DebugMenu::RemoveDebugMenu", FxGripDebugCommand_RemoveDebug);
 

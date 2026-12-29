@@ -14,6 +14,7 @@
 #import <FxGrip/FxGripSceneKitBackend.h>
 #import <FxGrip/FxGripSceneKitPhysicsBackend.h>
 #import <FxGrip/FxGripPhysicsSimulationStore.h>
+#import <FxGrip/FxGripPhysicsBake.h>
 #import <FxGrip/FxGripParticleInteraction.h>
 #import <FxGrip/SCNParticleSystem+FxGripInteraction.h>
 #import <FxGrip/SCNScene+FxGripInteraction.h>
@@ -605,6 +606,52 @@
 
 @end
 
+/*! Records what the layer hook receives, and states a start and a signature. */
+@interface FxGripSceneKitLayerEffect : FxGripSceneKitEffect
+@property (nonatomic, strong, nullable) SCNNode *layerNode;
+@property (nonatomic, strong, nullable) SCNScene *scene;
+@property (nonatomic, assign) CGSize size;
+@property (nonatomic, assign) CGSize signedSize;
+@property (nonatomic, assign) CMTime start;
+@property (nonatomic, copy, nullable) NSString *signature;
+@end
+
+@implementation FxGripSceneKitLayerEffect
+
+- (CMTime)inputStartTime { return self.start; }
+
+- (nullable NSString *)simulationSignatureFromCoder:(NSCoder *)coder layerSize:(CGSize)layerSize
+{
+	self.signedSize = layerSize;
+	return self.signature;
+}
+
+- (void)updateLayerContents:(SCNNode *)layerNode inScene:(SCNScene *)scene size:(CGSize)size fromCoder:(NSCoder *)coder atTime:(CMTime)renderTime
+{
+	self.layerNode = layerNode;
+	self.scene = scene;
+	self.size = size;
+	scene.physicsWorld.gravity = [layerNode convertVector:SCNVector3Make(0.0, -size.height, 0.0) toNode:nil];
+}
+
+@end
+
+@interface FxGripSceneKitBakingEffect : FxGripSceneKitEffect
+@end
+
+@implementation FxGripSceneKitBakingEffect
+
+- (instancetype)initWithAPIManager:(id<PROAPIAccessing>)apiManager
+{
+	self = [super initWithAPIManager:apiManager];
+	if (self != nil) {
+		self.physicsBakeEnabled = YES;
+	}
+	return self;
+}
+
+@end
+
 #pragma mark - A filter's tiles, as Motion hands them over
 
 /*! The matrices of a layer that is turned, tilted and moved, seen by a camera one project pixel from each texel of a 64 by 64 frame. */
@@ -882,6 +929,94 @@ static simd_float4 FxGripTexelAtPixel(FxImageTile *tile, int x, int y, id<MTLDev
 			XCTAssertEqual(simd_reduce_max(texel), 0.0f, @"counting %d pixel %d %d", counting, clear[index][0], clear[index][1]);
 		}
 	}
+}
+
+#pragma mark Contents placed by the picture
+
+/*! @abstract The layer hook gets a node at the picture's center and the picture's size at any render resolution. */
+- (void)testTheLayerHookGetsThePicturesCenterAndSize
+{
+	XCTSkipIf(self.device == nil, @"No Metal device.");
+	FxGripSceneKitLayerEffect *effect = [FxGripSceneKitLayerEffect.alloc initWithAPIManager:(id _Nonnull)nil];
+	for (NSNumber *resolution in @[ @1.0, @0.5 ]) {
+		Matrix44Data pixels = { { resolution.doubleValue, 0, 0, 0 }, { 0, resolution.doubleValue, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, 0, 1 } };
+		FxMatrix44 *transform = [[FxMatrix44 alloc] initWithMatrix44Data:pixels];
+		const int side = (int)(64 * resolution.doubleValue);
+		FxImageTile *tile = [FxImageTile stubTileWithPixelBounds:((FxRect){ 0, 0, side, side / 2 })
+													 pixelFormat:kCVPixelFormatType_128RGBAFloat
+														  device:self.device];
+		tile.pixelTransform = transform;
+		tile.inversePixelTransform = [[FxMatrix44 alloc] initWithInverseOfFxMatrix:transform];
+		SCNScene *scene = [effect buildSceneWithCoder:[self straightCameraWithLayerAtX:10.0 y:20.0] sourceTile:tile atTime:kCMTimeZero pointOfView:NULL];
+		XCTAssertEqualWithAccuracy(effect.size.width, 64.0, 1.0e-6);
+		XCTAssertEqualWithAccuracy(effect.size.height, 32.0, 1.0e-6);
+		XCTAssertEqualWithAccuracy(effect.layerNode.simdPosition.x, 10.0f + 32.0f, 1.0e-4f);
+		XCTAssertEqualWithAccuracy(effect.layerNode.simdPosition.y, 20.0f + 16.0f, 1.0e-4f);
+		XCTAssertEqual(effect.layerNode.parentNode, scene.rootNode);
+		XCTAssertEqual(effect.scene, scene);
+		XCTAssertEqualWithAccuracy(scene.physicsWorld.gravity.y, -32.0, 1.0e-4);
+		XCTAssertTrue(CGSizeEqualToSize(effect.signedSize, effect.size), @"the simulation's name sees the same size");
+	}
+	effect.layerNode = nil;
+	[effect buildSceneWithCoder:[self straightCameraWithLayerAtX:0.0 y:0.0] sourceTile:nil atTime:kCMTimeZero pointOfView:NULL];
+	XCTAssertNil(effect.layerNode, @"without a source there is no picture");
+	XCTAssertTrue(CGSizeEqualToSize(effect.signedSize, CGSizeZero));
+}
+
+/*! @abstract A tile that covers the canvas around a smaller layer gives the layer's own center and size. */
+- (void)testTheLayerHookGetsTheLayerInsideALargerTile
+{
+	XCTSkipIf(self.device == nil, @"No Metal device.");
+	FxGripSceneKitLayerEffect *effect = [FxGripSceneKitLayerEffect.alloc initWithAPIManager:(id _Nonnull)nil];
+	// The layer covers the upper right quarter of the canvas, and its origin is its center.
+	Matrix44Data pixels = { { 1, 0, 0, 48 }, { 0, 1, 0, 24 }, { 0, 0, 1, 0 }, { 0, 0, 0, 1 } };
+	FxMatrix44 *transform = [[FxMatrix44 alloc] initWithMatrix44Data:pixels];
+	FxImageTile *tile = [FxImageTile stubTileWithPixelBounds:((FxRect){ 0, 0, 64, 32 })
+												 pixelFormat:kCVPixelFormatType_128RGBAFloat
+													  device:self.device];
+	tile.imagePixelBounds = (FxRect){ 32, 16, 64, 32 };
+	tile.pixelTransform = transform;
+	tile.inversePixelTransform = [[FxMatrix44 alloc] initWithInverseOfFxMatrix:transform];
+	[effect buildSceneWithCoder:[self straightCameraWithLayerAtX:10.0 y:20.0] sourceTile:tile atTime:kCMTimeZero pointOfView:NULL];
+	XCTAssertEqualWithAccuracy(effect.size.width, 32.0, 1.0e-6);
+	XCTAssertEqualWithAccuracy(effect.size.height, 16.0, 1.0e-6);
+	XCTAssertEqualWithAccuracy(effect.layerNode.simdPosition.x, 10.0f, 1.0e-4f);
+	XCTAssertEqualWithAccuracy(effect.layerNode.simdPosition.y, 20.0f, 1.0e-4f);
+}
+
+#pragma mark The simulation a frame belongs to
+
+/*! @abstract The frame carries the input's start less the preroll, and the scene takes it with the signature. */
+- (void)testTheSceneTakesTheInputsStartAndTheSignature
+{
+	FxGripSceneKitLayerEffect *effect = [FxGripSceneKitLayerEffect.alloc initWithAPIManager:(id _Nonnull)nil];
+	effect.start = CMTimeMake(7200, 1);
+	effect.simulationPreroll = 4.0;
+	SCNScene *(^build)(void) = ^{
+		NSKeyedArchiver *archiver = [[NSKeyedArchiver alloc] initRequiringSecureCoding:NO];
+		XCTAssertTrue([effect pluginCoder:archiver atTime:CMTimeMake(7201, 1) quality:kFxQuality_HIGH error:NULL]);
+		[archiver finishEncoding];
+		NSKeyedUnarchiver *decoder = [[NSKeyedUnarchiver alloc] initForReadingFromData:archiver.encodedData error:nil];
+		decoder.requiresSecureCoding = NO;
+		return [effect buildSceneWithCoder:decoder sourceTile:nil atTime:CMTimeMake(7201, 1) pointOfView:NULL];
+	};
+	SCNScene *scene = build();
+	XCTAssertNil(scene.fxg_simulationStartTime);
+	XCTAssertNil(scene.fxg_simulationSignature);
+
+	effect.simulationStartsAtInput = YES;
+	effect.signature = @"gravity 2";
+	scene = build();
+	XCTAssertEqualObjects(scene.fxg_simulationStartTime, @7196.0);
+	XCTAssertEqualObjects(scene.fxg_simulationSignature, @"gravity 2");
+}
+
+/*! @abstract The bake flag set in an initializer loads the extension and the physics backend. */
+- (void)testTheBakeFlagSetInAnInitializerTakesEffect
+{
+	FxGripSceneKitBakingEffect *effect = [FxGripSceneKitBakingEffect.alloc initWithAPIManager:(id _Nonnull)nil];
+	XCTAssertTrue(effect.hasPhysicsBake);
+	XCTAssertEqualObjects(effect.spaceBackend.backendIdentifier, @"scenekit-metal-physics");
 }
 
 @end

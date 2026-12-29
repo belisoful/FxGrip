@@ -128,6 +128,9 @@ needs it sets `RealityRenderer.lighting` in the apply hook instead.
 A plugin builds its frame imperatively, in `updateSceneContents(_:root:camera:from:at:cameraMotion:)`,
 reading the parameters it encoded during the capture pass.
 
+`updateLayerContents(_:size:from:at:)` places entities by the picture. It passes an empty entity at the
+picture's center and the picture's size in that entity's units.
+
 A plugin that already holds an authored entity returns it from `sceneTemplateEntity(at:)` instead.
 FxGrip clones it into every frame. The SceneKit engine archives its template into plugin state,
 because `SCNNode` conforms to `NSSecureCoding`. A RealityKit `Entity` does not, so the template is
@@ -169,11 +172,17 @@ Two modes, the same pair the SceneKit engine offers, through the same engine-neu
 - session cache → memoize each step's poses and replay a cached step without simulating. Replay
   switches each body to kinematic, which RealityKit leaves exactly where it is put.
 
-The store is keyed by entity name, so a plugin names the bodies it wants cached and an unnamed body
-is skipped.
+The store is keyed by entity name. A frame with a dynamic body whose name is missing or shared
+simulates every time, so a plugin names each body it wants cached.
+
+A frame can carry the start and the signature of its own simulation. The effect sets them from
+`simulationStartsAtInput`, `simulationPreroll` and `simulationSignature(from:layerSize:)` of `FxGripSpaceEffect`,
+and the store keeps the steps of each signature apart. The particle systems of the frame start at the
+same time.
 
 Setting `physicsBakeEnabled` on the effect upgrades the default driver to the simulating one and
-loads the `FxGripPhysicsBake` extension, which backs the store with the document. The bake reaches
+loads the `FxGripPhysicsBake` extension, which backs the store with the document. `savePhysicsBake()`
+writes the simulated frames to the project. The bake reaches
 the engine through `installPhysicsSimulationStore(_:)`, an engine-neutral seam on `FxGripSpaceEffect`
 that both engines implement, so the extension names no render engine.
 

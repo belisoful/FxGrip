@@ -26,6 +26,24 @@
 #define kFxGripGoogleAnalyticsSelfRemovePredicate 		(@"-GA*")
 
 /*!
+	@protocol	FxGripTelemetrySink
+	@abstract	Receives the events the capture rules accept.
+	@discussion	Introduced in FxGrip 0.1.0. A plug-in adds a sink of its own to ``FxGripGoogleAnalytics``,
+				beside Firebase or in its place. */
+@protocol FxGripTelemetrySink <NSObject>
+
+/*!
+	@method		logEvent:parameters:
+	@abstract	Takes one event.
+	@param		name		The name of the notification that was captured.
+	@param		parameters	`Plugin UUID` and `Plugin Name`, and `Parameter ID` for a changed parameter.
+	@discussion	Introduced in FxGrip 0.1.0. The call comes on the thread the host posts on, so a sink
+				that writes to a file or the network does it on a queue of its own. */
+- (void)logEvent:(nonnull NSString *)name parameters:(nonnull NSDictionary<NSString *, id> *)parameters;
+
+@end
+
+/*!
 	@class		FxGripGoogleAnalytics
 	@abstract	The extension that captures effect notifications and logs them as Google Analytics events.
 	@discussion	Introduced in FxGrip 0.1.0. The extension holds a list of capture rules and a latch
@@ -40,9 +58,18 @@
 /*!
 	@property	measurementID
 	@abstract	The Google Analytics measurement identifier the logger sends events under.
-	@discussion	Introduced in FxGrip 0.1.0. A nil value disables logging while the extension keeps
-				evaluating rules and updating the latch. */
+	@discussion	Introduced in FxGrip 0.1.0. extInit: takes the identifier from the plug-in's record when
+				none is set. A nil value keeps the events from Firebase. The sinks receive them still. */
 @property (readwrite, copy) NSString * _Nullable measurementID;
+
+/*! The sinks that receive the events beside Firebase, in the order they were added. */
+@property (readonly, copy, nonnull) NSArray<id<FxGripTelemetrySink>> *sinks;
+
+/*! Adds a sink. The extension keeps it. A sink that is there already is not added again. */
+- (void)addSink:(nonnull id<FxGripTelemetrySink>)sink;
+
+/*! Removes a sink. A sink that is not there is ignored. */
+- (void)removeSink:(nonnull id<FxGripTelemetrySink>)sink;
 
 /*!
 	@property eventLatchInterval
@@ -54,6 +81,43 @@
 		changed parameter ID when the notification carries one, so each control counts once per
 		interaction. A value of 0 or less disables the latch and logs every event. Default is 0.5. */
 @property (readwrite, nonatomic) NSTimeInterval eventLatchInterval;
+
+/*!
+	@method		addCaptureEvent:
+	@abstract	Adds a rule that matches the name of a notification, at the default priority.
+	@param		name	The notification name, as addCaptureEvent:priority: takes it.
+	@return		The created rule, for later removal with removeCaptureRule:.
+	@discussion	Introduced in FxGrip 0.1.0. */
+- (nonnull NSPredicate*)addCaptureEvent:(nonnull NSNotificationName)name;
+
+/*!
+	@method		addCaptureEvent:priority:
+	@abstract	Adds a rule that matches the name of a notification, with the outcome in the name.
+	@param		name		The notification name. `*` and `?` are wildcards. A leading `-` denies the event, and a
+							leading `+` or no sign accepts it.
+	@param		priority	The evaluation priority; lower priority values are evaluated first.
+	@return		The created rule, for later removal with removeCaptureRule:.
+	@discussion	Introduced in FxGrip 0.1.0. */
+- (nonnull NSPredicate*)addCaptureEvent:(nonnull NSNotificationName)name priority:(NSInteger)priority;
+
+/*!
+	@method		addCaptureEvent:outcome:
+	@abstract	Adds a rule that matches the name of a notification with a given outcome, at the default priority.
+	@param		name	The notification name. `*` and `?` are wildcards, and a leading sign is a part of the name.
+	@param		outcome	YES to accept the event, NO to deny it.
+	@return		The created rule, for later removal with removeCaptureRule:.
+	@discussion	Introduced in FxGrip 0.1.0. */
+- (nonnull NSPredicate*)addCaptureEvent:(nonnull NSNotificationName)name outcome:(BOOL)outcome;
+
+/*!
+	@method		addCaptureEvent:outcome:priority:
+	@abstract	Adds a rule that matches the name of a notification with a given outcome and priority.
+	@param		name		The notification name. `*` and `?` are wildcards, and a leading sign is a part of the name.
+	@param		outcome		YES to accept the event, NO to deny it.
+	@param		priority	The evaluation priority; lower priority values are evaluated first.
+	@return		The created rule, for later removal with removeCaptureRule:.
+	@discussion	Introduced in FxGrip 0.1.0. */
+- (nonnull NSPredicate*)addCaptureEvent:(nonnull NSNotificationName)name outcome:(BOOL)outcome priority:(NSInteger)priority;
 
 /*!
 	@method		addCaptureRule:outcome:

@@ -41,6 +41,7 @@ FOUNDATION_EXPORT const unsigned char FxGripVersionString[];
 #import <FxGrip/FxGripLicensingProvider.h>
 #import <FxGrip/FxGripLicenseEntitlement.h>
 #import <FxGrip/FxGripLicensing.h>
+#import <FxGrip/FxGripTrialProvider.h>
 #import <FxGrip/FxGripFxFactoryProvider.h>
 #import <FxGrip/FxGripAboutMenu.h>
 #import <FxGrip/FxGripDebugMenu.h>
@@ -77,6 +78,8 @@ FOUNDATION_EXPORT const unsigned char FxGripVersionString[];
 #import <FxGrip/FxGripTileableGenerator.h>
 #import <FxGrip/FxTileImage+FxGrip.h>
 #import <FxGrip/FxGripTextImage.h>
+#import <FxGrip/FxGripTilePixels.h>
+#import <FxGrip/FxGripShutter.h>
 #import <FxGrip/FxGripTimecode.h>
 
 #import <FxGrip/FxGripFCPXMLTime.h>
@@ -170,6 +173,7 @@ FOUNDATION_EXPORT const unsigned char FxGripVersionString[];
 #import <FxGrip/FxGripObjectTrackerOSC.h>
 
 
+#import <FxGrip/FxGripColorWell.h>
 #import <FxGrip/FxGripCustomDataClasses.h>
 #import <FxGrip/FxGripCustomCommonDelegate.h>
 #import <FxGrip/FxGripCustomViewData.h>
@@ -180,8 +184,10 @@ FOUNDATION_EXPORT const unsigned char FxGripVersionString[];
 #import <FxGrip/FxGripCurveEditorView.h>
 #import <FxGrip/FxGripCurveSetEditorView.h>
 #import <FxGrip/FxGripCurveSetData.h>
+#import <FxGrip/FxGripCurveSetParameter.h>
 #import <FxGrip/FxGripFrameData.h>
 #import <FxGrip/FxGripPathData.h>
+#import <FxGrip/FxGripPathDataParameter.h>
 #import <FxGrip/FxGripPathGeometry.h>
 #import <FxGrip/FxGripInterpolatingDictionary.h>
 #import <FxGrip/FxGripMetaManager.h>
@@ -198,6 +204,7 @@ FOUNDATION_EXPORT const unsigned char FxGripVersionString[];
 #import <FxGrip/FxGripInferenceResult.h>
 #import <FxGrip/FxGripInferenceBackend.h>
 #import <FxGrip/FxGripPassthroughBackend.h>
+#import <FxGrip/FxGripBlockBackend.h>
 #import <FxGrip/FxGripMLImageEffect.h>
 #import <FxGrip/FxGripMLVideoEffect.h>
 #import <FxGrip/FxGripMLImageGenerator.h>

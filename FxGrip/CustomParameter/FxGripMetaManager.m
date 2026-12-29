@@ -551,12 +551,12 @@ static NSString * const kFxGripMetaManagerCoderDataKey = @"data";
 /*!
 	@method		saveMeta
 	@abstract	Writes the manager to the host as the InstanceMeta custom parameter value.
-	@discussion	Introduced in FxGrip 0.1.0. Runs only when unsaved. A write that cannot proceed or that
-				throws leaves the manager unsaved for a later flush. The host write runs outside the
+	@discussion	Introduced in FxGrip 0.1.0. Runs only when unsaved. A write that cannot proceed, that
+				the host refuses, or that throws leaves the manager unsaved for a later flush. The host write runs outside the
 				manager's lock: a host can ask the instance for render state while it holds the write,
 				and that request reads the manager. A change made during the write leaves the manager
 				unsaved.
-	@result		YES when nothing needs saving or the write is issued; NO when the setting API is unavailable.
+	@result		YES when nothing needs saving or the host takes the write; NO when the setting API is unavailable or refuses.
 */
 - (BOOL)saveMeta
 {
@@ -576,7 +576,10 @@ static NSString * const kFxGripMetaManagerCoderDataKey = @"data";
 	[_metaLock unlock];
 
 	@try {
-		[api setCustomParameterValue:self toParameter:kFxParameterId_InstanceMeta atTime:kCMTimeZero];
+		if (![api setCustomParameterValue:self toParameter:kFxParameterId_InstanceMeta atTime:kCMTimeZero]) {
+			[self setUnsaved:YES];
+			return NO;
+		}
 	} @catch (NSException *exception) {
 		// A later flush retries the write.
 		[self setUnsaved:YES];

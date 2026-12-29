@@ -45,6 +45,7 @@ Each entry dictionary carries a label and a kind, plus link and gating keys.
 | `FxGripAboutEntryKindKey` | kind string | the row kind; default is a link |
 | `FxGripAboutEntryUrlKey` | string | the primary URL for a link row |
 | `FxGripAboutEntryFallbacksKey` | array of strings | ordered fallback URLs tried when the primary fails |
+| `FxGripAboutEntryDialogTextKey` | string | the text a dialog row shows; default is the menu's warning text |
 | `FxGripAboutEntryDisplayIdKey` | number (`FxParameterId`) | a Bool parameter that gates the row's display |
 
 The kind is one of `FxGripAboutEntryKindLink`, `FxGripAboutEntryKindSeparator`,
@@ -116,6 +117,7 @@ back to the main queue. A successful open posts `FxGripAboutMenuLinkName`.
 
 ### An entry's keys and kinds
 
+- ``FxGripAboutEntryDialogTextKey``
 - ``FxGripAboutEntryDisplayIdKey``
 - ``FxGripAboutEntryFallbacksKey``
 - ``FxGripAboutEntryKindDialog``

@@ -119,7 +119,8 @@ reads. ``FxGripTileableEffect-class`` answers both before it calls the subclass'
 
 The coder method for the source region receives the whole converted tile, so a filter that reads its
 neighbors pads the rectangle by its reach. A region that no coder method or observer changes is
-trimmed to the source image, and is empty when the tile lies beside the source. A shader that samples
+trimmed to the source image, and is empty when the tile lies beside the source. A shader that FxGrip
+renders declares its reach as `margin` or `marginPixels` in its metadata, and FxGrip trims that region too. A shader that samples
 past the edge of a source uses a sampler that clamps to zero to read transparent black there.
 
 ## Compositing onto a tile
@@ -194,7 +195,7 @@ and narrows.
 ### Constants and rounding
 
 - ``kAspectRatio16x9``
-- ``phi``
+- ``kFxGripPhi``
 - ``floorWithError``
 - ``floorWithNearest``
 

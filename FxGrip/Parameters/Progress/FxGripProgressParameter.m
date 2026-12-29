@@ -196,7 +196,6 @@ static const CGFloat kFxGripProgressBarHeight = 8.0;
 	FxGripProgressView *view = [FxGripProgressView.alloc initWithFrame:NSMakeRect(0, 0, 200, 34)];
 	NSDictionary *declared = _data.parameterDefaultValue;
 	if ([declared isKindOfClass:NSDictionary.class]) {
-		// The host pushes the live value after attaching; seed from the declared default.
 		[view updateFromCustomData:[FxGripDictionary dictionaryWithDictionary:declared]];
 	}
 	return view;

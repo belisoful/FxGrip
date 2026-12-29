@@ -26,6 +26,7 @@
 {
 	// Cleared when a rule is added; the capture path re-sorts by priority only while set.
 	BOOL _captureRulesSorted;
+	NSMutableArray<id<FxGripTelemetrySink>> *_sinks;
 }
 @end
 
@@ -43,6 +44,7 @@
 		_captureEvents = NARC_RETAIN(NSMutableArray.new);
 		_captureRulesSorted = YES;
 		_lastEventDates = NARC_RETAIN(NSMutableDictionary.new);
+		_sinks = NARC_RETAIN(NSMutableArray.new);
 		_eventLatchInterval = 0.5;
 		_measurementID = nil;
 	}
@@ -53,9 +55,37 @@
 {
 	NARC_RELEASE(_captureEvents);
 	NARC_RELEASE(_lastEventDates);
+	NARC_RELEASE(_sinks);
 
 	SUPER_DEALLOC();
 }
+
+#pragma mark Sinks
+
+- (NSArray<id<FxGripTelemetrySink>> *)sinks
+{
+	@synchronized (_sinks) {
+		return [_sinks copy];
+	}
+}
+
+- (void)addSink:(nonnull id<FxGripTelemetrySink>)sink
+{
+	@synchronized (_sinks) {
+		if ([_sinks indexOfObjectIdenticalTo:sink] == NSNotFound) {
+			[_sinks addObject:sink];
+		}
+	}
+}
+
+- (void)removeSink:(nonnull id<FxGripTelemetrySink>)sink
+{
+	@synchronized (_sinks) {
+		[_sinks removeObjectIdenticalTo:sink];
+	}
+}
+
+#pragma mark Capture rules
 
 
 /*! @abstract Adds a name-matching capture rule at the default priority. */
@@ -155,6 +185,10 @@
 // argument); a zero-argument extInit is never invoked.
 - (void)extInit:(nonnull NSNotification *)notification
 {
+	if (self.measurementID == nil && self.effect.effectBase.isGoogleAnalyticsInstalled) {
+		self.measurementID = self.effect.effectBase.gaIdentifier;
+	}
+
 	[self addCaptureEvent:FxGripTileableEffectFinishInitialSetupName];
 	[self addCaptureEvent:FxGripTileableEffectAddedToDocumentName];
 	[self addCaptureEvent:FxGripTileableEffectRemovedFromDocumentName];
@@ -216,8 +250,9 @@
 
 	// track aName with UUID, and plugin name.
 	//if anObject is a Parameter, send int, float, bool, color, font, click help, menu item, point, RGB/A, String
-	NSMutableDictionary *parameters = [@{@"Plugin UUID": self.effect.pluginUUID,
-										 @"Plugin Name": self.effect.pluginDisplayName} mutableCopy];
+	NSMutableDictionary *parameters = [NSMutableDictionary dictionary];
+	parameters[@"Plugin UUID"] = self.effect.pluginUUID;
+	parameters[@"Plugin Name"] = self.effect.pluginDisplayName;
 	if (parameterID) {
 		parameters[@"Parameter ID"] = parameterID;
 	}
@@ -260,11 +295,14 @@
 
 /*!
 	@method		logWithName:parameters:
-	@abstract	Logs one event to Firebase Analytics when a measurementID is set.
+	@abstract	Hands one event to the sinks, and to Firebase Analytics when a measurementID is set.
 	@discussion	Introduced in FxGrip 0.1.0. The FIRAnalytics class is resolved by name, so the call is
 				inert when Firebase is absent. */
 - (void)logWithName:(NSString*_Nonnull)eventName parameters:(NSDictionary*)parameters
 {
+	for (id<FxGripTelemetrySink> sink in self.sinks) {
+		[sink logEvent:eventName parameters:parameters.copy];
+	}
 	if (_measurementID) {
 		Class firAnalytics = NSClassFromString(@"FIRAnalytics");
 #pragma clang diagnostic push

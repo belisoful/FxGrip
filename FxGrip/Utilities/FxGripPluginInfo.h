@@ -64,6 +64,20 @@
 // Filled from the Info.plist or the Dynamic Registrar specified by Info.plist
 /*! The registered plug-in list, from the Info.plist or the dynamic registrar. */
 @property (class, strong, readonly) NSArray* _Nullable plugIns; // Info.plist
+
+/*!
+	@property	testRegistrations
+	@abstract	Plug-in records that `plugIns` lists before those of the bundle.
+	@discussion	Introduced in FxGrip 0.1.0. A test bundle has no plug-in list in its Info.plist, so an
+				effect in it finds no record of its own, and keeps no meta, tags, or parameter data. A test
+				sets the record its effect registers, before it creates the effect, and nil when it ends.
+				An effect finds the record by its plug-in UUID, or by its class name:
+
+	```objc
+	FxGripPluginInfo.testRegistrations = @[ [MyEffect registeredPlugInInformation:nil] ];
+	```
+*/
+@property (class, copy) NSArray<NSDictionary<NSString*, id>*>* _Nullable testRegistrations;
 /*! The registered plug-in group list, from the Info.plist or the dynamic registrar. */
 @property (class, strong, readonly) NSArray* _Nullable plugInGroups; // "ProPlugPlugInList" or dynamic registration from Info.plist
 
@@ -104,11 +118,11 @@
 
 /*! YES when a host bundle identifier names Motion: `com.apple.motionapp` or
 	`com.apple.motionappApp`. nil returns NO. Introduced in FxGrip 0.1.0. */
-BOOL FxGripHostBundleIdentifierIsMotion(NSString * _Nullable hostBundleIdentifier);
+FOUNDATION_EXPORT BOOL FxGripHostBundleIdentifierIsMotion(NSString * _Nullable hostBundleIdentifier);
 
 /*! YES when a host bundle identifier names Final Cut Pro: `com.apple.FinalCut` or
 	`com.apple.FinalCutTrial`. nil returns NO. Introduced in FxGrip 0.1.0. */
-BOOL FxGripHostBundleIdentifierIsFinalCutPro(NSString * _Nullable hostBundleIdentifier);
+FOUNDATION_EXPORT BOOL FxGripHostBundleIdentifierIsFinalCutPro(NSString * _Nullable hostBundleIdentifier);
 
 /*!
 	@function	FxGripConnectedHostBundleIdentifier
@@ -119,6 +133,6 @@ BOOL FxGripHostBundleIdentifierIsFinalCutPro(NSString * _Nullable hostBundleIden
 				returns the first identifier it finds. It asks the host nothing.
 	@return		The identifier, or nil before the host connects and in a plug-in that starts its
 				service without one of those delegates. */
-NSString * _Nullable FxGripConnectedHostBundleIdentifier(void);
+FOUNDATION_EXPORT NSString * _Nullable FxGripConnectedHostBundleIdentifier(void);
 
 #endif
