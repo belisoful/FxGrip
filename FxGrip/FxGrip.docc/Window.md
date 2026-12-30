@@ -42,6 +42,10 @@ The parent view can be larger than a fixed-size request. Final Cut Pro 13.0.1 an
 200 x 200 points with a parent view of 222 x 200 that reaches 11 points past the window's right edge.
 A view that fills that parent is stretched and cut off.
 
+Final Cut Pro also gives the parent view the size of the first view in it. A completion that adds its
+own views to the parent adds the largest one first. A view with an empty frame in first place can
+leave the window blank.
+
 ## Closing
 
 - `closeWindow` → asks the host to close the window through `FxRemoteWindowAPI_v3` and returns

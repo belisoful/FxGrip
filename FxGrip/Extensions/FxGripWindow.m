@@ -20,7 +20,7 @@
 
 NSString * const FxGripWindowExtensionKey = @"FxGripWindow";
 
-/*! An invisible view in the host's parent view that reports when it leaves the window. */
+/*! An invisible view in the host's parent view that reports when it leaves the window. It takes no clicks. */
 @interface FxGripWindowWatcher : NSView
 @property (copy, nullable, nonatomic) void (^leftWindowHandler)(FxGripWindowWatcher *watcher);
 @end
@@ -34,6 +34,11 @@ NSString * const FxGripWindowExtensionKey = @"FxGripWindow";
 {
 	NARC_RELEASE(_leftWindowHandler);
 	SUPER_DEALLOC();
+}
+
+- (nullable NSView *)hitTest:(NSPoint)point
+{
+	return nil;
 }
 
 - (void)viewDidMoveToWindow
@@ -111,30 +116,44 @@ NSString * const FxGripWindowExtensionKey = @"FxGripWindow";
 
 /*! Adds the content view to the host's parent view: at the requested size in a fixed-size window, filling the parent
 	in a resizable one. The host can hand out a parent view larger than the request, which also reaches past the
-	window's edge. */
+	window's edge. Final Cut Pro gives its parent view the size of the first view in it, so the content goes below
+	the watcher. */
 - (void)installContentView
 {
 	if (_contentView == nil || _windowParentView == nil) {
 		return;
 	}
-	if (CGSizeEqualToSize(_fixedContentSize, CGSizeZero)) {
-		_contentView.frame = _windowParentView.bounds;
-		_contentView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-	} else {
-		_contentView.frame = NSMakeRect(0.0, 0.0, _fixedContentSize.width, _fixedContentSize.height);
-		_contentView.autoresizingMask = NSViewNotSizable;
+	[self layOutContentView:_contentView];
+	if (_contentView.superview == _windowParentView) {
+		return;
 	}
-	if (_contentView.superview != _windowParentView) {
+	if (_watcher != nil && _watcher.superview == _windowParentView) {
+		[_windowParentView addSubview:_contentView positioned:NSWindowBelow relativeTo:_watcher];
+	} else {
 		[_windowParentView addSubview:_contentView];
+	}
+}
+
+/*! Gives a view the content's place in the parent view: the requested size, or all of a resizable parent. */
+- (void)layOutContentView:(NSView *)view
+{
+	if (CGSizeEqualToSize(_fixedContentSize, CGSizeZero)) {
+		view.frame = _windowParentView.bounds;
+		view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+	} else {
+		view.frame = NSMakeRect(0.0, 0.0, _fixedContentSize.width, _fixedContentSize.height);
+		view.autoresizingMask = NSViewNotSizable;
 	}
 }
 
 #pragma mark The close of the window
 
-/*! Watches the parent view leave its window, which is all a plug-in sees when the user closes it. */
+/*! Watches the parent view leave its window, which is all a plug-in sees when the user closes it. The watcher has the
+	content's size, for the host that takes the parent's size from it when there is no content. */
 - (void)watchParentView
 {
 	if (_watcher.superview == _windowParentView && _windowParentView != nil) {
+		[self layOutContentView:_watcher];
 		return;
 	}
 	[self stopWatching];
@@ -149,6 +168,7 @@ NSString * const FxGripWindowExtensionKey = @"FxGripWindow";
 			[weakSelf watcherDidLeaveWindow:watcher];
 		});
 	};
+	[self layOutContentView:_watcher];
 	[_windowParentView addSubview:_watcher];
 }
 
@@ -185,13 +205,13 @@ NSString * const FxGripWindowExtensionKey = @"FxGripWindow";
 	_windowParentView = retained;
 	_windowPresented = (parentView != nil);
 	_fixedContentSize = fixedContentSize;
-	[self watchParentView];
 	if (_windowPresented) {
 		[self installContentView];
 	}
 	if (completion != NULL) {
 		completion(parentView, error);
 	}
+	[self watchParentView];
 }
 
 - (nullable NSError *)noWindowAPIError

@@ -469,6 +469,72 @@ static NSView *FxGripWindowTestView(void)
 	XCTAssertTrue(NSEqualRects(content.frame, NSMakeRect(0, 0, 500, 400)), @"%@", NSStringFromRect(content.frame));
 }
 
+#pragma mark The first view in the host's parent view
+
+/*! @abstract The content is the first view in the parent, because Final Cut Pro gives the parent the size of that view. */
+- (void)testTheContentIsTheFirstViewInTheParent
+{
+	NSView *parent = FxGripWindowTestView();
+	self.api.stagedParentView = parent;
+	NSView *content = FxGripWindowTestView();
+	self.window.contentView = content;
+
+	[self.window presentWindowOfSize:CGSizeMake(200, 200) completion:nil];
+	XCTAssertEqual(parent.subviews.firstObject, content);
+
+	NSView *swapped = FxGripWindowTestView();
+	self.window.contentView = swapped;
+	XCTAssertEqual(parent.subviews.firstObject, swapped);
+
+	[self.window presentWindowOfSize:CGSizeMake(200, 200) completion:nil];
+	XCTAssertEqual(parent.subviews.firstObject, swapped);
+}
+
+/*! @abstract A view that the completion adds itself is the first view in the parent too. */
+- (void)testAViewAddedByTheCompletionIsTheFirstView
+{
+	NSView *parent = FxGripWindowTestView();
+	self.api.stagedParentView = parent;
+	NSView *added = FxGripWindowTestView();
+
+	[self.window presentWindowOfSize:CGSizeMake(200, 200) completion:^(NSView *parentView, NSError *error) {
+		[parentView addSubview:added];
+	}];
+	XCTAssertEqual(parent.subviews.firstObject, added);
+}
+
+/*! @abstract Without content, no view in the parent is empty and none takes a click. */
+- (void)testAWindowWithoutContentKeepsItsSizeAndItsClicks
+{
+	self.effect.manager.vendsV2 = YES;
+	NSView *parent = FxGripWindowTestView();
+	parent.frame = NSMakeRect(0, 0, 222, 200);
+	self.api.stagedParentView = parent;
+
+	[self.window presentWindowOfSize:CGSizeMake(200, 200) completion:nil];
+	XCTAssertTrue(NSEqualSizes(parent.subviews.firstObject.frame.size, NSMakeSize(200, 200)));
+	XCTAssertEqual([parent hitTest:NSMakePoint(50, 50)], parent);
+
+	[self.window noteWindowClosed];
+	[self.window presentWindowWithMinimumSize:CGSizeMake(200, 100) maximumSize:CGSizeMake(800, 600) completion:nil];
+	[parent setFrameSize:NSMakeSize(500, 400)];
+	XCTAssertTrue(NSEqualSizes(parent.subviews.firstObject.frame.size, NSMakeSize(500, 400)));
+}
+
+/*! @abstract A completion that closes the window leaves nothing in the host's parent view. */
+- (void)testACompletionThatClosesTheWindowLeavesTheParentEmpty
+{
+	NSView *parent = FxGripWindowTestView();
+	self.api.stagedParentView = parent;
+	self.window.contentView = FxGripWindowTestView();
+	__weak FxGripWindow *window = self.window;
+
+	[self.window presentWindowOfSize:CGSizeMake(200, 200) completion:^(NSView *parentView, NSError *error) {
+		[window noteWindowClosed];
+	}];
+	XCTAssertEqual(parent.subviews.count, (NSUInteger)0);
+}
+
 #pragma mark The effect-side accessors
 
 /*! @abstract An effect that installs the window extension resolves it and reports it present. */

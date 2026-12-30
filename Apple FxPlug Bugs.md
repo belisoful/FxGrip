@@ -57,6 +57,7 @@ The oldest SDK available for comparison is 4.3.3. "4.3.3 to 4.3.5" means that th
 | [FXB-033](#fxb-033) | The parameter setting API is missing while an instance joins its document | Motion | 4.3.5 SDK, 4.3.6 host | |
 | [FXB-034](#fxb-034) | Parameters cannot be read while the frames of an analysis arrive | Motion | 4.3.5 SDK, 4.3.6 host | |
 | [FXB-035](#fxb-035) | An effect can be released while one of its callbacks runs | Framework | 4.3.6 | |
+| [FXB-036](#fxb-036) | A plug-in window takes its size from the first view in it | Final Cut Pro | 4.3.5 SDK, 4.3.6 host | |
 
 [Unconfirmed](#unconfirmed) lists behavior that needs a test before it counts as a bug.
 
@@ -206,6 +207,18 @@ The oldest SDK available for comparison is 4.3.3. "4.3.3 to 4.3.5" means that th
 - Reproduce: request a window of 200 x 200 points, and log the parent view's frame in the reply.
 - Workaround: give the view the requested size at the parent's origin, which also centers it in the window. `FxGripWindow` does this for a fixed-size window.
 - Evidence: live tests, 2026-12-27 and 2026-12-28, with one size. The parent view's frame was read in Final Cut Pro. Motion's window is also 222 points wide, and a view at the parent's origin starts 11 points in there too.
+
+### FXB-036
+
+**A plug-in window takes its size from the first view in it**
+
+- Found in: FxPlug SDK 4.3.5, Final Cut Pro 13.0.1 (FxPlug 4.3.6)
+- Fixed in: open
+- Expected: the parent view that `remoteWindowOfSize:reply:` hands out keeps its size and stays in the window, or the header says that its first subview sets its size.
+- Actual: after the reply the parent view gets the size of its first subview. With an empty view in front, the parent is 0 x 0. Its origin can then move from (11, 0) to (222, 21) in a window 222 points wide, and the window looks blank.
+- Reproduce: request a window of 200 x 200 points. In the reply, add a view with an empty frame and then the content. Read the parent view's frame a second later.
+- Workaround: add the content first, and give no view an empty frame. `FxGripWindow` does this.
+- Evidence: live test, 2026-12-29. The parent was 0 x 0 with the empty view in front and 200 x 200 without it, in three of three openings each. Motion is not tested.
 
 ### FXB-029
 
