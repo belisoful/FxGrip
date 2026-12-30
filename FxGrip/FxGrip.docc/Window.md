@@ -46,6 +46,11 @@ Final Cut Pro also gives the parent view the size of the first view in it. A com
 own views to the parent adds the largest one first. A view with an empty frame in first place can
 leave the window blank.
 
+A custom parameter's view can be the content: create it with `createViewForParameterID:`. The host
+redraws only the parameter's view in the inspector. The view in the window adopts
+``FxGripCustomViewDataDelegate`` and redraws in `updateFromCustomData:`, which FxGrip calls for both
+views when the value changes in the inspector or through Undo.
+
 ## Closing
 
 - `closeWindow` → asks the host to close the window through `FxRemoteWindowAPI_v3` and returns

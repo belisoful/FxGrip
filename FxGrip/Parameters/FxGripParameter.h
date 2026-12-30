@@ -588,9 +588,19 @@
 	@abstract   Records the view backing this parameter.
 	@discussion Introduced in FxGrip 0.1.0. The view host attaches the created view (or
 				its retained root, when the returned view wraps it) so the parameter can
-				reach its view for data pushes; nil detaches.
+				reach its view for data pushes; nil detaches every view.
 */
 - (void)attachCustomView:(NSView *_Nullable)view;
+
+/*!
+	@property   customViews
+	@abstract   The attached views that still exist, in no particular order.
+	@discussion Introduced in FxGrip 0.1.0. A parameter has several views when the plug-in shows one in its own
+				window next to the one in the inspector. FxGrip hands each new value to all of them. customView is
+				the view attached last, and the only one the parameter keeps alive. Read the property on the main
+				thread, where a view is released.
+*/
+@property (readonly, nonatomic, nonnull) NSArray<NSView *> *customViews;
 
 /*!
 	@method     viewShowsStoredValue

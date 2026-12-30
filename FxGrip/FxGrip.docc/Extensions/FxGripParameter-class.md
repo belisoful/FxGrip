@@ -13,7 +13,8 @@ description, tags, meta, and declared values.
 A parameter whose configuration sets `customui` vends a view. The host's view host calls
 ``newParameterView`` and hands the result to the host application, then attaches it through
 ``attachCustomView:`` so the parameter can push data to it. The base returns nil from
-``newParameterView``, so a parameter with no custom UI needs no override.
+``newParameterView``, so a parameter with no custom UI needs no override. ``customViews`` lists every
+attached view that still exists.
 
 The returned view is retained, matching the `FxCustomParameterViewHost_v2` contract.
 
@@ -32,6 +33,7 @@ classes behind them.
 
 - ``newParameterView``
 - ``attachCustomView:``
+- ``customViews``
 
 ### Coding a custom value
 

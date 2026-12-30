@@ -188,6 +188,9 @@ BOOL FxGripParameterAddKeyframe(id<FxGripEffectHost> effect, FxParameterId param
 				from the included FxGripParameterLibrary.m.
 */
 @implementation FxGripParameter
+{
+	NSHashTable<NSView *> *_attachedViews;
+}
 
 @synthesize customView;
 
@@ -201,6 +204,7 @@ BOOL FxGripParameterAddKeyframe(id<FxGripEffectHost> effect, FxParameterId param
 		});
 	}
 	NARC_RELEASE(customView);
+	NARC_RELEASE(_attachedViews);
 	SUPER_DEALLOC();
 }
 
@@ -212,6 +216,23 @@ BOOL FxGripParameterAddKeyframe(id<FxGripEffectHost> effect, FxParameterId param
 - (void)attachCustomView:(NSView *_Nullable)view
 {
 	customView = view;
+	@synchronized (self) {
+		if (view == nil) {
+			[_attachedViews removeAllObjects];
+			return;
+		}
+		if (_attachedViews == nil) {
+			_attachedViews = NARC_RETAIN([NSHashTable weakObjectsHashTable]);
+		}
+		[_attachedViews addObject:view];
+	}
+}
+
+- (NSArray<NSView *> *)customViews
+{
+	@synchronized (self) {
+		return _attachedViews.allObjects ?: @[];
+	}
 }
 
 + (BOOL)viewShowsStoredValue

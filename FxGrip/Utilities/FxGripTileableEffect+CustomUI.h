@@ -36,6 +36,8 @@
 	updateFromCustomData: when the parameter changes, when the effect sets the
 	value through the setting API, and with the stored value after the view is
 	created, unless the parameter's class turns that off in viewShowsStoredValue.
+	A parameter with several views, such as one in the inspector and one in the
+	plug-in's window, hands the value to each of them.
 */
 @interface FxGripTileableEffect (CustomUI)
 

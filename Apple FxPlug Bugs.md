@@ -467,6 +467,8 @@ These need a test before they count as bugs. An entry that is confirmed moves up
 - **A String parameter reads wrong after a rename.** In Final Cut Pro, renaming a parameter before other values change in the same pass makes a String parameter return the wrong value. From FxGrip's development notes, version not recorded. To test: rename a parameter and set a String in one pass, and read the String back.
 - **`documentID:error:` gives 0 in Final Cut Pro.** Every instance in a Motion template got 0 in Final Cut Pro 13.0.1 (2026-12-24), where earlier notes describe a separate number for each instance. To test: log the return value together with the ID.
 - **A generator's destination image is the whole frame.** Motion 7.0 gives a generator the full frame in `imagePixelBounds`, and not the rectangle its `destinationImageRect:…` returned (2026-12-24). The header does not say which is right.
+- **FxSimpleColorCorrector's wheel is cut off in the inspector.** The view is always 200 points wide. At the default width of the inspector its column is 192 points in Motion 7.0 and 182 in Final Cut Pro 13.0.1, and the FxGrip port, which had the same fixed width, lost the right edge of the wheel in Motion (2026-12-30). Apple's code was read and not run. To test: show Apple's build in both inspectors at the default width.
+- **FxSimpleColorCorrector's window does not follow the inspector.** Its wheel redraws only after a click in the wheel itself. In the FxGrip port, which had the same logic, the knob in the window stayed in place after an Undo or a change in the inspector, in Motion 7.0 and Final Cut Pro 13.0.1 (2026-12-30). Apple's code was read and not run. To test: open the window in Apple's build and change the color in the inspector.
 
 ## Maintenance
 

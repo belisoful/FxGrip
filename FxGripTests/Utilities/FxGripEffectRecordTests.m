@@ -507,6 +507,53 @@ static NSArray<NSDictionary *> *gRecords = nil;
 	[self runMainQueue];
 }
 
+/*! @abstract The view in the inspector and the one in the plug-in's window both show a new value, from any thread. */
+- (void)testEveryViewOfAParameterShowsANewValue
+{
+	FxGripMemoryHost *host = [self hostWithRecords:@[@{@"id": @1, @"type": kFxParameterType_Switch, @"name": @"S", @"default": @NO}]];
+	NSView *inspector = [host.effect createViewForParameterID:1];
+	NSView *window = [host.effect createViewForParameterID:1];
+	[self runMainQueue];
+	NSSet *views = [NSSet setWithObjects:inspector, window, nil];
+	XCTAssertEqualObjects([NSSet setWithArray:[(FxGripParameter *)host.effect[1] customViews]], views);
+
+	FxGripDictionary *on = [FxGripDictionary dictionaryWithDictionary:@{kCustomAPI_BoolKey: @YES}];
+	FxGripDictionary *off = [FxGripDictionary dictionaryWithDictionary:@{kCustomAPI_BoolKey: @NO}];
+	[host changeValue:on of:1];
+	XCTAssertEqual([self stateOfSwitch:inspector], NSControlStateValueOn);
+	XCTAssertEqual([self stateOfSwitch:window], NSControlStateValueOn);
+
+	dispatch_queue_t queue = dispatch_queue_create("value", DISPATCH_QUEUE_SERIAL);
+	dispatch_async(queue, ^{
+		XCTAssertTrue([host.effect.apiManager.paramSetAPIv5 setCustomParameterValue:off toParameter:1 atTime:kCMTimeZero]);
+	});
+	dispatch_barrier_sync(queue, ^{});
+	[self runMainQueue];
+	XCTAssertEqual([self stateOfSwitch:inspector], NSControlStateValueOff);
+	XCTAssertEqual([self stateOfSwitch:window], NSControlStateValueOff);
+}
+
+/*! @abstract A parameter keeps only its latest view alive, and lists none after it is detached. */
+- (void)testAParameterForgetsAViewThatEnds
+{
+	FxGripMemoryHost *host = [self hostWithRecords:@[@{@"id": @1, @"type": kFxParameterType_Switch, @"name": @"S", @"default": @NO}]];
+	FxGripParameter *parameter = (FxGripParameter *)host.effect[1];
+	XCTAssertEqualObjects(parameter.customViews, @[]);
+	__weak NSView *gone = nil;
+	@autoreleasepool {
+		gone = [host.effect createViewForParameterID:1];
+		(void)[host.effect createViewForParameterID:1];
+		[self runMainQueue];
+	}
+	XCTAssertNil(gone);
+	@autoreleasepool {
+		XCTAssertEqualObjects(parameter.customViews, @[parameter.customView]);
+	}
+	[parameter attachCustomView:nil];
+	XCTAssertNil(parameter.customView);
+	XCTAssertEqualObjects(parameter.customViews, @[]);
+}
+
 /*! @abstract A control whose value is its configuration opens with what the plug-in declares today. */
 - (void)testConfigurationControlsKeepTheirDeclaration
 {

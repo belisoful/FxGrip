@@ -187,6 +187,15 @@ moments:
   capsule, web view, video view, and live image controls turn it off, so a new version of a plug-in
   shows its own titles and pages in an old project.
 
+A parameter can have several views at once, such as one in the inspector and one in the plug-in's
+window (<doc:Window>). Each of them receives the value. A view that reads the parameter while it draws
+sets `needsDisplay` in `updateFromCustomData:`.
+
+The inspector gives a view less width than it asks for when its column is narrower. At the default width of
+the inspector the column is 192 points in Motion 7.0 and 182 in Final Cut Pro 13.0.1. A view with
+`NSViewWidthSizable` in its `autoresizingMask` gets the width of the column and draws to fit its bounds. A
+view without it is cut off.
+
 ## Topics
 
 ### Values

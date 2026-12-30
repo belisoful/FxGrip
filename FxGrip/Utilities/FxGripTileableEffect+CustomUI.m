@@ -87,17 +87,31 @@
 - (void)fxg_showCustomValue:(nullable NSObject<NSSecureCoding, NSCopying> *)value ofParameter:(FxParameterId)parameterID
 {
 	id parameter = value != nil ? self.parameters[@(parameterID)] : nil;
-	NSView<FxGripCustomViewDataDelegate> *view = [parameter respondsToSelector:@selector(customView)] ? (id)[parameter customView] : nil;
-	if (![view respondsToSelector:@selector(updateFromCustomData:)]) {
+	if (![parameter respondsToSelector:@selector(customView)] || [parameter customView] == nil) {
 		return;
 	}
 	if (NSThread.isMainThread) {
-		[view updateFromCustomData:value];
+		[self fxg_updateViewsOfParameter:parameter value:value];
 		return;
 	}
 	dispatch_async(dispatch_get_main_queue(), ^{
-		[view updateFromCustomData:value];
+		[self fxg_updateViewsOfParameter:parameter value:value];
 	});
+}
+
+/*! Hands a value to every view of a parameter, the one in the plug-in's window included. Main thread. */
+- (void)fxg_updateViewsOfParameter:(id)parameter value:(nonnull NSObject<NSSecureCoding, NSCopying> *)value
+{
+	NSView *latest = [parameter customView];
+	NSArray<NSView *> *views = latest != nil ? @[latest] : @[];
+	if ([parameter respondsToSelector:@selector(customViews)]) {
+		views = [parameter customViews];
+	}
+	for (NSView *view in views) {
+		if ([view respondsToSelector:@selector(updateFromCustomData:)]) {
+			[(id<FxGripCustomViewDataDelegate>)view updateFromCustomData:value];
+		}
+	}
 }
 
 @end
