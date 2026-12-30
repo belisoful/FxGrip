@@ -34,6 +34,8 @@ static const UInt32 kFxPlugGroupEndID = 9998;
 @interface FxGripMemoryHost ()
 @property (nonatomic, assign) BOOL endedGroup;
 @property (nonatomic, assign) BOOL isAdding;
+/*! The time the host last told the effect. */
+@property (nonatomic, assign) CMTime currentTime;
 @end
 
 @implementation FxGripMemoryHost
@@ -48,6 +50,8 @@ static const UInt32 kFxPlugGroupEndID = 9998;
 		_paths = [NSMutableDictionary dictionary];
 		_openPaths = [NSMutableSet set];
 		_accepts = YES;
+		_playheadTime = kCMTimeZero;
+		_currentTime = kCMTimeZero;
 	}
 	return self;
 }
@@ -121,7 +125,7 @@ static const UInt32 kFxPlugGroupEndID = 9998;
 	static dispatch_once_t once;
 	dispatch_once(&once, ^{
 		own = @[@protocol(FxParameterCreationAPI_v5), @protocol(FxParameterRetrievalAPI_v6), @protocol(FxParameterSettingAPI_v5), @protocol(FxParameterSettingAPI_v6),
-				@protocol(FxDynamicParameterAPI_v3), @protocol(FxCustomParameterActionAPI_v4), @protocol(FxUndoAPI), @protocol(FxPathAPI_v3)];
+				@protocol(FxDynamicParameterAPI_v3), @protocol(FxCustomParameterActionAPI_v4), @protocol(FxUndoAPI), @protocol(FxPathAPI_v3), @protocol(FxRemoteWindowAPI)];
 	});
 	if (self.isAdding && (protocol_isEqual(protocol, @protocol(FxParameterSettingAPI_v5)) || protocol_isEqual(protocol, @protocol(FxParameterSettingAPI_v6)))) {
 		return nil;
@@ -475,9 +479,18 @@ static const UInt32 kFxPlugGroupEndID = 9998;
 
 #pragma mark - FxCustomParameterActionAPI_v4 and FxUndoAPI
 
-- (CMTime)currentTime { return kCMTimeZero; }
-- (void)startAction:(id)sender { [self.calls addObject:@"start"]; }
+- (void)startAction:(id)sender
+{
+	[self.calls addObject:@"start"];
+	self.currentTime = self.playheadTime;
+}
+
 - (void)endAction:(id)sender { [self.calls addObject:@"end"]; }
+
+- (void)remoteWindowOfSize:(CGSize)contentSize reply:(void (^)(NSView *, NSError *))reply
+{
+	reply(self.windowParentView, nil);
+}
 
 - (BOOL)startUndoGroup:(NSString *)name
 {

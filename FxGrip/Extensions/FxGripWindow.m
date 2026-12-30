@@ -20,6 +20,14 @@
 
 NSString * const FxGripWindowExtensionKey = @"FxGripWindow";
 
+/*! How often an open window looks at the host's time, in seconds. */
+static const NSTimeInterval kFxGripWindowTimeInterval = 0.1;
+
+/*! FxGripTileableEffect+CustomUI.m implements it. */
+@interface FxGripTileableEffect (FxGripWindowValues)
+- (CMTime)fxg_showValuesInView:(nonnull NSView *)container unlessShownAtTime:(CMTime)shownTime;
+@end
+
 /*! An invisible view in the host's parent view that reports when it leaves the window. It takes no clicks. */
 @interface FxGripWindowWatcher : NSView
 @property (copy, nullable, nonatomic) void (^leftWindowHandler)(FxGripWindowWatcher *watcher);
@@ -66,6 +74,8 @@ NSString * const FxGripWindowExtensionKey = @"FxGripWindow";
 	BOOL _windowPresented;
 	CGSize _fixedContentSize;	// zero in a resizable window
 	FxGripWindowWatcher *_watcher;
+	dispatch_source_t _timeSource;
+	CMTime _shownTime;
 }
 
 @synthesize closeHandler = _closeHandler;
@@ -77,6 +87,7 @@ NSString * const FxGripWindowExtensionKey = @"FxGripWindow";
 
 - (void)dealloc
 {
+	[self stopFollowingTime];
 	NARC_RELEASE(_windowParentView);
 	NARC_RELEASE(_contentView);
 	NARC_RELEASE(_closeHandler);
@@ -192,6 +203,45 @@ NSString * const FxGripWindowExtensionKey = @"FxGripWindow";
 	}
 }
 
+#pragma mark The current time
+
+/*! Looks at the host's time while the window is open. No host tells a plug-in that the playhead moved, and the host
+	redraws only the view it asked for itself, the one in the inspector. */
+- (void)followTime
+{
+	if (_timeSource != nil) {
+		return;
+	}
+	_shownTime = kCMTimeInvalid;
+	_timeSource = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
+	const uint64_t interval = (uint64_t)(kFxGripWindowTimeInterval * NSEC_PER_SEC);
+	dispatch_source_set_timer(_timeSource, dispatch_time(DISPATCH_TIME_NOW, (int64_t)interval), interval, interval / 5);
+	__weak typeof(self) weakSelf = self;
+	dispatch_source_set_event_handler(_timeSource, ^{
+		[weakSelf showValuesAtNewTime];
+	});
+	dispatch_resume(_timeSource);
+}
+
+- (void)stopFollowingTime
+{
+	if (_timeSource != nil) {
+		dispatch_source_cancel(_timeSource);
+		NARC_RELEASE(_timeSource);
+		_timeSource = nil;
+	}
+}
+
+/*! Hands the controls in the window their values once the host's time differs from the time they show. */
+- (void)showValuesAtNewTime
+{
+	NSView *parentView = _windowParentView;
+	if (!_windowPresented || parentView == nil) {
+		return;
+	}
+	_shownTime = [self.effect.effectBase fxg_showValuesInView:parentView unlessShownAtTime:_shownTime];
+}
+
 #pragma mark Presentation
 
 /*! The host's window reply: records the parent and the fixed content size, installs the content, and runs the completion. */
@@ -212,6 +262,11 @@ NSString * const FxGripWindowExtensionKey = @"FxGripWindow";
 		completion(parentView, error);
 	}
 	[self watchParentView];
+	if (_windowPresented) {
+		[self followTime];
+	} else {
+		[self stopFollowingTime];
+	}
 }
 
 - (nullable NSError *)noWindowAPIError
@@ -269,6 +324,7 @@ NSString * const FxGripWindowExtensionKey = @"FxGripWindow";
 /*! @abstract Removes the content view and clears the presented state of a window that is closed. */
 - (void)noteWindowClosed
 {
+	[self stopFollowingTime];
 	[self stopWatching];
 	[_contentView removeFromSuperview];
 	NARC_RELEASE(_windowParentView);

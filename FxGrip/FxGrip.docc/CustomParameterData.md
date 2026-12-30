@@ -177,11 +177,12 @@ Four protocols connect a custom value to the objects that present it:
 - ``FxGripCustomViewDataDelegate`` is the protocol a custom parameter view adopts. FxGrip hands it a new value through `updateFromCustomData:`, and the view redraws to match.
 - ``FxGripCustomCommonDelegate`` is the shared base class for delegates that route a view's AppKit control callbacks back to the host parameter. A view receives those callbacks outside the host's managed plugin call stack, so the delegate writes through the out-of-band parameter access API.
 
-No host tells a view about a value. FxGrip calls `updateFromCustomData:` on the main thread at three
+No host tells a view about a value. FxGrip calls `updateFromCustomData:` on the main thread at four
 moments:
 
 - The parameter changes, also through Undo → the value at the time of the change.
 - The effect sets the value through the setting API → the new value.
+- The playhead moves while the parameter has a view in the plug-in's window → the value at the new time.
 - The host has created the view → the stored value. ``FxGripParameter-class/viewShowsStoredValue``
   turns this off for a control whose value is its configuration. The section, divider, banner,
   capsule, web view, video view, and live image controls turn it off, so a new version of a plug-in

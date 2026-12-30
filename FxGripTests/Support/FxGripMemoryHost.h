@@ -39,6 +39,11 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, strong) NSMutableArray<NSString *> *calls;
 /*! NO refuses every value that is set. */
 @property (nonatomic, assign) BOOL accepts;
+/*! The time of the playhead; zero at first. As in Motion for an effect that is not selected, currentTime gives a new
+	one only from the next action on. */
+@property (nonatomic, assign) CMTime playheadTime;
+/*! The parent view of the plug-in's window. The host opens no window without one. */
+@property (nonatomic, strong, nullable) NSView *windowParentView;
 /*! The paths the path protocol answers: arrays of FxVertex values, boxed, by path number. */
 @property (nonatomic, strong) NSMutableDictionary<NSNumber *, NSArray<NSValue *> *> *paths;
 /*! The numbers of the open paths. */

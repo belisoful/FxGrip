@@ -51,6 +51,11 @@ redraws only the parameter's view in the inspector. The view in the window adopt
 ``FxGripCustomViewDataDelegate`` and redraws in `updateFromCustomData:`, which FxGrip calls for both
 views when the value changes in the inspector or through Undo.
 
+No host tells a plug-in that the playhead moved. While the window is open, the extension looks at the
+host's time ten times a second. At a new time, each parameter with a view in the window hands its views the
+value there, so a control in the window follows keyframes. The parameter's class turns this off with
+``FxGripParameter-class/viewShowsStoredValue``.
+
 ## Closing
 
 - `closeWindow` → asks the host to close the window through `FxRemoteWindowAPI_v3` and returns

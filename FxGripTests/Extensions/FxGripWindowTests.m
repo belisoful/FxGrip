@@ -69,6 +69,7 @@ static NSView *FxGripWindowTestView(void)
 @implementation FxGripWindowStubAPIManager
 - (id)remoteWindowAPIv1 { return self.windowAPI; }
 - (id)remoteWindowAPIv2 { return self.vendsV2 ? self.windowAPI : nil; }
+- (id)customParameterActionAPIv4 { return nil; }
 - (id)remoteWindowAPIv3 { return self.vendsV3 ? self.windowAPI : nil; }
 @end
 

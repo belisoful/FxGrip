@@ -58,6 +58,7 @@ The oldest SDK available for comparison is 4.3.3. "4.3.3 to 4.3.5" means that th
 | [FXB-034](#fxb-034) | Parameters cannot be read while the frames of an analysis arrive | Motion | 4.3.5 SDK, 4.3.6 host | |
 | [FXB-035](#fxb-035) | An effect can be released while one of its callbacks runs | Framework | 4.3.6 | |
 | [FXB-036](#fxb-036) | A plug-in window takes its size from the first view in it | Final Cut Pro | 4.3.5 SDK, 4.3.6 host | |
+| [FXB-037](#fxb-037) | The current time is an old one for an effect that is not selected | Motion | 4.3.5 SDK, 4.3.6 host | |
 
 [Unconfirmed](#unconfirmed) lists behavior that needs a test before it counts as a bug.
 
@@ -304,6 +305,18 @@ The oldest SDK available for comparison is 4.3.3. "4.3.3 to 4.3.5" means that th
 - Workaround: hold a reference for the length of the callback.
 - Evidence: a crash report of 2026-12-28, in which a second effect is deallocated inside its own callback.
 
+### FXB-037
+
+**The current time is an old one for an effect that is not selected**
+
+- Found in: FxPlug SDK 4.3.5, Motion 7.0 (FxPlug 4.3.6)
+- Fixed in: open
+- Expected: `currentTime` of `FxCustomParameterActionAPI_v4` gives the time of the playhead, or the header says that it does so only between `startAction:` and `endAction:`. The example in the header reads it before `startAction:`.
+- Actual: outside an action, the time follows the playhead only while the effect is selected. With another effect selected, it stays at the last time from before. Between `startAction:` and `endAction:` it is right in both cases.
+- Reproduce: open a plug-in's window that logs `currentTime` on a timer, without an action. Select another object, and move the playhead.
+- Workaround: read the time between `startAction:` and `endAction:`. `FxGripWindow` does this.
+- Evidence: live test and log, 2026-12-30. The log stayed at 1.5 seconds with the playhead at 0.37 and 1.27 seconds. With an action, it gave both times. Final Cut Pro is not tested without an action and with another clip selected.
+
 ## Headers
 
 ### FXB-009
@@ -468,7 +481,7 @@ These need a test before they count as bugs. An entry that is confirmed moves up
 - **`documentID:error:` gives 0 in Final Cut Pro.** Every instance in a Motion template got 0 in Final Cut Pro 13.0.1 (2026-12-24), where earlier notes describe a separate number for each instance. To test: log the return value together with the ID.
 - **A generator's destination image is the whole frame.** Motion 7.0 gives a generator the full frame in `imagePixelBounds`, and not the rectangle its `destinationImageRect:…` returned (2026-12-24). The header does not say which is right.
 - **FxSimpleColorCorrector's wheel is cut off in the inspector.** The view is always 200 points wide. At the default width of the inspector its column is 192 points in Motion 7.0 and 182 in Final Cut Pro 13.0.1, and the FxGrip port, which had the same fixed width, lost the right edge of the wheel in Motion (2026-12-30). Apple's code was read and not run. To test: show Apple's build in both inspectors at the default width.
-- **FxSimpleColorCorrector's window does not follow the inspector.** Its wheel redraws only after a click in the wheel itself. In the FxGrip port, which had the same logic, the knob in the window stayed in place after an Undo or a change in the inspector, in Motion 7.0 and Final Cut Pro 13.0.1 (2026-12-30). Apple's code was read and not run. To test: open the window in Apple's build and change the color in the inspector.
+- **FxSimpleColorCorrector's window does not follow the inspector.** Its wheel redraws only after a click in the wheel itself. In the FxGrip port, which had the same logic, the knob in the window stayed in place after an Undo, a change in the inspector, or a move of the playhead over keyframes, in Motion 7.0 and Final Cut Pro 13.0.1 (2026-12-30). Apple's code was read and not run. To test: open the window in Apple's build, change the color in the inspector, and move the playhead over keyframes of the color.
 
 ## Maintenance
 

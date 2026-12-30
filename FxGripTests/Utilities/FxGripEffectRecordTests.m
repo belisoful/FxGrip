@@ -533,6 +533,103 @@ static NSArray<NSDictionary *> *gRecords = nil;
 	XCTAssertEqual([self stateOfSwitch:window], NSControlStateValueOff);
 }
 
+/*! Runs the main queue long enough for an open window to look at the host's time. */
+- (void)letTheWindowLook
+{
+	const CFAbsoluteTime end = CFAbsoluteTimeGetCurrent() + 0.35;
+	while (CFAbsoluteTimeGetCurrent() < end) {
+		CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+	}
+}
+
+/*! @abstract A control in the plug-in's window follows the playhead over keyframes, until the window closes. */
+- (void)testAControlInTheWindowFollowsThePlayhead
+{
+	FxGripMemoryHost *host = [self hostWithRecords:@[
+		@{@"id": @1, @"type": kFxParameterType_Switch, @"name": @"S", @"default": @NO},
+		@{@"id": @2, @"type": kFxParameterType_Switch, @"name": @"T", @"default": @NO},
+	]];
+	FxGripDictionary *on = [FxGripDictionary dictionaryWithDictionary:@{kCustomAPI_BoolKey: @YES}];
+	FxGripDictionary *off = [FxGripDictionary dictionaryWithDictionary:@{kCustomAPI_BoolKey: @NO}];
+	host.windowParentView = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 200, 200)];
+	FxGripWindow *window = [host.effect newWindowExtension];
+	[window extLoadWithEffect:(id)host.effect];
+	NSView *inspector = [host.effect createViewForParameterID:1];
+	NSView *elsewhere = [host.effect createViewForParameterID:2];
+	NSView *content = [host.effect createViewForParameterID:1];
+	window.contentView = content;
+	[window presentWindowOfSize:CGSizeMake(200, 200) completion:nil];
+	XCTAssertTrue(window.isWindowPresented);
+	[self letTheWindowLook];
+
+	// The host changes the value with the time, and tells nobody.
+	[host.calls removeAllObjects];
+	host.records[@1].value = on;
+	host.records[@2].value = on;
+	[self letTheWindowLook];
+	XCTAssertEqual([self stateOfSwitch:content], NSControlStateValueOff, @"the time is the same");
+	host.playheadTime = CMTimeMake(1, 1);
+	[self letTheWindowLook];
+	XCTAssertEqual([self stateOfSwitch:content], NSControlStateValueOn);
+	XCTAssertEqual([self stateOfSwitch:inspector], NSControlStateValueOn);
+	XCTAssertEqual([self stateOfSwitch:elsewhere], NSControlStateValueOff, @"no view of it is in the window");
+	NSCountedSet<NSString *> *calls = [NSCountedSet setWithArray:host.calls];
+	XCTAssertEqual([calls countForObject:@"start"], [calls countForObject:@"end"]);
+	XCTAssertEqual(host.calls.count, 2 * [calls countForObject:@"start"], @"nothing is set and no undo group opens");
+
+	[window noteWindowClosed];
+	[host.calls removeAllObjects];
+	host.records[@1].value = off;
+	host.playheadTime = CMTimeMake(2, 1);
+	[self letTheWindowLook];
+	XCTAssertEqualObjects(host.calls, @[]);
+	XCTAssertEqual([self stateOfSwitch:content], NSControlStateValueOn, @"the window is closed");
+
+	window.contentView = content;
+	[window presentWindowOfSize:CGSizeMake(200, 200) completion:nil];
+	[self letTheWindowLook];
+	XCTAssertEqual([self stateOfSwitch:content], NSControlStateValueOff, @"a window opened again starts over");
+}
+
+/*! @abstract The host is left alone while the window shows no parameter. */
+- (void)testAWindowWithoutAParameterAsksTheHostNothing
+{
+	FxGripMemoryHost *host = [self hostWithRecords:@[@{@"id": @1, @"type": kFxParameterType_Switch, @"name": @"S", @"default": @NO}]];
+	host.windowParentView = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 200, 200)];
+	FxGripWindow *window = [host.effect newWindowExtension];
+	[window extLoadWithEffect:(id)host.effect];
+	NSView *inspector = [host.effect createViewForParameterID:1];
+	window.contentView = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 200, 200)];
+	[window presentWindowOfSize:CGSizeMake(200, 200) completion:nil];
+	[self letTheWindowLook];
+	[host.calls removeAllObjects];
+	host.playheadTime = CMTimeMake(1, 1);
+	[self letTheWindowLook];
+	XCTAssertEqualObjects(host.calls, @[]);
+	XCTAssertNotNil(inspector);
+}
+
+/*! @abstract An open window does not keep its extension or its effect. */
+- (void)testAnOpenWindowHoldsNoEffect
+{
+	__weak FxGripTileableEffect *goneEffect = nil;
+	__weak FxGripWindow *goneWindow = nil;
+	@autoreleasepool {
+		FxGripMemoryHost *host = [self hostWithRecords:@[@{@"id": @1, @"type": kFxParameterType_Switch, @"name": @"S", @"default": @NO}]];
+		host.windowParentView = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 200, 200)];
+		FxGripWindow *window = [host.effect newWindowExtension];
+		[window extLoadWithEffect:(id)host.effect];
+		[window presentWindowOfSize:CGSizeMake(200, 200) completion:nil];
+		goneEffect = host.effect;
+		goneWindow = window;
+		[self letTheWindowLook];
+		[host dropEffect];
+	}
+	[self letTheWindowLook];
+	XCTAssertNil(goneWindow);
+	XCTAssertNil(goneEffect);
+}
+
 /*! @abstract A parameter keeps only its latest view alive, and lists none after it is detached. */
 - (void)testAParameterForgetsAViewThatEnds
 {

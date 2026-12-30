@@ -99,6 +99,49 @@
 	});
 }
 
+/*! Hands the parameters that have a view in a container their values at the host's current time, unless the views show
+	that time already. Returns the time the views show. Main thread. */
+- (CMTime)fxg_showValuesInView:(nonnull NSView *)container unlessShownAtTime:(CMTime)shownTime
+{
+	NSMutableArray<FxGripParameter *> *shown = [NSMutableArray array];
+	for (FxGripParameter *parameter in self.parameters.allValues) {
+		if (![parameter respondsToSelector:@selector(customViews)] || ![parameter.class viewShowsStoredValue]) {
+			continue;
+		}
+		for (NSView *view in parameter.customViews) {
+			if ([view isDescendantOf:container]) {
+				[shown addObject:parameter];
+				break;
+			}
+		}
+	}
+	if (shown.count == 0) {
+		return shownTime;
+	}
+	NSMutableDictionary<NSNumber *, NSObject<NSSecureCoding, NSCopying> *> *values = [NSMutableDictionary dictionary];
+	// Outside an action, Motion keeps giving an effect that is not selected an earlier time.
+	FxGripOOBParameterAccess *access = [FxGripOOBParameterAccess access:self];
+	const CMTime time = access.currentTime;
+	if (!CMTIME_IS_VALID(time) || (CMTIME_IS_VALID(shownTime) && CMTimeCompare(time, shownTime) == 0)) {
+		[access endAction];
+		return shownTime;
+	}
+	for (FxGripParameter *parameter in shown) {
+		NSObject<NSSecureCoding, NSCopying> *value = nil;
+		if ([self.apiManager.paramGetAPIv6 getCustomParameterValue:&value fromParameter:parameter.parameterID atTime:time] && value != nil) {
+			values[@(parameter.parameterID)] = value;
+		}
+	}
+	[access endAction];
+	for (FxGripParameter *parameter in shown) {
+		NSObject<NSSecureCoding, NSCopying> *value = values[@(parameter.parameterID)];
+		if (value != nil) {
+			[self fxg_updateViewsOfParameter:parameter value:value];
+		}
+	}
+	return time;
+}
+
 /*! Hands a value to every view of a parameter, the one in the plug-in's window included. Main thread. */
 - (void)fxg_updateViewsOfParameter:(id)parameter value:(nonnull NSObject<NSSecureCoding, NSCopying> *)value
 {

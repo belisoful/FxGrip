@@ -37,7 +37,8 @@
 	value through the setting API, and with the stored value after the view is
 	created, unless the parameter's class turns that off in viewShowsStoredValue.
 	A parameter with several views, such as one in the inspector and one in the
-	plug-in's window, hands the value to each of them.
+	plug-in's window, hands the value to each of them. While that window is
+	open, a move of the playhead does the same.
 */
 @interface FxGripTileableEffect (CustomUI)
 

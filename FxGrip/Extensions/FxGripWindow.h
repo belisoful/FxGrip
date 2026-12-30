@@ -37,6 +37,11 @@ extern NSString * const FxGripWindowExtensionKey;
 	near the title bar), so presenting the window is the only integration a plug-in
 	performs.
 
+	No host tells a plug-in that the playhead moved. While the window is open, the
+	extension looks at the host's time ten times a second. At a new time, each
+	parameter with a view in the window hands its views the value there, through
+	updateFromCustomData:.
+
 	The reply from the host arrives asynchronously. State changes and the completion
 	run on the caller's thread of the host's reply; present from the main thread.
 */
